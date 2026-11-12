@@ -536,14 +536,22 @@ class _MusicScreenState extends State<_MusicScreen> {
     }
   }
 
-  void _togglePlayback() {
-    if (_playbackStatus == 'playing') {
-      _sendCommand('pause');
-    } else if (_playbackStatus == 'paused' && _activeTrackId == _selectedTrackId) {
-      _sendCommand('resume');
-    } else {
-      _sendCommand('play');
+  Future<void> _togglePlayback() async {
+    final action = _playbackStatus == 'playing'
+        ? 'pause'
+        : _playbackStatus == 'paused' && _activeTrackId == _selectedTrackId
+            ? 'resume'
+            : 'play';
+
+    // If the browser has not unlocked audio yet, the first press on Play
+    // activates it and starts the selected/current track instead of pausing it.
+    if (!_audioEnabled) {
+      await _enableAudio();
+      if (!mounted || !_audioEnabled) return;
+      if (_playbackStatus == 'playing') return;
     }
+
+    await _sendCommand(action);
   }
 
   String _timeLabel(Duration value) {
