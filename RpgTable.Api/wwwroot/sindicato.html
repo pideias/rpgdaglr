@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sindicato - Criador de Sistema Modular</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#15131a;color:#eee;min-height:100vh}
+button,input,textarea,select{font:inherit}
+button{cursor:pointer}
+.topbar{background:#211d29;border-bottom:1px solid #40384c;padding:16px 22px;display:flex;justify-content:space-between;align-items:center;gap:15px}
+.logo{font-size:24px;font-weight:bold;color:#c084fc}
+.topbar small{color:#aaa}
+.content{max-width:1200px;margin:auto;padding:25px}
+.screen{display:none}.screen.active{display:block}
+.card{background:#211d29;border:1px solid #40384c;border-radius:12px;padding:20px;margin-bottom:20px}
+.card h2{margin-bottom:10px}.card h3{margin-bottom:8px}
+.description{color:#aaa;line-height:1.5;margin-bottom:20px}
+.form-group{margin-bottom:16px}
+label{display:block;margin-bottom:7px;font-weight:bold}
+input,textarea,select{width:100%;background:#15131a;color:#eee;border:1px solid #4a4258;border-radius:7px;padding:11px;outline:none}
+input:focus,textarea:focus,select:focus{border-color:#a855f7}
+textarea{min-height:100px;resize:vertical}
+.btn{border:none;border-radius:7px;padding:11px 17px;font-weight:bold;margin:4px}
+.btn-primary{background:#9333ea;color:white}.btn-primary:hover{background:#a855f7}
+.btn-secondary{background:#3b3445;color:white}.btn-danger{background:#8b2635;color:white}.btn-success{background:#26734d;color:white}
+.btn-small{padding:7px 11px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:15px}
+.module-card{background:#19161f;border:1px solid #40384c;border-radius:10px;padding:18px}
+.module-card h3{color:#c084fc;margin-bottom:8px}.module-card p{color:#aaa;font-size:14px;line-height:1.4}
+.item{background:#19161f;border:1px solid #40384c;border-radius:9px;padding:15px;margin-bottom:10px}
+.item-header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.item-header strong{color:#ddd}.item p{color:#aaa;line-height:1.5}
+.check-list{display:grid;gap:8px}.check-option{background:#19161f;border:1px solid #40384c;padding:12px;border-radius:7px}
+.check-option input{width:auto;margin-right:8px}
+.attribute-row{display:grid;grid-template-columns:1fr 1.4fr 70px 40px;gap:8px;margin-bottom:10px;align-items:center}
+.attribute-number{color:#888;text-align:center;font-size:13px}
+.attribute-description{font-size:13px;color:#aaa}
+.benefit-box{background:#19161f;border:1px solid #40384c;border-radius:8px;padding:12px;margin-bottom:10px}
+.benefit-box h4{color:#c084fc;margin-bottom:8px}
+.attribute-benefit-row{display:grid;grid-template-columns:1fr 110px 40px;gap:8px;align-items:center;margin-bottom:8px}
+.sheet-preview{background:#f4f1ea;color:#211d29;border-radius:12px;padding:20px;min-height:400px}
+.sheet-preview h2,.sheet-preview h3{color:#211d29}
+.sheet-section{border:1px solid #aaa;border-radius:8px;padding:12px;margin:10px 0}
+.sheet-attribute{display:flex;justify-content:space-between;border-bottom:1px solid #ccc;padding:7px 0}
+.sheet-muted{color:#666;font-size:13px}
+.danger-zone{margin-top:30px;padding:18px;border:1px solid #7f1d1d;border-radius:10px;background:#211519}.danger-zone h3{color:#f87171;margin-bottom:6px}
+.image-preview{max-width:180px;max-height:180px;margin-top:10px;border-radius:8px;display:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;justify-content:center;align-items:center;padding:20px;z-index:10}
+.modal.active{display:flex}.modal-content{width:100%;max-width:700px;max-height:90vh;overflow-y:auto;background:#211d29;border:1px solid #4a4258;border-radius:12px;padding:22px}
+.close-modal{float:right;background:none;border:none;color:#aaa;font-size:22px}
+@media(max-width:650px){.content{padding:15px}.topbar{align-items:flex-start;flex-direction:column}.attribute-row{grid-template-columns:1fr 1fr 55px 35px}.attribute-benefit-row{grid-template-columns:1fr 80px 35px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="topbar">
+<div><div class="logo">SINDICATO</div><small>Criador de Sistema Modular — Beta 0.1</small></div>
+<div>
+<button class="btn btn-primary" onclick="previewCharacterSheet()">Preview da Ficha</button>
+<button class="btn btn-secondary" onclick="showScreen('home')">Início</button>
+</div>
+</header>
+<main class="content">
+
+<section id="screen-home" class="screen active">
+<div class="card">
+<h2>Criador de Sistemas</h2>
+<p class="description">Crie seu próprio sistema de RPG escolhendo e configurando módulos de regras.</p>
+<button class="btn btn-primary" onclick="showScreen('create-system')">Criar novo sistema</button>
+</div>
+<div class="card"><h2>Sistema atual</h2><div id="system-summary"><p class="description">Nenhum sistema criado ainda.</p></div></div>
+</section>
+
+<section id="screen-create-system" class="screen">
+<div class="card"><h2>Novo Sistema</h2>
+<div class="form-group"><label>Nome do sistema</label><input type="text" id="system-name" placeholder="Ex: Sindicato RPG"></div>
+<div class="form-group"><label>Descrição</label><textarea id="system-description" placeholder="Descreva seu sistema..."></textarea></div>
+</div>
+<div class="card"><h2>Módulos iniciais</h2><p class="description">Selecione os módulos que farão parte deste sistema.</p>
+<div class="check-list">
+<label class="check-option"><input type="checkbox" id="module-attributes" checked>Atributos</label>
+<label class="check-option"><input type="checkbox" id="module-races" checked>Raças</label>
+<label class="check-option"><input type="checkbox" id="module-classes" checked>Classes</label>
+<label class="check-option"><input type="checkbox" id="module-abilities" checked>Magias e Golpes</label>
+</div><br>
+<button class="btn btn-primary" onclick="createSystem()">Criar sistema</button>
+<button class="btn btn-secondary" onclick="showScreen('home')">Cancelar</button>
+</div>
+</section>
+
+<section id="screen-editor" class="screen">
+<div class="card"><h2 id="editor-title">Sistema</h2><p id="editor-description" class="description"></p></div>
+<div class="grid">
+<div class="module-card"><h3>Atributos</h3><p>Crie até 10 atributos e escolha como os jogadores receberão seus pontos.</p><br><button class="btn btn-primary btn-small" onclick="openAttributes()">Configurar</button></div>
+<div class="module-card"><h3>Raças</h3><p>Crie raças ilimitadas com imagem, descrição, atributos e passivas.</p><br><button class="btn btn-primary btn-small" onclick="openRaces()">Configurar</button></div>
+<div class="module-card"><h3>Classes</h3><p>Crie classes com atributos, passivas, magias e golpes.</p><br><button class="btn btn-primary btn-small" onclick="openClasses()">Configurar</button></div>
+<div class="module-card"><h3>Magias e Golpes</h3><p>Crie habilidades com dano, mana e requisitos para utilização.</p><br><button class="btn btn-primary btn-small" onclick="openAbilities()">Configurar</button></div>
+</div>
+</section>
+
+<section id="screen-preview" class="screen">
+<div class="card">
+<h2>Preview da Ficha</h2>
+<p class="description">Esta é uma prévia de como os módulos criados poderão aparecer na ficha do personagem.</p>
+<div id="preview-sheet"></div>
+<button class="btn btn-secondary" onclick="showScreen('editor')">Voltar para o editor</button>
+</div>
+</section>
+
+<section id="screen-attributes" class="screen">
+<div class="card"><h2>Atributos</h2><p class="description">Você pode criar até 10 atributos.</p><div id="attributes-list"></div>
+<button class="btn btn-primary" onclick="addAttribute()">+ Adicionar atributo</button></div>
+<div class="card"><h2>Modo de distribuição</h2>
+<p class="description">Você pode combinar mais de um método. Por exemplo: pontos fixos + bônus da raça ou rolagem + bônus da raça.</p>
+<div id="attribute-method-options" class="check-list">
+<label class="check-option"><input type="checkbox" value="dice" onchange="updateAttributeMethods()"> Rolagem de dados</label>
+<label class="check-option"><input type="checkbox" value="race" onchange="updateAttributeMethods()"> Pontos fornecidos pela raça</label>
+<label class="check-option"><input type="checkbox" value="points" onchange="updateAttributeMethods()"> Quantidade fixa de pontos para distribuir</label>
+</div>
+<div id="attribute-method-config" style="margin-top:15px"></div><br>
+<button class="btn btn-success" onclick="saveAttributes()">Salvar atributos</button>
+<button class="btn btn-secondary" onclick="showScreen('editor')">Voltar</button>
+</div>
+</section>
+
+<section id="screen-races" class="screen">
+<div class="card"><h2>Raças</h2><p class="description">Crie quantas raças quiser.</p><button class="btn btn-primary" onclick="openRaceForm()">+ Nova raça</button></div>
+<div id="races-list"></div><button class="btn btn-secondary" onclick="showScreen('editor')">Voltar</button>
+</section>
+
+<section id="screen-classes" class="screen">
+<div class="card"><h2>Classes</h2><p class="description">Crie quantas classes quiser.</p><button class="btn btn-primary" onclick="openClassForm()">+ Nova classe</button></div>
+<div id="classes-list"></div><button class="btn btn-secondary" onclick="showScreen('editor')">Voltar</button>
+</section>
+
+<section id="screen-abilities" class="screen">
+<div class="card"><h2>Magias e Golpes</h2><p class="description">Crie habilidades que poderão ser utilizadas pelas classes e/ou raças.</p><button class="btn btn-primary" onclick="openAbilityForm()">+ Nova magia ou golpe</button></div>
+<div id="abilities-list"></div><button class="btn btn-secondary" onclick="showScreen('editor')">Voltar</button>
+</section>
+</main>
+</div>
+
+
+<div class="danger-zone">
+<h3>Zona de perigo</h3>
+<p class="description">Excluir este sistema remove todos os dados salvos deste sistema neste navegador.</p>
+<button class="btn btn-danger" onclick="deleteSystem()">Excluir sistema</button>
+</div>
+<div id="race-modal" class="modal"><div class="modal-content">
+<button class="close-modal" onclick="closeModal('race-modal')">×</button><h2>Nova Raça</h2><br>
+<div class="form-group"><label>Nome da raça</label><input id="race-name" type="text"></div>
+<div class="form-group"><label>Imagem</label><input id="race-image" type="file" accept="image/*"><img id="race-image-preview" class="image-preview"></div>
+<div class="form-group"><label>Descrição</label><textarea id="race-description"></textarea></div>
+<div class="form-group">
+<label>Benefícios da raça</label>
+<p class="description">Adicione os benefícios que a raça fornece ao seu personagem.</p>
+<div class="check-list">
+<label class="check-option">
+<input type="checkbox" id="race-benefit-attribute" onchange="renderRaceBenefitFields()">
+<span><strong>Pontos de atributo</strong><br><small>Permite aumentar ou reduzir os atributos do personagem, como Força, Agilidade ou Inteligência.</small></span>
+</label>
+<label class="check-option">
+<input type="checkbox" id="race-benefit-passive" onchange="renderRaceBenefitFields()">
+<span><strong>Passiva específica</strong><br><small>Permite adicionar uma habilidade ou regra especial que a raça fornece ao personagem.</small></span>
+</label>
+</div>
+</div>
+<div id="race-benefit-fields"></div>
+<button class="btn btn-success" onclick="saveRace()">Salvar raça</button><button class="btn btn-secondary" onclick="closeModal('race-modal')">Cancelar</button>
+</div></div>
+
+<div id="class-modal" class="modal"><div class="modal-content">
+<button class="close-modal" onclick="closeModal('class-modal')">×</button><h2>Nova Classe</h2><br>
+<div class="form-group"><label>Nome da classe</label><input id="class-name" type="text"></div>
+<div class="form-group"><label>Imagem</label><input id="class-image" type="file" accept="image/*"><img id="class-image-preview" class="image-preview"></div>
+<div class="form-group"><label>Descrição</label><textarea id="class-description"></textarea></div>
+<div class="form-group"><label>Benefícios da classe</label><div class="check-list">
+<label class="check-option"><input type="checkbox" id="class-attributes">Pontos de atributos</label>
+<label class="check-option"><input type="checkbox" id="class-passive">Passiva específica</label>
+<label class="check-option"><input type="checkbox" id="class-abilities">Magias/Golpes</label>
+</div></div>
+<button class="btn btn-success" onclick="saveClass()">Salvar classe</button><button class="btn btn-secondary" onclick="closeModal('class-modal')">Cancelar</button>
+</div></div>
+
+<div id="ability-modal" class="modal"><div class="modal-content">
+<button class="close-modal" onclick="closeModal('ability-modal')">×</button><h2>Nova Magia ou Golpe</h2><br>
+<div class="form-group"><label>Nome</label><input id="ability-name" type="text"></div>
+<div class="form-group"><label>Tipo</label><select id="ability-type"><option value="golpe">Golpe</option><option value="magia">Magia</option></select></div>
+<div class="form-group"><label>Descrição</label><textarea id="ability-description"></textarea></div>
+<div class="grid">
+<div class="form-group"><label>Dano</label><input id="ability-damage" type="text" placeholder="Ex: 2d6 + Força"></div>
+<div class="form-group"><label>Mana gasta</label><input id="ability-mana" type="number" min="0" value="0"></div>
+</div>
+<div class="form-group"><label>Requisitos para equipar/utilizar</label><select id="ability-requirement-type"><option value="none">Nenhum</option><option value="class">Classe</option><option value="race">Raça</option><option value="both">Classe e/ou Raça</option></select></div>
+<div id="ability-requirement-fields"></div>
+<button class="btn btn-success" onclick="saveAbility()">Salvar</button><button class="btn btn-secondary" onclick="closeModal('ability-modal')">Cancelar</button>
+</div></div>
+
+
+<div id="preview-modal" class="modal">
+<div class="modal-content">
+<button class="close-modal" onclick="closeModal('preview-modal')">×</button>
+<h2>Preview da Ficha</h2>
+<p class="description">Pré-visualização da ficha enquanto você constrói o sistema.</p>
+<div id="sheet-preview" class="sheet-preview"></div>
+</div>
+</div>
+
+<script>
+let system=JSON.parse(localStorage.getItem("sindicato_system"))||null;
+
+function showScreen(name){
+document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+const s=document.getElementById("screen-"+name);if(s)s.classList.add("active");
+if(name==="editor")renderEditor();if(name==="attributes")renderAttributes();if(name==="races")renderRaces();if(name==="classes")renderClasses();if(name==="abilities")renderAbilities();
+}
+function saveSystem(){localStorage.setItem("sindicato_system",JSON.stringify(system));updateHome();if(document.getElementById("preview-modal")?.classList.contains("active"))renderSheetPreview()}
+function createSystem(){
+const name=document.getElementById("system-name").value.trim(),description=document.getElementById("system-description").value.trim();
+if(!name){alert("Digite um nome para o sistema.");return}
+system={id:Date.now(),name,description,modules:{attributes:document.getElementById("module-attributes").checked,races:document.getElementById("module-races").checked,classes:document.getElementById("module-classes").checked,abilities:document.getElementById("module-abilities").checked},attributes:[],attributeMethod:{methods:["dice"],diceValue:"1d10",pointsValue:10},races:[],classes:[],abilities:[]};
+saveSystem();showScreen("editor");
+}
+function updateHome(){
+const c=document.getElementById("system-summary");
+if(!system){c.innerHTML='<p class="description">Nenhum sistema criado ainda.</p>';return}
+c.innerHTML=`<div class="item"><div class="item-header"><strong>${esc(system.name)}</strong><button class="btn btn-primary btn-small" onclick="showScreen('editor')">Abrir</button></div><p>${esc(system.description||"Sem descrição.")}</p></div>`;
+}
+function renderEditor(){if(!system)return;document.getElementById("editor-title").textContent=system.name;document.getElementById("editor-description").textContent=system.description||"Sem descrição."}
+function openAttributes(){renderAttributes();showScreen("attributes")}
+function renderAttributes(){
+if(!system)return;
+const list=document.getElementById("attributes-list");list.innerHTML="";
+system.attributes.forEach((a,i)=>{
+const row=document.createElement("div");
+row.className="attribute-row";
+row.innerHTML=`
+<input type="text" value="${escAttr(a.name)}" onchange="updateAttribute(${i},'name',this.value)" placeholder="Nome do atributo">
+<input class="attribute-description" type="text" value="${escAttr(a.description||"")}" onchange="updateAttribute(${i},'description',this.value)" placeholder="Descrição do atributo">
+<span class="attribute-number">${i+1}/10</span>
+<button class="btn btn-danger btn-small" onclick="removeAttribute(${i})">×</button>`;
+list.appendChild(row)
+});
+renderAttributeMethod();
+}
+
+function addAttribute(){
+if(system.attributes.length>=10){alert("O sistema pode ter no máximo 10 atributos.");return}
+system.attributes.push({id:Date.now()+system.attributes.length,name:"Novo atributo",description:""});
+saveSystem();renderAttributes()
+}
+
+function updateAttribute(i,field,value){
+system.attributes[i][field]=value;saveSystem()
+}
+
+function removeAttribute(i){
+const removed=system.attributes[i];
+if(!removed)return;
+system.attributes.splice(i,1);
+system.races.forEach(r=>{
+if(Array.isArray(r.attributeBenefits)){
+r.attributeBenefits=r.attributeBenefits.filter(b=>b.attributeId!==removed.id);
+}
+});
+saveSystem();renderAttributes()
+}
+
+function updateAttributeMethods(){
+const modes=[...document.querySelectorAll("#attribute-method-options input:checked")].map(input=>input.value);
+system.attributeMethod.modes=modes.length?modes:["dice"];
+system.attributeMethod.type=system.attributeMethod.modes.join("+");
+saveSystem();renderAttributeMethod()
+}
+
+function renderAttributeMethod(){
+const c=document.getElementById("attribute-method-config");if(!system)return;
+const modes=system.attributeMethod.modes||["dice"];
+if(modes.includes("dice")){
+c.innerHTML=`
+<div class="form-group">
+<label>Configuração da rolagem</label>
+<input type="text" value="${escAttr(system.attributeMethod.dice||"1d10")}" placeholder="Ex: 1d10 + 2" onchange="updateAttributeMethodValue('dice',this.value)">
+</div>`
+}else c.innerHTML="";
+if(modes.includes("points")){
+c.innerHTML+=`
+<div class="form-group">
+<label>Quantidade de pontos fixos</label>
+<input type="number" min="0" value="${system.attributeMethod.points||10}" onchange="updateAttributeMethodValue('points',this.value)">
+</div>`
+}
+if(modes.includes("race")){
+c.innerHTML+=`<p class="description">As raças poderão fornecer modificadores aos atributos.</p>`
+}
+c.innerHTML+=`
+<div class="form-group">
+<label>Modos selecionados</label>
+<div class="check-list">
+<label class="check-option"><input type="checkbox" ${modes.includes("dice")?"checked":""} onchange="toggleAttributeMode('dice',this.checked)">Rolagem de dados</label>
+<label class="check-option"><input type="checkbox" ${modes.includes("race")?"checked":""} onchange="toggleAttributeMode('race',this.checked)">Pontos/modificadores da raça</label>
+<label class="check-option"><input type="checkbox" ${modes.includes("points")?"checked":""} onchange="toggleAttributeMode('points',this.checked)">Pontos fixos para distribuir</label>
+</div>
+</div>`
+}
+
+function toggleAttributeMode(mode,enabled){
+let modes=system.attributeMethod.modes||["dice"];
+if(enabled&&!modes.includes(mode))modes.push(mode);
+if(!enabled)modes=modes.filter(x=>x!==mode);
+if(!modes.length){modes=["dice"];alert("Pelo menos um modo de atribuição precisa estar selecionado.")}
+system.attributeMethod.modes=modes;
+system.attributeMethod.type=modes.join("+");
+saveSystem();renderAttributeMethod()
+}
+
+function updateAttributeMethodValue(field,value){
+if(field==="points")system.attributeMethod.points=Number(value)||0;
+if(field==="dice")system.attributeMethod.dice=value;
+saveSystem()
+}
+
+function saveAttributes(){saveSystem();alert("Atributos salvos!");showScreen("editor")}
+
+function openRaces(){renderRaces();showScreen("races")}
+function renderRaces(){
+const list=document.getElementById("races-list");list.innerHTML="";
+if(!system.races.length){list.innerHTML='<div class="card"><p class="description">Nenhuma raça criada.</p></div>';return}
+system.races.forEach((r,i)=>{const x=document.createElement("div");x.className="card";x.innerHTML=`<div class="item-header"><strong>${esc(r.name)}</strong><button class="btn btn-danger btn-small" onclick="removeRace(${i})">Excluir</button></div>${r.image?`<img src="${r.image}" style="max-width:150px;max-height:150px;border-radius:8px;margin:10px 0">`:""}<p class="description">${esc(r.description||"Sem descrição.")}</p><p><strong>Benefícios:</strong> ${(r.benefits?.attribute?"Atributos ":"")+(r.benefits?.passive?"Passiva":"")||"Nenhum"}</p>${r.attributeChoices?.length?`<p><strong>Atributos alterados:</strong> ${r.attributeChoices.map(i=>esc(system.attributes[i]?.name||"")).join(", ")}</p>`:""}${r.attributeBonus?`<p><strong>Bônus:</strong> ${esc(r.attributeBonus)}</p>`:""}${r.passive?`<p><strong>Passiva:</strong> ${esc(r.passive)}</p>`:""}`;list.appendChild(x)})
+}
+function openRaceForm(){
+["race-name","race-description"].forEach(id=>document.getElementById(id).value="");
+document.getElementById("race-benefit-attribute").checked=false;document.getElementById("race-benefit-passive").checked=false;document.getElementById("race-benefit-fields").innerHTML="";document.getElementById("race-image-preview").style.display="none";document.getElementById("race-modal").classList.add("active")
+}
+function renderRaceBenefitFields(){
+const attributeSelected=document.getElementById("race-benefit-attribute")?.checked;
+const passiveSelected=document.getElementById("race-benefit-passive")?.checked;
+const c=document.getElementById("race-benefit-fields");
+c.innerHTML="";
+
+const attrBlock=`
+<div class="benefit-box">
+<h4>Modificadores de atributos</h4>
+<p class="description">Escolha quais atributos a raça altera e defina o valor do bônus ou penalidade.</p>
+<div id="race-attribute-benefits"></div>
+<button class="btn btn-secondary btn-small" onclick="addRaceAttributeBenefit()">+ Adicionar atributo</button>
+</div>`;
+
+const passiveBlock=`
+<div class="benefit-box">
+<h4>Passiva específica</h4>
+<p class="description">Descreva a habilidade ou regra especial concedida pela raça.</p>
+<textarea id="race-passive" placeholder="Ex.: Uma vez por combate, pode realizar uma ação especial..."></textarea>
+</div>`;
+
+if(attributeSelected){
+c.innerHTML+=attrBlock;
+if(system.attributes.length)addRaceAttributeBenefit();
+else c.innerHTML+='<p class="description">Crie pelo menos um atributo antes de adicionar modificadores raciais.</p>';
+}
+if(passiveSelected)c.innerHTML+=passiveBlock;
+}
+
+document.getElementById("race-image").addEventListener("change",function(){const f=this.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{const p=document.getElementById("race-image-preview");p.src=e.target.result;p.style.display="block"};r.readAsDataURL(f)});
+function saveRace(){
+const name=document.getElementById("race-name").value.trim();
+if(!name){alert("Digite o nome da raça.");return}
+
+const attributeBenefits=[];
+document.querySelectorAll("#race-attribute-benefits .attribute-benefit-row").forEach(row=>{
+const id=row.querySelector(".race-attr-select")?.value;
+const value=Number(row.querySelector(".race-attr-value")?.value)||0;
+if(id)attributeBenefits.push({attributeId:Number(id),value})
+});
+
+const attributeSelected=document.getElementById("race-benefit-attribute").checked;
+const passiveSelected=document.getElementById("race-benefit-passive").checked;
+const benefitType=attributeSelected&&passiveSelected?"both":attributeSelected?"attribute":passiveSelected?"passive":"none";
+
+system.races.push({
+id:Date.now(),
+name,
+description:document.getElementById("race-description").value,
+image:document.getElementById("race-image-preview").src||"",
+benefitType,
+attributeBenefits,
+passive:document.getElementById("race-passive")?.value||""
+});
+saveSystem();closeModal("race-modal");renderRaces()
+}
+
+function removeRace(i){if(!confirm("Excluir esta raça?"))return;system.races.splice(i,1);saveSystem();renderRaces()}
+
+function openClasses(){renderClasses();showScreen("classes")}
+function renderClasses(){
+const list=document.getElementById("classes-list");list.innerHTML="";
+if(!system.classes.length){list.innerHTML='<div class="card"><p class="description">Nenhuma classe criada.</p></div>';return}
+system.classes.forEach((x,i)=>{const c=document.createElement("div");c.className="card";let b=[];if(x.attributes)b.push("Atributos");if(x.passive)b.push("Passiva");if(x.abilities)b.push("Magias/Golpes");c.innerHTML=`<div class="item-header"><strong>${esc(x.name)}</strong><button class="btn btn-danger btn-small" onclick="removeClass(${i})">Excluir</button></div>${x.image?`<img src="${x.image}" style="max-width:150px;max-height:150px;border-radius:8px;margin:10px 0">`:""}<p class="description">${esc(x.description||"Sem descrição.")}</p><p><strong>Benefícios:</strong> ${b.join(", ")||"Nenhum"}</p>`;list.appendChild(c)})
+}
+function openClassForm(){
+document.getElementById("class-name").value="";document.getElementById("class-description").value="";document.getElementById("class-image-preview").style.display="none";document.getElementById("class-attributes").checked=false;document.getElementById("class-passive").checked=false;document.getElementById("class-abilities").checked=false;document.getElementById("class-modal").classList.add("active")
+}
+document.getElementById("class-image").addEventListener("change",function(){const f=this.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{const p=document.getElementById("class-image-preview");p.src=e.target.result;p.style.display="block"};r.readAsDataURL(f)});
+function saveClass(){
+const name=document.getElementById("class-name").value.trim();if(!name){alert("Digite o nome da classe.");return}
+system.classes.push({id:Date.now(),name,description:document.getElementById("class-description").value,image:document.getElementById("class-image-preview").src||"",attributes:document.getElementById("class-attributes").checked,passive:document.getElementById("class-passive").checked,abilities:document.getElementById("class-abilities").checked});
+saveSystem();closeModal("class-modal");renderClasses()
+}
+function removeClass(i){if(!confirm("Excluir esta classe?"))return;system.classes.splice(i,1);saveSystem();renderClasses()}
+
+function openAbilities(){renderAbilities();showScreen("abilities")}
+function renderAbilities(){
+const list=document.getElementById("abilities-list");list.innerHTML="";
+if(!system.abilities.length){list.innerHTML='<div class="card"><p class="description">Nenhuma magia ou golpe criado.</p></div>';return}
+system.abilities.forEach((a,i)=>{const c=document.createElement("div");c.className="card";c.innerHTML=`<div class="item-header"><strong>${esc(a.name)}</strong><button class="btn btn-danger btn-small" onclick="removeAbility(${i})">Excluir</button></div><p><strong>Tipo:</strong> ${esc(a.type)}</p><p><strong>Dano:</strong> ${esc(a.damage||"Nenhum")}</p><p><strong>Mana:</strong> ${a.mana}</p><p><strong>Requisito:</strong> ${esc(a.requirementType)}</p><br><p class="description">${esc(a.description||"Sem descrição.")}</p>${a.requiredClass?`<p><strong>Classe:</strong> ${esc(a.requiredClass)}</p>`:""}${a.requiredRace?`<p><strong>Raça:</strong> ${esc(a.requiredRace)}</p>`:""}`;list.appendChild(c)})
+}
+function openAbilityForm(){
+document.getElementById("ability-name").value="";document.getElementById("ability-description").value="";document.getElementById("ability-damage").value="";document.getElementById("ability-mana").value=0;document.getElementById("ability-requirement-type").value="none";document.getElementById("ability-requirement-fields").innerHTML="";document.getElementById("ability-modal").classList.add("active")
+}
+document.getElementById("ability-requirement-type").addEventListener("change",renderAbilityRequirements);
+function renderAbilityRequirements(){
+const t=document.getElementById("ability-requirement-type").value,c=document.getElementById("ability-requirement-fields");c.innerHTML="";
+if(t==="class"||t==="both")c.innerHTML+='<div class="form-group"><label>Classe necessária</label><input id="ability-required-class" type="text" placeholder="Ex: Guerreiro"></div>';
+if(t==="race"||t==="both")c.innerHTML+='<div class="form-group"><label>Raça necessária</label><input id="ability-required-race" type="text" placeholder="Ex: Abissal"></div>';
+}
+function saveAbility(){
+const name=document.getElementById("ability-name").value.trim();if(!name){alert("Digite o nome da magia ou golpe.");return}
+system.abilities.push({id:Date.now(),name,type:document.getElementById("ability-type").value,description:document.getElementById("ability-description").value,damage:document.getElementById("ability-damage").value,mana:Number(document.getElementById("ability-mana").value)||0,requirementType:document.getElementById("ability-requirement-type").value,requiredClass:document.getElementById("ability-required-class")?.value||"",requiredRace:document.getElementById("ability-required-race")?.value||""});
+saveSystem();closeModal("ability-modal");renderAbilities()
+}
+function removeAbility(i){if(!confirm("Excluir esta habilidade?"))return;system.abilities.splice(i,1);saveSystem();renderAbilities()}
+function closeModal(id){document.getElementById(id).classList.remove("active")}
+function previewCharacterSheet(){
+if(!system){alert("Crie um sistema primeiro.");return}
+renderPreview();
+showScreen("preview");
+}
+function renderPreview(){
+const c=document.getElementById("preview-sheet");
+let attrs=system.attributes.length?system.attributes.map(a=>`<div class="item"><strong>${esc(a.name)}</strong><p>${esc(a.description||"Sem descrição.")}</p><input type="number" placeholder="Valor"></div>`).join(""):'<p class="description">Nenhum atributo criado.</p>';
+let races=system.races.length?system.races.map(r=>`<option>${esc(r.name)}</option>`).join(""):'<option>Nenhuma raça cadastrada</option>';
+let classes=system.classes.length?system.classes.map(x=>`<option>${esc(x.name)}</option>`).join(""):'<option>Nenhuma classe cadastrada</option>';
+c.innerHTML=`<div class="card"><h3>Informações do personagem</h3><div class="grid"><div class="form-group"><label>Nome</label><input placeholder="Nome do personagem"></div><div class="form-group"><label>Raça</label><select>${races}</select></div><div class="form-group"><label>Classe</label><select>${classes}</select></div></div></div><div class="card"><h3>Atributos</h3><div class="grid">${attrs}</div></div><div class="card"><h3>Magias e Golpes</h3><p class="description">${system.abilities.length?system.abilities.map(a=>esc(a.name)).join(" • "):"Nenhuma habilidade criada ainda."}</p></div>`;
+}
+
+function openSheetPreview(){
+renderSheetPreview();
+document.getElementById("preview-modal").classList.add("active")
+}
+
+function renderSheetPreview(){
+const c=document.getElementById("sheet-preview");
+if(!system){c.innerHTML="<p>Crie um sistema primeiro.</p>";return}
+let attrs=system.attributes.length
+?system.attributes.map(a=>`<div class="sheet-attribute"><span><strong>${esc(a.name)}</strong><br><span class="sheet-muted">${esc(a.description||"Sem descrição.")}</span></span><span>—</span></div>`).join("")
+:"<p class='sheet-muted'>Nenhum atributo criado.</p>";
+let races=system.races.length?system.races.map(r=>esc(r.name)).join(", "):"Nenhuma raça criada";
+let classes=system.classes.length?system.classes.map(x=>esc(x.name)).join(", "):"Nenhuma classe criada";
+let abilities=system.abilities.length?system.abilities.map(x=>esc(x.name)).join(", "):"Nenhuma habilidade criada";
+c.innerHTML=`
+<h2>${esc(system.name)}</h2>
+<p class="sheet-muted">${esc(system.description||"Prévia da ficha do sistema.")}</p>
+<div class="sheet-section"><h3>Dados do personagem</h3><p>Nome: ______________________________</p><p>Nível: ______ &nbsp; Raça: ______ &nbsp; Classe: ______</p></div>
+<div class="sheet-section"><h3>Atributos</h3>${attrs}</div>
+<div class="sheet-section"><h3>Raças disponíveis</h3><p>${races}</p></div>
+<div class="sheet-section"><h3>Classes disponíveis</h3><p>${classes}</p></div>
+<div class="sheet-section"><h3>Magias e Golpes</h3><p>${abilities}</p></div>
+<div class="sheet-section"><h3>Distribuição</h3><p>Modos: ${(system.attributeMethod.modes||["dice"]).map(x=>x==="dice"?"Rolagem de dados":x==="race"?"Benefícios raciais":"Pontos fixos").join(" + ")}</p></div>`
+}
+
+function deleteSystem(){
+if(!system)return;
+const name=system.name||"este sistema";
+const confirmed=confirm(`Tem certeza que deseja excluir "${name}"?\n\nTodos os dados deste sistema salvos neste navegador serão apagados.`);
+if(!confirmed)return;
+localStorage.removeItem("sindicato_system");
+system=null;
+showScreen("home");
+updateHome();
+alert("Sistema excluído com sucesso.");
+}
+
+function esc(t){return t?String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;"):""}
+function escAttr(t){return esc(t)}
+updateHome();
+</script>
+</body>
+</html>

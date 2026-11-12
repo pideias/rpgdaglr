@@ -1,0 +1,22 @@
+# Build and IDE output
+**/bin/
+**/obj/
+**/build/
+**/.dart_tool/
+**/.idea/
+**/*.iml
+.vs/
+
+# Flutter generated metadata
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+**/secrets.json
+
+# OS files
+Thumbs.db
+.DS_Store
