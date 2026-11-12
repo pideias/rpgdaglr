@@ -16,6 +16,7 @@
 .env.*
 !.env.example
 **/secrets.json
+RpgTable.Api/App_Data/music/
 
 # OS files
 Thumbs.db

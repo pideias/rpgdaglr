@@ -1,11 +1,15 @@
 using RpgTable.Api;
+using RpgTable.Api.Services;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.AspNetCore.Http.Features;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DemoSessionStore>();
+builder.Services.AddSingleton<MusicLibraryStore>();
+builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = 52_428_800);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 

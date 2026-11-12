@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-
+import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -65,7 +67,7 @@ class GameRoomPage extends StatefulWidget {
 }
 
 class _GameRoomPageState extends State<GameRoomPage> {
-  static const _api = 'http://localhost:5080/api';
+  String get _api => kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
   final _client = http.Client();
   Timer? _refreshTimer;
   List<GameCharacter> _characters = [];
@@ -77,6 +79,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
   String? _error;
   Map<String, dynamic>? _lastRoll;
   bool _rolling = false;
+  String _selectedPage = 'board';
 
   @override
   void initState() {
@@ -163,7 +166,12 @@ class _GameRoomPageState extends State<GameRoomPage> {
     return Scaffold(
       body: SafeArea(
         child: Row(children: [
-          _NavigationRail(compact: compact),
+          _NavigationRail(
+            compact: compact,
+            selectedPage: _selectedPage,
+            onSelectPage: (page) => setState(() => _selectedPage = page),
+            onOpenSystemBuilder: () => launchUrl(Uri.parse('${Uri.base.origin}/sindicato')),
+          ),
           Expanded(
             child: Column(children: [
               _TopBar(roomName: _roomName, gameSystem: _gameSystem, isMaster: _isMaster,
@@ -175,7 +183,9 @@ class _GameRoomPageState extends State<GameRoomPage> {
                   actions: [TextButton(onPressed: _loadSession, child: const Text('Tentar novamente'))],
                 ),
               Expanded(
-                child: compact
+                child: _selectedPage == 'music'
+                    ? _MusicScreen(apiBase: _api, isMaster: _isMaster)
+                    : compact
                     ? Column(children: [
                         Expanded(child: _Board(characters: _characters, onMove: _moveCharacter)),
                         SizedBox(height: 245, child: _RightPanel(characters: _characters, activity: _activity,
@@ -198,8 +208,11 @@ class _GameRoomPageState extends State<GameRoomPage> {
 }
 
 class _NavigationRail extends StatelessWidget {
-  const _NavigationRail({required this.compact});
+  const _NavigationRail({required this.compact, required this.selectedPage, required this.onSelectPage, required this.onOpenSystemBuilder});
   final bool compact;
+  final String selectedPage;
+  final ValueChanged<String> onSelectPage;
+  final VoidCallback onOpenSystemBuilder;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -211,11 +224,11 @@ class _NavigationRail extends StatelessWidget {
                 const SizedBox(width: 10), const Text('MESA', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 2, fontSize: 16)),
               ]])),
           if (!compact) const Padding(padding: EdgeInsets.fromLTRB(20, 14, 12, 10), child: Text('SUA MESA', style: TextStyle(color: Colors.white38, fontSize: 10, letterSpacing: 1.6, fontWeight: FontWeight.bold))),
-          _NavItem(icon: Icons.grid_view_rounded, label: 'Tabuleiro', active: true, compact: compact),
+          _NavItem(icon: Icons.grid_view_rounded, label: 'Tabuleiro', active: selectedPage == 'board', compact: compact, onTap: () => onSelectPage('board')),
           _NavItem(icon: Icons.badge_outlined, label: 'Personagens', compact: compact),
           _NavItem(icon: Icons.tune_rounded, label: 'Criar sistema', compact: compact,
               onTap: () => launchUrl(Uri.parse('${Uri.base.origin}/sindicato'))),
-          _NavItem(icon: Icons.library_music_outlined, label: 'Músicas', compact: compact),
+          _NavItem(icon: Icons.library_music_outlined, label: 'Músicas', active: selectedPage == 'music', compact: compact, onTap: () => onSelectPage('music')),
           const Spacer(),
           if (!compact) Container(margin: const EdgeInsets.all(14), padding: const EdgeInsets.all(13), decoration: BoxDecoration(color: const Color(0xFF20241C), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF343C2C))),
               child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -243,6 +256,419 @@ class _NavItem extends StatelessWidget {
               SizedBox(width: compact ? 42 : 44, child: Icon(icon, size: 19, color: active ? _accent : Colors.white54)),
               if (!compact) Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 13, fontWeight: active ? FontWeight.w600 : FontWeight.normal)),
             ]))),
+      );
+}
+
+class _MusicTrack {
+  _MusicTrack(Map<String, dynamic> json)
+      : id = json['id'] as String,
+        name = json['name'] as String,
+        sizeBytes = (json['sizeBytes'] as num).toInt();
+  final String id, name;
+  final int sizeBytes;
+}
+
+class _MusicScreen extends StatefulWidget {
+  const _MusicScreen({required this.apiBase, required this.isMaster});
+  final String apiBase;
+  final bool isMaster;
+
+  @override
+  State<_MusicScreen> createState() => _MusicScreenState();
+}
+
+class _MusicScreenState extends State<_MusicScreen> {
+  final AudioPlayer _player = AudioPlayer();
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
+  Timer? _syncTimer;
+  List<_MusicTrack> _tracks = [];
+  String? _selectedTrackId, _activeTrackId, _loadedTrackId;
+  String _playbackStatus = 'stopped';
+  int _revision = -1, _syncTicks = 0;
+  Duration _position = Duration.zero, _duration = Duration.zero;
+  double _volume = .75;
+  bool _loading = true, _uploading = false, _commandPending = false;
+  bool _polling = false, _audioEnabled = false;
+  String? _error;
+
+  String get _musicApi => '${widget.apiBase}/music';
+
+  @override
+  void initState() {
+    super.initState();
+    _subscriptions.add(_player.onPositionChanged.listen((value) {
+      if (mounted) setState(() => _position = value);
+    }));
+    _subscriptions.add(_player.onDurationChanged.listen((value) {
+      if (mounted) setState(() => _duration = value);
+    }));
+    _subscriptions.add(_player.onPlayerComplete.listen((_) {
+      if (mounted) {
+        setState(() => _position = _duration);
+        if (widget.isMaster) _sendCommand('stop');
+      }
+    }));
+    _loadLibrary();
+    _syncTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _syncTicks++;
+      _pollPlayback();
+      if (_syncTicks % 8 == 0) _loadLibrary(quiet: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
+    unawaited(_player.dispose());
+    super.dispose();
+  }
+
+  Future<void> _loadLibrary({bool quiet = false}) async {
+    try {
+      final response = await http.get(Uri.parse(_musicApi)).timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) throw Exception('A biblioteca respondeu ${response.statusCode}.');
+      final items = (jsonDecode(response.body) as List)
+          .map((item) => _MusicTrack(item as Map<String, dynamic>))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _tracks = items;
+        _loading = false;
+        _error = null;
+        if (_selectedTrackId == null || !items.any((track) => track.id == _selectedTrackId)) {
+          _selectedTrackId = _activeTrackId != null && items.any((track) => track.id == _activeTrackId)
+              ? _activeTrackId
+              : (items.isEmpty ? null : items.first.id);
+        }
+      });
+      await _pollPlayback();
+    } catch (error) {
+      if (!mounted || quiet) return;
+      setState(() {
+        _loading = false;
+        _error = 'Não foi possível carregar a biblioteca de música. Confira a conexão com a mesa.';
+      });
+    }
+  }
+
+  Future<void> _pollPlayback({bool force = false}) async {
+    if (_polling) return;
+    _polling = true;
+    try {
+      final response = await http.get(Uri.parse('$_musicApi/state')).timeout(const Duration(seconds: 4));
+      if (response.statusCode == 200) {
+        await _applyPlayback(jsonDecode(response.body) as Map<String, dynamic>, force: force);
+      }
+    } catch (_) {
+      // Keep playing the last synchronized state through brief network hiccups.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _applyPlayback(Map<String, dynamic> state, {bool force = false}) async {
+    final trackId = state['trackId'] as String?;
+    final status = state['status'] as String? ?? 'stopped';
+    final revision = (state['revision'] as num?)?.toInt() ?? 0;
+    final positionMs = (state['positionMs'] as num?)?.toInt() ?? 0;
+    final changed = force || revision != _revision || trackId != _activeTrackId || status != _playbackStatus;
+
+    if (mounted) {
+      setState(() {
+        _revision = revision;
+        _activeTrackId = trackId;
+        _playbackStatus = status;
+        if (status != 'stopped' && trackId != null) _selectedTrackId = trackId;
+        if (changed) _position = Duration(milliseconds: positionMs);
+      });
+    }
+
+    if (status == 'stopped') {
+      if (changed) {
+        await _player.stop();
+        _loadedTrackId = null;
+      }
+      return;
+    }
+    if (trackId == null) return;
+
+    if (changed || _loadedTrackId != trackId) {
+      await _player.setSource(UrlSource('$_musicApi/$trackId/file'));
+      _loadedTrackId = trackId;
+      await _player.seek(Duration(milliseconds: positionMs));
+    } else if (status == 'playing') {
+      final drift = (_position.inMilliseconds - positionMs).abs();
+      if (drift > 1800) await _player.seek(Duration(milliseconds: positionMs));
+    }
+
+    if (!_audioEnabled) return;
+    if (status == 'playing') {
+      if (changed) {
+        await _player.setVolume(_volume);
+        await _player.resume();
+      }
+    } else if (status == 'paused' && changed) {
+      await _player.pause();
+    }
+  }
+
+  Future<void> _enableAudio() async {
+    try {
+      // A short silent WAV primes browser autoplay from this explicit user gesture.
+      await _player.setVolume(0);
+      await _player.play(BytesSource(_silentWave(), mimeType: 'audio/wav'));
+      await _player.stop();
+      await _player.setReleaseMode(ReleaseMode.release);
+      await _player.setVolume(_volume);
+      if (mounted) setState(() => _audioEnabled = true);
+      await _pollPlayback(force: true);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não consegui ativar o áudio. Tente novamente.')),
+        );
+      }
+    }
+  }
+
+  Uint8List _silentWave() {
+    const dataSize = 800;
+    final bytes = Uint8List(44 + dataSize);
+    final header = ByteData.sublistView(bytes);
+    void writeText(int offset, String value) {
+      for (var i = 0; i < value.length; i++) {
+        bytes[offset + i] = value.codeUnitAt(i);
+      }
+    }
+
+    writeText(0, 'RIFF');
+    header.setUint32(4, 36 + dataSize, Endian.little);
+    writeText(8, 'WAVEfmt ');
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, 1, Endian.little);
+    header.setUint32(24, 8000, Endian.little);
+    header.setUint32(28, 8000, Endian.little);
+    header.setUint16(32, 1, Endian.little);
+    header.setUint16(34, 8, Endian.little);
+    writeText(36, 'data');
+    header.setUint32(40, dataSize, Endian.little);
+    bytes.fillRange(44, bytes.length, 128);
+    return bytes;
+  }
+
+  Future<void> _chooseAndUpload() async {
+    if (!widget.isMaster || _uploading) return;
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['mp3'],
+      );
+      if (file == null) return;
+      final fileSize = await file.length();
+      if (fileSize == null || fileSize == 0) throw Exception('Não consegui ler o arquivo selecionado.');
+      if (fileSize > 50 * 1024 * 1024) throw Exception('O MP3 deve ter no máximo 50 MB.');
+      final bytes = await file.readAsBytes();
+
+      setState(() {
+        _uploading = true;
+        _error = null;
+      });
+      final request = http.MultipartRequest('POST', Uri.parse('$_musicApi/upload'))
+        ..fields['role'] = 'Mestre'
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: file.name));
+      final streamed = await request.send().timeout(const Duration(minutes: 2));
+      final response = await http.Response.fromStream(streamed);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 400) {
+        throw Exception(body['error'] ?? 'Falha ao enviar a música.');
+      }
+      if (!mounted) return;
+      setState(() => _selectedTrackId = body['id'] as String);
+      await _loadLibrary();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('“${body['name']}” foi adicionada à biblioteca da sessão.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _sendCommand(String action, {int? positionMs}) async {
+    if (!widget.isMaster || _commandPending) return;
+    final trackId = action == 'play' ? _selectedTrackId : _activeTrackId ?? _selectedTrackId;
+    if (action == 'play' && trackId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adicione ou selecione uma música primeiro.')));
+      return;
+    }
+    setState(() => _commandPending = true);
+    try {
+      final response = await http.post(
+        Uri.parse('$_musicApi/state'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'action': action,
+          'role': 'Mestre',
+          'trackId': trackId,
+          'positionMs': positionMs ?? _position.inMilliseconds,
+        }),
+      );
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Não consegui atualizar a música.');
+      await _applyPlayback(body, force: true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _commandPending = false);
+    }
+  }
+
+  void _togglePlayback() {
+    if (_playbackStatus == 'playing') {
+      _sendCommand('pause');
+    } else if (_playbackStatus == 'paused' && _activeTrackId == _selectedTrackId) {
+      _sendCommand('resume');
+    } else {
+      _sendCommand('play');
+    }
+  }
+
+  String _timeLabel(Duration value) {
+    final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final hours = value.inHours;
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  }
+
+  String _sizeLabel(int bytes) => bytes >= 1024 * 1024
+      ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+      : '${(bytes / 1024).ceil()} KB';
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 950;
+    _MusicTrack? activeTrack;
+    for (final track in _tracks) {
+      if (track.id == _activeTrackId) {
+        activeTrack = track;
+        break;
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xFF2B3422), borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.graphic_eq_rounded, color: _accent)),
+          const SizedBox(width: 12),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Central de música', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            SizedBox(height: 3), Text('A trilha da sessão, sincronizada para todo mundo.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+          ])),
+          Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: const Color(0xFF20291A), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF3E4C2D))),
+              child: const Row(children: [Icon(Icons.sync, size: 14, color: _accent), SizedBox(width: 6), Text('MESA SINCRONIZADA', style: TextStyle(fontSize: 9, letterSpacing: .8, color: Colors.white70))])),
+        ]),
+        const SizedBox(height: 15),
+        if (!_audioEnabled)
+          Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(color: const Color(0xFF24231A), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFF51472D))),
+              child: Row(children: [
+                const Icon(Icons.volume_up_outlined, color: Color(0xFFE5C77C), size: 18), const SizedBox(width: 10),
+                const Expanded(child: Text('Ative o áudio neste dispositivo uma vez para ouvir a sessão.', style: TextStyle(fontSize: 11, color: Colors.white70))),
+                TextButton.icon(onPressed: _enableAudio, icon: const Icon(Icons.play_arrow_rounded, size: 16), label: const Text('Ativar áudio'), style: TextButton.styleFrom(foregroundColor: _accent)),
+              ])),
+        if (_error != null)
+          Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(11), decoration: BoxDecoration(color: const Color(0xFF492C25), borderRadius: BorderRadius.circular(9)),
+              child: Row(children: [Expanded(child: Text(_error!, style: const TextStyle(fontSize: 11))), IconButton(onPressed: () => _loadLibrary(), icon: const Icon(Icons.refresh, size: 18))])),
+        Expanded(
+          child: compact
+              ? Column(children: [
+                  Expanded(flex: 5, child: _nowPlayingPanel(activeTrack)),
+                  const SizedBox(height: 12),
+                  Expanded(flex: 5, child: _libraryPanel()),
+                ])
+              : Row(children: [
+                  Expanded(flex: 6, child: _nowPlayingPanel(activeTrack)),
+                  const SizedBox(width: 14),
+                  SizedBox(width: 340, child: _libraryPanel()),
+                ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _nowPlayingPanel(_MusicTrack? activeTrack) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: _line)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [const Text('TOCANDO AGORA', style: TextStyle(fontSize: 10, letterSpacing: 1.2, color: Colors.white60, fontWeight: FontWeight.bold)), const Spacer(),
+            Icon(Icons.circle, size: 7, color: _playbackStatus == 'playing' ? _accent : Colors.white30), const SizedBox(width: 6),
+            Text(_playbackStatus == 'playing' ? 'AO VIVO' : _playbackStatus == 'paused' ? 'PAUSADA' : 'PARADA', style: const TextStyle(fontSize: 9, color: Colors.white60, letterSpacing: .7)),
+          ]),
+          const Spacer(),
+          Center(child: Container(width: 126, height: 126, decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF404B31), Color(0xFF25291F)]), borderRadius: BorderRadius.circular(24), border: Border.all(color: const Color(0xFF586743)), boxShadow: const [BoxShadow(color: Color(0x33212A17), blurRadius: 26, spreadRadius: 2)]),
+              child: Icon(_playbackStatus == 'playing' ? Icons.graphic_eq_rounded : Icons.music_note_rounded, color: _accent, size: 58))),
+          const SizedBox(height: 23),
+          Center(child: Text(activeTrack?.name ?? 'Escolha uma faixa', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold))),
+          const SizedBox(height: 5),
+          Center(child: Text(activeTrack == null ? 'Sua biblioteca está pronta para a aventura' : 'Trilha da sessão · ${_sizeLabel(activeTrack.sizeBytes)}', style: const TextStyle(fontSize: 11, color: Colors.white54))),
+          const SizedBox(height: 16),
+          SliderTheme(data: SliderTheme.of(context).copyWith(trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6), overlayShape: const RoundSliderOverlayShape(overlayRadius: 14)),
+              child: Slider(value: _duration.inMilliseconds <= 0 ? 0 : _position.inMilliseconds.clamp(0, _duration.inMilliseconds).toDouble(), max: _duration.inMilliseconds <= 0 ? 1 : _duration.inMilliseconds.toDouble(), activeColor: _accent, inactiveColor: const Color(0xFF3A3E36), onChanged: widget.isMaster && activeTrack != null ? (value) => setState(() => _position = Duration(milliseconds: value.round())) : null, onChangeEnd: widget.isMaster && activeTrack != null ? (value) => _sendCommand('seek', positionMs: value.round()) : null)),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Row(children: [Text(_timeLabel(_position), style: const TextStyle(fontSize: 10, color: Colors.white54)), const Spacer(), Text(_timeLabel(_duration), style: const TextStyle(fontSize: 10, color: Colors.white54))])),
+          const SizedBox(height: 13),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton(onPressed: widget.isMaster && activeTrack != null && !_commandPending ? () => _sendCommand('stop') : null, icon: const Icon(Icons.stop_rounded), tooltip: 'Parar', iconSize: 24, color: Colors.white70),
+            const SizedBox(width: 16),
+            SizedBox(width: 58, height: 58, child: FilledButton(onPressed: widget.isMaster && !_commandPending ? _togglePlayback : null, style: FilledButton.styleFrom(backgroundColor: _accent, foregroundColor: const Color(0xFF1D2414), shape: const CircleBorder(), padding: EdgeInsets.zero), child: _commandPending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(_playbackStatus == 'playing' ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 32))),
+            const SizedBox(width: 16),
+            IconButton(onPressed: widget.isMaster && _tracks.isNotEmpty ? () => _chooseAndUpload() : null, icon: const Icon(Icons.queue_music_rounded), tooltip: 'Adicionar música', iconSize: 23, color: Colors.white70),
+          ]),
+          const Spacer(),
+          Row(children: [const Icon(Icons.volume_down_rounded, size: 18, color: Colors.white54), Expanded(child: Slider(value: _volume, onChanged: (value) { setState(() => _volume = value); _player.setVolume(value); }, activeColor: Colors.white70, inactiveColor: const Color(0xFF3A3E36))), const Icon(Icons.volume_up_rounded, size: 18, color: Colors.white54)]),
+          if (!widget.isMaster) const Center(child: Text('O mestre controla a reprodução para todos.', style: TextStyle(fontSize: 10, color: Colors.white38))),
+        ]),
+      );
+
+  Widget _libraryPanel() => Container(
+        decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: _line)),
+        child: Column(children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 16, 12, 13), child: Row(children: [
+            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Biblioteca da sessão', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)), SizedBox(height: 3), Text('MP3 compartilhados com a mesa', style: TextStyle(fontSize: 10, color: Colors.white54))])),
+            Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF252921), borderRadius: BorderRadius.circular(7)), child: Text('${_tracks.length} FAIXAS', style: const TextStyle(fontSize: 9, color: Colors.white60))),
+          ])),
+          const Divider(height: 1, color: _line),
+          if (widget.isMaster)
+            Padding(padding: const EdgeInsets.fromLTRB(13, 12, 13, 5), child: SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _uploading ? null : _chooseAndUpload, icon: _uploading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.upload_rounded, size: 17), label: Text(_uploading ? 'Enviando MP3…' : 'Adicionar MP3'), style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF485339)), padding: const EdgeInsets.symmetric(vertical: 12))))),
+          if (!widget.isMaster) const Padding(padding: EdgeInsets.fromLTRB(13, 14, 13, 4), child: Row(children: [Icon(Icons.lock_outline, size: 14, color: Colors.white38), SizedBox(width: 7), Text('Apenas o mestre adiciona faixas', style: TextStyle(fontSize: 10, color: Colors.white54))])),
+          Expanded(child: _loading
+              ? const Center(child: CircularProgressIndicator(color: _accent))
+              : _tracks.isEmpty
+                  ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.library_music_outlined, size: 33, color: Colors.white30), const SizedBox(height: 10), const Text('A biblioteca está vazia', style: TextStyle(fontSize: 12, color: Colors.white70)), const SizedBox(height: 5), Text(widget.isMaster ? 'Envie um MP3 para a mesa ouvir junto.' : 'O mestre ainda não adicionou músicas.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.white38))])))
+                  : ListView.separated(padding: const EdgeInsets.all(10), itemCount: _tracks.length, separatorBuilder: (_, _) => const SizedBox(height: 5), itemBuilder: (context, index) {
+                      final track = _tracks[index];
+                      final selected = track.id == _selectedTrackId;
+                      final active = track.id == _activeTrackId && _playbackStatus != 'stopped';
+                      return InkWell(onTap: () => setState(() => _selectedTrackId = track.id), borderRadius: BorderRadius.circular(10), child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9), decoration: BoxDecoration(color: selected ? const Color(0xFF283020) : Colors.transparent, borderRadius: BorderRadius.circular(10), border: Border.all(color: selected ? const Color(0xFF465336) : Colors.transparent)), child: Row(children: [
+                        Container(width: 34, height: 34, decoration: BoxDecoration(color: active ? const Color(0xFF3A482B) : const Color(0xFF252821), borderRadius: BorderRadius.circular(8)), child: Icon(active && _playbackStatus == 'playing' ? Icons.graphic_eq_rounded : Icons.music_note_rounded, size: 17, color: active ? _accent : Colors.white54)),
+                        const SizedBox(width: 9), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(track.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: selected ? FontWeight.bold : FontWeight.w500)), const SizedBox(height: 3), Text(_sizeLabel(track.sizeBytes), style: const TextStyle(fontSize: 9, color: Colors.white38))])),
+                        if (active) const Icon(Icons.volume_up_rounded, size: 15, color: _accent) else if (selected) const Icon(Icons.check_circle, size: 15, color: _accent),
+                      ])));
+                    })),
+        ]),
       );
 }
 

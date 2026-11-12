@@ -9,6 +9,7 @@ Pré-requisitos: Flutter e .NET 10 instalados.
 1. Execute `start-local.ps1` (se o PowerShell bloquear scripts, use `powershell -ExecutionPolicy Bypass -File .\start-local.ps1`).
 2. O script compila o Flutter Web, inicia a API e abre **http://localhost:5080**.
 3. A API e a interface ficam no mesmo endereço; teste a saúde em **http://localhost:5080/health**.
+4. Para outros dispositivos na mesma rede, abra `http://<IP-local-do-computador>:5080` (pode ser necessário liberar a porta 5080 no Firewall do Windows).
 
 Também é possível iniciar manualmente em dois terminais:
 
@@ -29,6 +30,10 @@ dotnet run --urls http://localhost:5080
 - `POST /api/session/demo/characters/{id}/move` — mover token. Exemplo de corpo:
   `{"role":"Mestre","playerName":"Você","x":40,"y":45}`
 - `POST /api/session/demo/roll` — rolar dados. Exemplo: `{"notation":"d20+3","playerName":"Mestre"}`.
+- `GET /api/music` — biblioteca de MP3 da sessão.
+- `POST /api/music/upload` — envia um MP3 (multipart `file`, até 50 MB).
+- `GET /api/music/{id}/file` — áudio com suporte a streaming e seek.
+- `GET /api/music/state` / `POST /api/music/state` — estado sincronizado e controles do mestre.
 - `GET /openapi/v1.json` — descrição OpenAPI no ambiente de desenvolvimento.
 
 ## Criador Sindicato
@@ -37,4 +42,4 @@ Em **http://localhost:5080/sindicato** dá para criar um sistema, selecionar mó
 
 ## Limites deste protótipo
 
-Os dados são mantidos em memória e voltam ao padrão quando a API reinicia. A interface atualiza a sessão a cada 4 segundos. O seletor Mestre/Jogador e as permissões são apenas demonstrativos (não há login); armazenamento persistente, convites reais, áudio sincronizado, sistemas/fichas configuráveis e voz ainda não foram implementados.
+Os dados da sessão ficam em memória e voltam ao padrão quando a API reinicia. As músicas enviadas ficam em `RpgTable.Api/App_Data/music`; o mestre controla a reprodução e cada participante conectado à mesma API recebe o estado e transmite o mesmo MP3 do servidor. Isso funciona na rede local pelo IP do computador que roda a API. Para jogar pela internet, publique a API num servidor acessível aos participantes. Navegadores podem pedir que cada pessoa ative o áudio uma vez. O seletor Mestre/Jogador é demonstrativo (não há login).
