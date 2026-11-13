@@ -39,9 +39,14 @@ dotnet run --urls http://localhost:5080
 - `GET /api/session/demo/map` — mapa atual da sessão.
 - `POST /api/session/demo/map/upload` — mestre envia uma imagem PNG/JPG/WebP (até 20 MB).
 - `GET /api/session/demo/map/image` — imagem compartilhada do mapa.
+- `GET /api/map-editor/projects` / `POST /api/map-editor/projects` — listar e salvar mapas editáveis.
+- `POST /api/map-editor/assets` — enviar assets do mapa (PNG, JPG, WebP ou GIF, até 20 MB).
+- `POST /api/map-editor/projects/{id}/publish` / `GET /api/map-editor/published` — publicar e obter o mapa da sessão.
+- `POST /api/map-editor/published/elements/{id}/interact` — abrir portas ou controlar luzes durante a sessão.
 - `WS /ws/voice` — sinalização WebSocket para a chamada P2P da sessão de demonstração.
-- `WS /ws/voice` — sinalização para chamada de voz P2P entre participantes da sessão (máximo 12).
 - `GET /openapi/v1.json` — descrição OpenAPI no ambiente de desenvolvimento.
+
+O **Criador de mapas** fica na tela inicial, fora da sessão. Ele salva projetos no servidor, aceita fundos e assets animados (GIF), tem objetos prontos, desenho de estradas e permite publicar um mapa para o grupo. Na sessão, qualquer jogador pode abrir portas; luzes ficam sob controle do mestre.
 
 ## Criador Sindicato
 

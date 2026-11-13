@@ -1,0 +1,81 @@
+using Microsoft.AspNetCore.Mvc;
+using RpgTable.Api.Models;
+using RpgTable.Api.Services;
+
+namespace RpgTable.Api.Controllers;
+
+[ApiController]
+[Route("api/map-editor")]
+public sealed class MapEditorController(MapEditorStore store) : ControllerBase
+{
+    private const long MaxAssetBytes = 20 * 1024 * 1024;
+    private static readonly HashSet<string> AllowedExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+
+    [HttpGet("projects")]
+    public IReadOnlyList<MapEditorProjectDto> GetProjects() => store.GetProjects();
+
+    [HttpGet("projects/{id}")]
+    public IActionResult GetProject(string id)
+    {
+        var project = store.GetProject(id);
+        return project is null ? NotFound() : Ok(project);
+    }
+
+    [HttpPost("projects")]
+    public IActionResult SaveProject(SaveMapEditorProjectRequest request)
+    {
+        try { return Ok(store.SaveProject(request)); }
+        catch (ArgumentException error) { return BadRequest(new { error = error.Message }); }
+    }
+
+    [HttpPost("assets")]
+    [RequestSizeLimit(MaxAssetBytes + 1024 * 1024)]
+    public async Task<IActionResult> UploadAsset([FromForm] IFormFile? file, CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Selecione uma imagem ou GIF." });
+        if (file.Length > MaxAssetBytes) return BadRequest(new { error = "Cada asset pode ter até 20 MB." });
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (!AllowedExtensions.Contains(extension)) return BadRequest(new { error = "Use PNG, JPG, WebP ou GIF." });
+        var name = Path.GetFileNameWithoutExtension(file.FileName).Trim();
+        if (string.IsNullOrWhiteSpace(name)) name = "Asset do mapa";
+        await using var stream = file.OpenReadStream();
+        var asset = await store.AddAssetAsync(name, extension, file.Length, stream, cancellationToken);
+        return Created($"/api/map-editor/assets/{asset.Id}", asset);
+    }
+
+    [HttpGet("assets")]
+    public IReadOnlyList<MapEditorAssetDto> GetAssets() => store.GetAssets();
+
+    [HttpGet("assets/{id}")]
+    public IActionResult GetAsset(string id)
+    {
+        var path = store.GetAssetPath(id);
+        if (path is null) return NotFound();
+        var contentType = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".webp" => "image/webp",
+            ".gif" => "image/gif",
+            _ => "application/octet-stream",
+        };
+        return PhysicalFile(path, contentType, enableRangeProcessing: true);
+    }
+
+    [HttpPost("projects/{id}/publish")]
+    public IActionResult Publish(string id)
+    {
+        var result = store.Publish(id);
+        return result.Success ? Ok(result.Project) : NotFound(new { error = result.Error });
+    }
+
+    [HttpGet("published")]
+    public MapEditorProjectDto? GetPublished() => store.GetPublishedProject();
+
+    [HttpPost("published/elements/{elementId}/interact")]
+    public IActionResult Interact(string elementId, MapElementInteractionRequest request)
+    {
+        var result = store.Interact(elementId, request);
+        return result.Success ? Ok(result.Project) : BadRequest(new { error = result.Error });
+    }
+}

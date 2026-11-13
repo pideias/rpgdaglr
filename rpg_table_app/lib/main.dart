@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 
 import 'sheet_import.dart';
 import 'voice_screen.dart';
+import 'map_editor_screen.dart';
+import 'map_editor_models.dart';
 import 'syndicate_frame_stub.dart'
     if (dart.library.js_interop) 'syndicate_frame_web.dart' as syndicate_frame;
 
@@ -53,7 +55,7 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 760;
+    final compact = MediaQuery.sizeOf(context).width < 950;
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -115,6 +117,20 @@ class HomePage extends StatelessWidget {
                           style: TextButton.styleFrom(
                             foregroundColor: Colors.white70,
                           ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MapEditorScreen(
+                                apiBase: kIsWeb
+                                    ? '${Uri.base.origin}/api'
+                                    : 'http://localhost:5080/api',
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.map_outlined, size: 17),
+                          label: Text(compact ? 'Mapa' : 'Criador de mapas'),
+                          style: TextButton.styleFrom(foregroundColor: Colors.white70),
                         ),
                       ],
                     ),
@@ -2694,7 +2710,8 @@ class _Board extends StatefulWidget {
 class _BoardState extends State<_Board> {
   Timer? _mapRefreshTimer;
   _MapImageInfo? _mapImage;
-  bool _uploadingMap = false;
+  MapEditorProject? _publishedProject;
+  String _lastMapFingerprint = '';
   double _mapZoom = 1;
   double _tokenScale = 1;
   Offset _mapOffset = Offset.zero;
@@ -2715,12 +2732,25 @@ class _BoardState extends State<_Board> {
 
   Future<void> _loadMap({bool quiet = false}) async {
     try {
-      final response = await http.get(Uri.parse('${widget.apiBase}/session/demo/map'));
-      if (response.statusCode != 200) return;
-      final body = jsonDecode(response.body);
-      final map = body is Map<String, dynamic> ? _MapImageInfo(body) : null;
-      if (!mounted || map?.id == _mapImage?.id) return;
-      setState(() => _mapImage = map);
+      final responses = await Future.wait([
+        http.get(Uri.parse('${widget.apiBase}/session/demo/map')),
+        http.get(Uri.parse('${widget.apiBase}/map-editor/published')),
+      ]);
+      final mapResponse = responses[0];
+      final projectResponse = responses[1];
+      final map = mapResponse.statusCode == 200 && mapResponse.body.trim().isNotEmpty
+          ? _MapImageInfo(jsonDecode(mapResponse.body) as Map<String, dynamic>)
+          : null;
+      final project = projectResponse.statusCode == 200 && projectResponse.body.trim().isNotEmpty
+          ? MapEditorProject.fromJson(jsonDecode(projectResponse.body) as Map<String, dynamic>)
+          : null;
+      final fingerprint = '${map?.id ?? ''}|${projectResponse.body}';
+      if (!mounted || fingerprint == _lastMapFingerprint) return;
+      _lastMapFingerprint = fingerprint;
+      setState(() {
+        _mapImage = map;
+        _publishedProject = project;
+      });
     } catch (_) {
       if (!quiet && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não consegui carregar o mapa compartilhado.')));
@@ -2728,33 +2758,96 @@ class _BoardState extends State<_Board> {
     }
   }
 
-  Future<void> _uploadMap() async {
-    if (!widget.isMaster || _uploadingMap) return;
+  Future<void> _interactWithMapElement(MapEditorElement element) async {
+    String? action;
+    if (element.kind == 'door') action = 'toggle-door';
+    if (element.kind == 'light' && widget.isMaster) action = 'toggle-light';
+    if (action == null) return;
     try {
-      final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['png', 'jpg', 'jpeg', 'webp']);
-      if (file == null) return;
-      final length = await file.length();
-      if (length == null || length == 0) throw Exception('A imagem está vazia.');
-      if (length > 20 * 1024 * 1024) throw Exception('A imagem deve ter no máximo 20 MB.');
-      final bytes = await file.readAsBytes();
-      if (!mounted) return;
-      setState(() => _uploadingMap = true);
-      final request = http.MultipartRequest('POST', Uri.parse('${widget.apiBase}/session/demo/map/upload'))
-        ..fields['role'] = 'Mestre'
-        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: file.name));
-      final response = await http.Response.fromStream(await request.send().timeout(const Duration(minutes: 2)));
-      final result = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode >= 400) throw Exception(result['error'] ?? 'Não consegui enviar o mapa.');
-      if (!mounted) return;
-      setState(() => _mapImage = _MapImageInfo(result));
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mapa compartilhado com a sessão.')));
+      final response = await http.post(
+        Uri.parse('${widget.apiBase}/map-editor/published/elements/${element.id}/interact'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'role': widget.isMaster ? 'Mestre' : 'Jogador', 'action': action}),
+      );
+      final body = jsonDecode(response.body);
+      if (response.statusCode >= 400) {
+        final message = body is Map ? body['error'] as String? : null;
+        throw Exception(message ?? 'Não consegui atualizar o objeto do mapa.');
+      }
+      if (mounted && body is Map<String, dynamic>) {
+        setState(() => _publishedProject = MapEditorProject.fromJson(body));
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
       }
-    } finally {
-      if (mounted) setState(() => _uploadingMap = false);
     }
+  }
+
+  Widget _sessionMapElement(MapEditorElement element, double width, double height) {
+    final diameter = 58 * element.scale;
+    Widget content;
+    if (element.kind == 'asset' && element.assetId != null) {
+      content = Image.network(
+        '${widget.apiBase}/map-editor/assets/${element.assetId}',
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) => const Icon(Icons.broken_image_outlined, color: Colors.white54),
+      );
+    } else if (element.kind == 'door') {
+      content = AnimatedRotation(
+        turns: element.isOpen ? .22 : 0,
+        duration: const Duration(milliseconds: 350),
+        child: const Icon(Icons.door_front_door, color: Color(0xFFD2AF76), size: 38),
+      );
+    } else if (element.kind == 'light') {
+      content = Icon(Icons.lightbulb, color: element.isOn ? _accent : Colors.white38, size: 37);
+    } else {
+      content = Icon(element.kind == 'tree' ? Icons.park : Icons.house, color: element.kind == 'tree' ? const Color(0xFF83A973) : const Color(0xFFB9A98B), size: 38);
+    }
+
+    return Positioned(
+      left: width * element.x - diameter / 2,
+      top: height * element.y - diameter / 2,
+      child: GestureDetector(
+        onTap: () => _interactWithMapElement(element),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          width: diameter,
+          height: diameter,
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: const Color(0xAA171A16),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: element.isOn ? _accent : Colors.white24),
+            boxShadow: element.kind == 'light' && element.isOn
+                ? [BoxShadow(color: _accent.withValues(alpha: .7), blurRadius: 28, spreadRadius: 7)]
+                : const [],
+          ),
+          child: content,
+        ),
+      ),
+    );
+  }
+
+  Widget _sessionLightGlow(MapEditorElement element, double width, double height) {
+    final diameter = (width < height ? width : height) * 1.2 * element.scale;
+    return Positioned(
+      left: width * element.x - diameter / 2,
+      top: height * element.y - diameter / 2,
+      child: IgnorePointer(
+        child: Container(
+          width: diameter,
+          height: diameter,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [Color(0x55FFE8A0), Color(0x22FFE8A0), Colors.transparent],
+              stops: [0, .48, 1],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Offset _clampMapOffset(Offset value, Size size, double zoom) {
@@ -2825,21 +2918,16 @@ class _BoardState extends State<_Board> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                _mapImage == null ? 'MAPA DA SESSÃO' : 'MAPA · ${_mapImage!.name}',
+                _publishedProject != null
+                    ? 'MAPA · ${_publishedProject!.name}'
+                    : _mapImage == null
+                        ? 'MAPA DA SESSÃO'
+                        : 'MAPA · ${_mapImage!.name}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.bold),
               ),
             ),
-            if (widget.isMaster)
-              IconButton(
-                onPressed: _uploadingMap ? null : _uploadMap,
-                tooltip: _mapImage == null ? 'Enviar imagem do mapa' : 'Trocar imagem do mapa',
-                visualDensity: VisualDensity.compact,
-                icon: _uploadingMap
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.add_photo_alternate_outlined, size: 18, color: _accent),
-              ),
             _scaleButton(
               Icons.remove,
               'Diminuir zoom do mapa',
@@ -2891,6 +2979,7 @@ class _BoardState extends State<_Board> {
             builder: (context, constraints) {
               final w = constraints.maxWidth, h = constraints.maxHeight;
               _mapSize = Size(w, h);
+              final backgroundAssetId = _publishedProject?.backgroundAssetId;
               return ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: Stack(
@@ -2910,7 +2999,15 @@ class _BoardState extends State<_Board> {
                                 width: w,
                                 height: h,
                                 child: Stack(children: [
-                                  if (_mapImage == null)
+                                  if (backgroundAssetId != null)
+                                    Positioned.fill(
+                                      child: Image.network(
+                                        '${widget.apiBase}/map-editor/assets/$backgroundAssetId',
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
+                                      ),
+                                    )
+                                  else if (_mapImage == null)
                                     const Positioned.fill(
                                       child: DecoratedBox(
                                         decoration: BoxDecoration(
@@ -2930,10 +3027,13 @@ class _BoardState extends State<_Board> {
                                         errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
                                       ),
                                     ),
-                                  if (_mapImage != null)
+                                  if (_mapImage != null || backgroundAssetId != null)
                                     Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: .12))),
-                                  Positioned.fill(child: CustomPaint(painter: _MapPainter(showPath: _mapImage == null))),
-                                  if (_mapImage == null) ...[
+                                  Positioned.fill(child: CustomPaint(painter: _MapPainter(showPath: _mapImage == null && _publishedProject == null, roads: _publishedProject?.roads ?? const []))),
+                                  ...?_publishedProject?.elements
+                                      .where((element) => element.kind == 'light' && element.isOn)
+                                      .map((element) => _sessionLightGlow(element, w, h)),
+                                  if (_mapImage == null && _publishedProject == null) ...[
                                     Positioned(left: w * .07, top: h * .18, child: const _MapDecoration(icon: Icons.account_tree_outlined, text: 'RUÍNAS ANTIGAS')),
                                     Positioned(right: w * .09, bottom: h * .16, child: const _MapDecoration(icon: Icons.local_fire_department_outlined, text: 'FOGO ETERNO')),
                                     Positioned(
@@ -2947,6 +3047,7 @@ class _BoardState extends State<_Board> {
                                       ),
                                     ),
                                   ],
+                                  ...?_publishedProject?.elements.map((element) => _sessionMapElement(element, w, h)),
                                 ]),
                               ),
                             ),
@@ -3015,20 +3116,8 @@ class _BoardState extends State<_Board> {
                         ),
                       ),
                     ),
-                    if (_mapImage == null && widget.isMaster)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 55,
-                        child: Center(
-                          child: OutlinedButton.icon(
-                            onPressed: _uploadingMap ? null : _uploadMap,
-                            icon: const Icon(Icons.add_photo_alternate_outlined, size: 17),
-                            label: const Text('Enviar imagem do mapa'),
-                            style: OutlinedButton.styleFrom(foregroundColor: _accent, backgroundColor: const Color(0xCC121410), side: const BorderSide(color: Color(0xFF485339))),
-                          ),
-                        ),
-                      ),
+                    if (_mapImage == null && _publishedProject == null)
+                      const Positioned(left: 12, top: 12, child: _MapDecoration(icon: Icons.map_outlined, text: 'PUBLIQUE UM MAPA NA TELA INICIAL')),
                     Positioned(
                       right: 12,
                       top: 12,
@@ -3070,8 +3159,9 @@ class _BoardState extends State<_Board> {
 }
 
 class _MapPainter extends CustomPainter {
-  const _MapPainter({this.showPath = true});
+  const _MapPainter({this.showPath = true, this.roads = const []});
   final bool showPath;
+  final List<MapEditorRoad> roads;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3084,46 +3174,65 @@ class _MapPainter extends CustomPainter {
     for (var y = 0.0; y < size.height; y += 34) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
     }
-    if (!showPath) return;
-    final border = Paint()
-      ..color = const Color(0x445E6046)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(18, 18, size.width - 36, size.height - 36),
-        const Radius.circular(10),
-      ),
-      border,
-    );
-    final pathPaint = Paint()
-      ..color = const Color(0x358F8465)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 12
-      ..strokeCap = StrokeCap.round;
-    final path = Path()
-      ..moveTo(size.width * .1, size.height * .74)
-      ..cubicTo(
-        size.width * .31,
-        size.height * .82,
-        size.width * .39,
-        size.height * .48,
-        size.width * .58,
-        size.height * .54,
-      )
-      ..cubicTo(
-        size.width * .72,
-        size.height * .59,
-        size.width * .82,
-        size.height * .35,
-        size.width * .92,
-        size.height * .39,
+    if (showPath) {
+      final border = Paint()
+        ..color = const Color(0x445E6046)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(18, 18, size.width - 36, size.height - 36),
+          const Radius.circular(10),
+        ),
+        border,
       );
-    canvas.drawPath(path, pathPaint);
+      final pathPaint = Paint()
+        ..color = const Color(0x358F8465)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 12
+        ..strokeCap = StrokeCap.round;
+      final path = Path()
+        ..moveTo(size.width * .1, size.height * .74)
+        ..cubicTo(
+          size.width * .31,
+          size.height * .82,
+          size.width * .39,
+          size.height * .48,
+          size.width * .58,
+          size.height * .54,
+        )
+        ..cubicTo(
+          size.width * .72,
+          size.height * .59,
+          size.width * .82,
+          size.height * .35,
+          size.width * .92,
+          size.height * .39,
+        );
+      canvas.drawPath(path, pathPaint);
+    }
+
+    for (final road in roads) {
+      if (road.points.length < 2) continue;
+      final path = Path()
+        ..moveTo(road.points.first.x * size.width, road.points.first.y * size.height);
+      for (final point in road.points.skip(1)) {
+        path.lineTo(point.x * size.width, point.y * size.height);
+      }
+      final color = Color(int.parse(road.color.replaceFirst('#', '0xFF')));
+      final roadPaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size.shortestSide * road.width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      canvas.drawPath(path, roadPaint);
+    }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant CustomPainter oldDelegate) =>
+      oldDelegate is! _MapPainter || oldDelegate.showPath != showPath || oldDelegate.roads != roads;
 }
 
 class _MapDecoration extends StatelessWidget {

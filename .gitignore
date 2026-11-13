@@ -18,6 +18,8 @@
 **/secrets.json
 RpgTable.Api/App_Data/music/
 RpgTable.Api/App_Data/maps/
+RpgTable.Api/App_Data/map-editor/
+RpgTable.Api/App_Data/map-editor/
 
 # OS files
 Thumbs.db

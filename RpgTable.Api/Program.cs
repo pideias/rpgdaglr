@@ -10,6 +10,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DemoSessionStore>();
 builder.Services.AddSingleton<MusicLibraryStore>();
 builder.Services.AddSingleton<MapImageStore>();
+builder.Services.AddSingleton<MapEditorStore>();
+builder.Services.AddSingleton<MapEditorStore>();
 builder.Services.AddSingleton<VoiceSignalingHub>();
 builder.Services.AddHttpClient<CrisAgentImportService>(client =>
     client.Timeout = TimeSpan.FromSeconds(20))
