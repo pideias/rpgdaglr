@@ -6,9 +6,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
 
 import 'sheet_import.dart';
+import 'voice_screen.dart';
+import 'syndicate_frame_stub.dart'
+    if (dart.library.js_interop) 'syndicate_frame_web.dart' as syndicate_frame;
 
 const _bg = Color(0xFF10120F);
 const _panel = Color(0xFF191C18);
@@ -101,12 +103,14 @@ class HomePage extends StatelessWidget {
                         ),
                         const Spacer(),
                         TextButton.icon(
-                          onPressed: () => launchUrl(
-                            Uri.parse('${Uri.base.origin}/sindicato'),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const _SyndicateStandalonePage(),
+                            ),
                           ),
                           icon: const Icon(Icons.tune_rounded, size: 17),
                           label: Text(
-                            compact ? 'Criar sistema' : 'Criar meu sistema',
+                            compact ? 'Sindicato' : 'Sindicato · Criador de sistemas',
                           ),
                           style: TextButton.styleFrom(
                             foregroundColor: Colors.white70,
@@ -1295,8 +1299,6 @@ class _GameRoomPageState extends State<GameRoomPage> {
               compact: compact,
               selectedPage: _selectedPage,
               onSelectPage: (page) => setState(() => _selectedPage = page),
-              onOpenSystemBuilder: () =>
-                  launchUrl(Uri.parse('${Uri.base.origin}/sindicato')),
             ),
             Expanded(
               child: Column(
@@ -1324,6 +1326,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                           ? 1
                           : _selectedPage == 'characters'
                           ? 2
+                          : _selectedPage == 'voice'
+                          ? 3
                           : 0,
                       children: [
                         SizedBox.expand(
@@ -1388,6 +1392,12 @@ class _GameRoomPageState extends State<GameRoomPage> {
                             onImported: () => _loadSession(quiet: true),
                           ),
                         ),
+                        SizedBox.expand(
+                          child: VoiceScreen(
+                            apiBase: _api,
+                            displayName: _isMaster ? 'Mestre' : 'Jogador',
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1407,12 +1417,10 @@ class _NavigationRail extends StatelessWidget {
     required this.compact,
     required this.selectedPage,
     required this.onSelectPage,
-    required this.onOpenSystemBuilder,
   });
   final bool compact;
   final String selectedPage;
   final ValueChanged<String> onSelectPage;
-  final VoidCallback onOpenSystemBuilder;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1474,17 +1482,18 @@ class _NavigationRail extends StatelessWidget {
           onTap: () => onSelectPage('characters'),
         ),
         _NavItem(
-          icon: Icons.tune_rounded,
-          label: 'Criar sistema',
-          compact: compact,
-          onTap: () => launchUrl(Uri.parse('${Uri.base.origin}/sindicato')),
-        ),
-        _NavItem(
           icon: Icons.library_music_outlined,
           label: 'Músicas',
           active: selectedPage == 'music',
           compact: compact,
           onTap: () => onSelectPage('music'),
+        ),
+        _NavItem(
+          icon: Icons.headset_mic_outlined,
+          label: 'Voz',
+          active: selectedPage == 'voice',
+          compact: compact,
+          onTap: () => onSelectPage('voice'),
         ),
         const Spacer(),
         if (!compact)
@@ -1526,6 +1535,26 @@ class _NavigationRail extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _SyndicateStandalonePage extends StatelessWidget {
+  const _SyndicateStandalonePage();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: _bg,
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF151713),
+          title: const Text('Sindicato · Criador de sistemas'),
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(10),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: syndicate_frame.buildSyndicateFrame('${Uri.base.origin}/sindicato'),
+          ),
+        ),
+      );
 }
 
 class _NavItem extends StatelessWidget {
@@ -3556,22 +3585,6 @@ class _ActivityList extends StatelessWidget {
         ),
       );
     }).toList(),
-  );
-}
-
-class _SmallIcon extends StatelessWidget {
-  const _SmallIcon({required this.icon});
-  final IconData icon;
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 29,
-    height: 29,
-    decoration: BoxDecoration(
-      color: _panel,
-      borderRadius: BorderRadius.circular(7),
-      border: Border.all(color: _line),
-    ),
-    child: Icon(icon, size: 14, color: Colors.white60),
   );
 }
 

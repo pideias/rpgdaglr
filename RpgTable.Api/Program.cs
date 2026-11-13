@@ -10,6 +10,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DemoSessionStore>();
 builder.Services.AddSingleton<MusicLibraryStore>();
 builder.Services.AddSingleton<MapImageStore>();
+builder.Services.AddSingleton<VoiceSignalingHub>();
 builder.Services.AddHttpClient<CrisAgentImportService>(client =>
     client.Timeout = TimeSpan.FromSeconds(20))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -25,6 +26,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 var flutterBuildPath = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "rpg_table_app", "build", "web"));
 if (Directory.Exists(flutterBuildPath))
 {
@@ -39,6 +41,8 @@ if (Directory.Exists(flutterBuildPath))
 }
 app.MapGet("/sindicato", (IWebHostEnvironment environment) =>
     Results.File(Path.Combine(environment.ContentRootPath, "wwwroot", "sindicato.html"), "text/html; charset=utf-8"));
+app.Map("/ws/voice", async context =>
+    await context.RequestServices.GetRequiredService<VoiceSignalingHub>().HandleAsync(context));
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", app = "RPG Table API" }));
 

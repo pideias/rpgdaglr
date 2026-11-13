@@ -39,6 +39,8 @@ dotnet run --urls http://localhost:5080
 - `GET /api/session/demo/map` — mapa atual da sessão.
 - `POST /api/session/demo/map/upload` — mestre envia uma imagem PNG/JPG/WebP (até 20 MB).
 - `GET /api/session/demo/map/image` — imagem compartilhada do mapa.
+- `WS /ws/voice` — sinalização WebSocket para a chamada P2P da sessão de demonstração.
+- `WS /ws/voice` — sinalização para chamada de voz P2P entre participantes da sessão (máximo 12).
 - `GET /openapi/v1.json` — descrição OpenAPI no ambiente de desenvolvimento.
 
 ## Criador Sindicato
@@ -49,4 +51,4 @@ Na tela **Personagens**, cole um link público do C.R.I.S. para buscar os dados 
 
 ## Limites deste protótipo
 
-Os dados da sessão ficam em memória e voltam ao padrão quando a API reinicia. As músicas enviadas ficam em `RpgTable.Api/App_Data/music`; o mestre controla a reprodução e cada participante conectado à mesma API recebe o estado e transmite o mesmo MP3 do servidor. Isso funciona na rede local pelo IP do computador que roda a API. Para jogar pela internet, publique a API num servidor acessível aos participantes. Navegadores podem pedir que cada pessoa ative o áudio uma vez. O seletor Mestre/Jogador é demonstrativo (não há login).
+Os dados da sessão ficam em memória e voltam ao padrão quando a API reinicia. As músicas e o mapa enviado ficam no disco local. A voz usa P2P: o servidor só troca sinalização, não o áudio; isso ainda consome microfone, rede e upload de cada dispositivo. No navegador, fora de `localhost`, a chamada exige HTTPS. STUN está configurado para testes; redes restritivas podem exigir TURN. O seletor Mestre/Jogador e a sala ainda são demonstrativos, sem login/autorização real.
