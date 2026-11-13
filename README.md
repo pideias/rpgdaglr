@@ -36,6 +36,9 @@ dotnet run --urls http://localhost:5080
 - `POST /api/music/upload` — envia um MP3 (multipart `file`, até 50 MB).
 - `GET /api/music/{id}/file` — áudio com suporte a streaming e seek.
 - `GET /api/music/state` / `POST /api/music/state` — estado sincronizado e controles do mestre.
+- `GET /api/session/demo/map` — mapa atual da sessão.
+- `POST /api/session/demo/map/upload` — mestre envia uma imagem PNG/JPG/WebP (até 20 MB).
+- `GET /api/session/demo/map/image` — imagem compartilhada do mapa.
 - `GET /openapi/v1.json` — descrição OpenAPI no ambiente de desenvolvimento.
 
 ## Criador Sindicato

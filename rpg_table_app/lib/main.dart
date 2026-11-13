@@ -464,6 +464,13 @@ class ActivityItem {
   final String text, time, type;
 }
 
+class _MapImageInfo {
+  _MapImageInfo(Map<String, dynamic> json)
+      : id = json['id'] as String,
+        name = json['name'] as String;
+  final String id, name;
+}
+
 class _CharacterManagerScreen extends StatefulWidget {
   const _CharacterManagerScreen({
     required this.apiBase,
@@ -1327,6 +1334,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                       child: _Board(
                                         characters: _characters,
                                         onMove: _moveCharacter,
+                                        apiBase: _api,
+                                        isMaster: _isMaster,
                                       ),
                                     ),
                                     SizedBox(
@@ -1348,6 +1357,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                       child: _Board(
                                         characters: _characters,
                                         onMove: _moveCharacter,
+                                        apiBase: _api,
+                                        isMaster: _isMaster,
                                       ),
                                     ),
                                     if (width >= 1050)
@@ -2641,15 +2652,138 @@ class _RoleButton extends StatelessWidget {
 }
 
 class _Board extends StatefulWidget {
-  const _Board({required this.characters, required this.onMove});
+  const _Board({required this.characters, required this.onMove, required this.apiBase, required this.isMaster});
   final List<GameCharacter> characters;
   final Future<void> Function(GameCharacter, double, double) onMove;
+  final String apiBase;
+  final bool isMaster;
 
   @override
   State<_Board> createState() => _BoardState();
 }
 
 class _BoardState extends State<_Board> {
+  Timer? _mapRefreshTimer;
+  _MapImageInfo? _mapImage;
+  bool _uploadingMap = false;
+  double _mapZoom = 1;
+  double _tokenScale = 1;
+  Offset _mapOffset = Offset.zero;
+  Size _mapSize = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMap();
+    _mapRefreshTimer = Timer.periodic(const Duration(seconds: 4), (_) => _loadMap(quiet: true));
+  }
+
+  @override
+  void dispose() {
+    _mapRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadMap({bool quiet = false}) async {
+    try {
+      final response = await http.get(Uri.parse('${widget.apiBase}/session/demo/map'));
+      if (response.statusCode != 200) return;
+      final body = jsonDecode(response.body);
+      final map = body is Map<String, dynamic> ? _MapImageInfo(body) : null;
+      if (!mounted || map?.id == _mapImage?.id) return;
+      setState(() => _mapImage = map);
+    } catch (_) {
+      if (!quiet && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Não consegui carregar o mapa compartilhado.')));
+      }
+    }
+  }
+
+  Future<void> _uploadMap() async {
+    if (!widget.isMaster || _uploadingMap) return;
+    try {
+      final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['png', 'jpg', 'jpeg', 'webp']);
+      if (file == null) return;
+      final length = await file.length();
+      if (length == null || length == 0) throw Exception('A imagem está vazia.');
+      if (length > 20 * 1024 * 1024) throw Exception('A imagem deve ter no máximo 20 MB.');
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() => _uploadingMap = true);
+      final request = http.MultipartRequest('POST', Uri.parse('${widget.apiBase}/session/demo/map/upload'))
+        ..fields['role'] = 'Mestre'
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: file.name));
+      final response = await http.Response.fromStream(await request.send().timeout(const Duration(minutes: 2)));
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 400) throw Exception(result['error'] ?? 'Não consegui enviar o mapa.');
+      if (!mounted) return;
+      setState(() => _mapImage = _MapImageInfo(result));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mapa compartilhado com a sessão.')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingMap = false);
+    }
+  }
+
+  Offset _clampMapOffset(Offset value, Size size, double zoom) {
+    final maxX = zoom > 1 ? size.width * (zoom - 1) / 2 : 0.0;
+    final maxY = zoom > 1 ? size.height * (zoom - 1) / 2 : 0.0;
+    return Offset(
+      value.dx.clamp(-maxX, maxX).toDouble(),
+      value.dy.clamp(-maxY, maxY).toDouble(),
+    );
+  }
+
+  void _changeMapZoom(double value) {
+    setState(() {
+      _mapZoom = value.clamp(.5, 2).toDouble();
+      _mapOffset = _clampMapOffset(_mapOffset, _mapSize, _mapZoom);
+    });
+  }
+
+  void _panMap(Offset delta) {
+    setState(() {
+      if (_mapZoom <= 1) _mapZoom = 1.2;
+      _mapOffset = _clampMapOffset(_mapOffset + delta, _mapSize, _mapZoom);
+    });
+  }
+
+  double _screenMapX(double width, double percent) =>
+      width / 2 + (width * percent / 100 - width / 2) * _mapZoom + _mapOffset.dx;
+
+  double _screenMapY(double height, double percent) =>
+      height / 2 + (height * percent / 100 - height / 2) * _mapZoom + _mapOffset.dy;
+
+  Widget _scaleButton(IconData icon, String tooltip, VoidCallback? onPressed) => Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(7),
+          child: Container(
+            width: 27,
+            height: 27,
+            decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(7), border: Border.all(color: _line)),
+            child: Icon(icon, size: 14, color: onPressed == null ? Colors.white24 : Colors.white70),
+          ),
+        ),
+      );
+
+  Widget _scaleLabel(double scale, String tooltip, VoidCallback onTap) => Tooltip(
+        message: '$tooltip · toque para redefinir',
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(7),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+            decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(7), border: Border.all(color: _line)),
+            child: Text('${(scale * 100).round()}%', style: const TextStyle(fontSize: 9, color: Colors.white70)),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(18, 18, 12, 14),
@@ -2660,33 +2794,66 @@ class _BoardState extends State<_Board> {
           children: [
             const Icon(Icons.map_outlined, size: 17, color: _accent),
             const SizedBox(width: 8),
-            const Text(
-              'MAPA DA SESSÃO',
-              style: TextStyle(
-                fontSize: 11,
-                letterSpacing: 1.4,
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Text(
+                _mapImage == null ? 'MAPA DA SESSÃO' : 'MAPA · ${_mapImage!.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.bold),
               ),
             ),
-            const Spacer(),
-            _SmallIcon(icon: Icons.remove),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-              decoration: BoxDecoration(
-                color: _panel,
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: _line),
+            if (widget.isMaster)
+              IconButton(
+                onPressed: _uploadingMap ? null : _uploadMap,
+                tooltip: _mapImage == null ? 'Enviar imagem do mapa' : 'Trocar imagem do mapa',
+                visualDensity: VisualDensity.compact,
+                icon: _uploadingMap
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_photo_alternate_outlined, size: 18, color: _accent),
               ),
-              child: const Text(
-                '100%',
-                style: TextStyle(fontSize: 10, color: Colors.white70),
-              ),
+            _scaleButton(
+              Icons.remove,
+              'Diminuir zoom do mapa',
+              _mapZoom > .5 ? () => _changeMapZoom(_mapZoom - .1) : null,
             ),
             const SizedBox(width: 6),
-            _SmallIcon(icon: Icons.add),
+            _scaleLabel(_mapZoom, 'Zoom do mapa', () => setState(() {
+                  _mapZoom = 1;
+                  _mapOffset = Offset.zero;
+                })),
+            const SizedBox(width: 6),
+            _scaleButton(
+              Icons.add,
+              'Aumentar zoom do mapa',
+              _mapZoom < 2 ? () => _changeMapZoom(_mapZoom + .1) : null,
+            ),
             const SizedBox(width: 9),
-            _SmallIcon(icon: Icons.center_focus_strong_outlined),
+            _scaleButton(
+              Icons.center_focus_strong_outlined,
+              'Centralizar e redefinir escalas',
+              () => setState(() {
+                _mapZoom = 1;
+                _tokenScale = 1;
+                _mapOffset = Offset.zero;
+              }),
+            ),
+            const SizedBox(width: 7),
+            const Icon(Icons.person_pin_circle_outlined, size: 15, color: _accent),
+            _scaleButton(
+              Icons.remove,
+              'Diminuir tamanho dos tokens',
+              _tokenScale > .5
+                  ? () => setState(() => _tokenScale = (_tokenScale - .1).clamp(.5, 2).toDouble())
+                  : null,
+            ),
+            _scaleLabel(_tokenScale, 'Escala dos tokens', () => setState(() => _tokenScale = 1)),
+            _scaleButton(
+              Icons.add,
+              'Aumentar tamanho dos tokens',
+              _tokenScale < 2
+                  ? () => setState(() => _tokenScale = (_tokenScale + .1).clamp(.5, 2).toDouble())
+                  : null,
+            ),
           ],
         ),
         const SizedBox(height: 12),
@@ -2694,66 +2861,74 @@ class _BoardState extends State<_Board> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final w = constraints.maxWidth, h = constraints.maxHeight;
+              _mapSize = Size(w, h);
               return ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: Stack(
                   children: [
+                    const Positioned.fill(child: ColoredBox(color: Color(0xFF171A16))),
                     Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          gradient: RadialGradient(
-                            center: Alignment(-.25, -.3),
-                            radius: 1.25,
-                            colors: [
-                              Color(0xFF454333),
-                              Color(0xFF28291F),
-                              Color(0xFF1D211C),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned.fill(child: CustomPaint(painter: _MapPainter())),
-                    Positioned(
-                      left: w * .07,
-                      top: h * .18,
-                      child: _MapDecoration(
-                        icon: Icons.account_tree_outlined,
-                        text: 'RUÍNAS ANTIGAS',
-                      ),
-                    ),
-                    Positioned(
-                      right: w * .09,
-                      bottom: h * .16,
-                      child: _MapDecoration(
-                        icon: Icons.local_fire_department_outlined,
-                        text: 'FOGO ETERNO',
-                      ),
-                    ),
-                    Positioned(
-                      left: w * .38,
-                      top: h * .17,
-                      child: Container(
-                        width: w * .23,
-                        height: h * .26,
-                        decoration: BoxDecoration(
-                          color: const Color(0x332C241A),
-                          border: Border.all(color: const Color(0x448F8061)),
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.blur_on,
-                            size: 37,
-                            color: Color(0x558F8061),
+                      child: ClipRect(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onPanUpdate: (details) => _panMap(details.delta),
+                          child: Transform.translate(
+                            offset: _mapOffset,
+                            child: Transform.scale(
+                              scale: _mapZoom,
+                              alignment: Alignment.center,
+                              child: SizedBox(
+                                width: w,
+                                height: h,
+                                child: Stack(children: [
+                                  if (_mapImage == null)
+                                    const Positioned.fill(
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: RadialGradient(
+                                            center: Alignment(-.25, -.3),
+                                            radius: 1.25,
+                                            colors: [Color(0xFF454333), Color(0xFF28291F), Color(0xFF1D211C)],
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    Positioned.fill(
+                                      child: Image.network(
+                                        '${widget.apiBase}/session/demo/map/image?v=${Uri.encodeComponent(_mapImage!.id)}',
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
+                                      ),
+                                    ),
+                                  if (_mapImage != null)
+                                    Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: .12))),
+                                  Positioned.fill(child: CustomPaint(painter: _MapPainter(showPath: _mapImage == null))),
+                                  if (_mapImage == null) ...[
+                                    Positioned(left: w * .07, top: h * .18, child: const _MapDecoration(icon: Icons.account_tree_outlined, text: 'RUÍNAS ANTIGAS')),
+                                    Positioned(right: w * .09, bottom: h * .16, child: const _MapDecoration(icon: Icons.local_fire_department_outlined, text: 'FOGO ETERNO')),
+                                    Positioned(
+                                      left: w * .38,
+                                      top: h * .17,
+                                      child: Container(
+                                        width: w * .23,
+                                        height: h * .26,
+                                        decoration: BoxDecoration(color: const Color(0x332C241A), border: Border.all(color: const Color(0x448F8061)), borderRadius: BorderRadius.circular(28)),
+                                        child: const Center(child: Icon(Icons.blur_on, size: 37, color: Color(0x558F8061))),
+                                      ),
+                                    ),
+                                  ],
+                                ]),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                     ...widget.characters.map(
                       (character) => Positioned(
-                        left: w * character.x / 100 - 25,
-                        top: h * character.y / 100 - 32,
+                        left: _screenMapX(w, character.x) - 32,
+                        top: _screenMapY(h, character.y) - 32,
                         child: GestureDetector(
                           onPanUpdate: (details) {
                             final box = context.findRenderObject() as RenderBox;
@@ -2761,8 +2936,10 @@ class _BoardState extends State<_Board> {
                               details.globalPosition,
                             );
                             setState(() {
-                              character.x = (local.dx / w * 100).clamp(5, 95);
-                              character.y = (local.dy / h * 100).clamp(8, 92);
+                              final mapX = w / 2 + (local.dx - _mapOffset.dx - w / 2) / _mapZoom;
+                              final mapY = h / 2 + (local.dy - _mapOffset.dy - h / 2) / _mapZoom;
+                              character.x = (mapX / w * 100).clamp(5, 95);
+                              character.y = (mapY / h * 100).clamp(8, 92);
                             });
                           },
                           onPanEnd: (_) => widget.onMove(
@@ -2770,7 +2947,10 @@ class _BoardState extends State<_Board> {
                             character.x,
                             character.y,
                           ),
-                          child: _MapToken(character: character),
+                          child: Transform.scale(
+                            scale: _tokenScale,
+                            child: _MapToken(character: character),
+                          ),
                         ),
                       ),
                     ),
@@ -2796,7 +2976,7 @@ class _BoardState extends State<_Board> {
                             ),
                             SizedBox(width: 6),
                             Text(
-                              'Arraste os tokens para mover',
+                              'Arraste o mapa para navegar · tokens para mover',
                               style: TextStyle(
                                 fontSize: 10,
                                 color: Colors.white70,
@@ -2806,6 +2986,20 @@ class _BoardState extends State<_Board> {
                         ),
                       ),
                     ),
+                    if (_mapImage == null && widget.isMaster)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 55,
+                        child: Center(
+                          child: OutlinedButton.icon(
+                            onPressed: _uploadingMap ? null : _uploadMap,
+                            icon: const Icon(Icons.add_photo_alternate_outlined, size: 17),
+                            label: const Text('Enviar imagem do mapa'),
+                            style: OutlinedButton.styleFrom(foregroundColor: _accent, backgroundColor: const Color(0xCC121410), side: const BorderSide(color: Color(0xFF485339))),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       right: 12,
                       top: 12,
@@ -2847,6 +3041,9 @@ class _BoardState extends State<_Board> {
 }
 
 class _MapPainter extends CustomPainter {
+  const _MapPainter({this.showPath = true});
+  final bool showPath;
+
   @override
   void paint(Canvas canvas, Size size) {
     final grid = Paint()
@@ -2858,6 +3055,7 @@ class _MapPainter extends CustomPainter {
     for (var y = 0.0; y < size.height; y += 34) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
     }
+    if (!showPath) return;
     final border = Paint()
       ..color = const Color(0x445E6046)
       ..style = PaintingStyle.stroke

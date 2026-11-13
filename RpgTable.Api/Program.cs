@@ -9,6 +9,7 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DemoSessionStore>();
 builder.Services.AddSingleton<MusicLibraryStore>();
+builder.Services.AddSingleton<MapImageStore>();
 builder.Services.AddHttpClient<CrisAgentImportService>(client =>
     client.Timeout = TimeSpan.FromSeconds(20))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
