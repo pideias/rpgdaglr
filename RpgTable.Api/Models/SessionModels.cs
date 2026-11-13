@@ -2,7 +2,12 @@ namespace RpgTable.Api.Models;
 
 public sealed record CharacterDto(
     string Id, string Name, string Player, string ClassName, int Level,
-    int Hp, int MaxHp, int X, int Y, string Color);
+    int Hp, int MaxHp, int X, int Y, string Color,
+    IReadOnlyDictionary<string, string>? SheetFields = null);
+
+public sealed record CharacterImportRequest(
+    string Name, string Player, string ClassName, int Level, int Hp, int MaxHp,
+    IReadOnlyDictionary<string, string>? SheetFields = null);
 
 public sealed record ActivityDto(string Id, string Text, string Time, string Type);
 

@@ -26,6 +26,34 @@ public sealed class DemoSessionStore
                 4, _characters.ToArray(), _activity.ToArray());
     }
 
+    public (bool Success, string? Error, CharacterDto? Character) ImportCharacter(CharacterImportRequest request)
+    {
+        var name = request.Name.Trim();
+        if (string.IsNullOrWhiteSpace(name)) return (false, "A ficha precisa ter um nome.", null);
+
+        lock (_gate)
+        {
+            var fields = (request.SheetFields ?? new Dictionary<string, string>())
+                .Where(field => !string.IsNullOrWhiteSpace(field.Key))
+                .Take(100)
+                .ToDictionary(field => field.Key.Trim(), field => field.Value ?? string.Empty);
+            var palette = new[] { "#D6A66A", "#8BA7C7", "#A991D4", "#8FC4A0", "#D78484", "#D6C36A" };
+            var character = new CharacterDto(
+                Guid.NewGuid().ToString("N"), name,
+                string.IsNullOrWhiteSpace(request.Player) ? "Importado" : request.Player.Trim(),
+                string.IsNullOrWhiteSpace(request.ClassName) ? "Aventureiro" : request.ClassName.Trim(),
+                Math.Clamp(request.Level, 1, 100), Math.Clamp(request.Hp, 0, 100000),
+                Math.Clamp(request.MaxHp, 1, 100000),
+                18 + (_characters.Count * 19 % 65), 20 + (_characters.Count * 23 % 60),
+                palette[_characters.Count % palette.Length], fields);
+            _characters.Add(character);
+            _activity.Insert(0, new ActivityDto(Guid.NewGuid().ToString("N"),
+                $"{name} foi importado para a sessão", "agora", "person"));
+            if (_activity.Count > 8) _activity.RemoveAt(_activity.Count - 1);
+            return (true, null, character);
+        }
+    }
+
     public (bool Success, string? Error, CharacterDto? Character) Move(string id, MoveCharacterRequest request)
     {
         lock (_gate)

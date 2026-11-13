@@ -29,6 +29,8 @@ dotnet run --urls http://localhost:5080
 - `GET /api/session/demo` — sessão, participantes, personagens e atividade.
 - `POST /api/session/demo/characters/{id}/move` — mover token. Exemplo de corpo:
   `{"role":"Mestre","playerName":"Você","x":40,"y":45}`
+- `POST /api/session/demo/characters/import` — importar a ficha mapeada pelo assistente de importação.
+- `GET /api/session/demo/characters/import/cris-preview?url={link}` — pré-visualizar uma ficha pública do C.R.I.S. pelo link.
 - `POST /api/session/demo/roll` — rolar dados. Exemplo: `{"notation":"d20+3","playerName":"Mestre"}`.
 - `GET /api/music` — biblioteca de MP3 da sessão.
 - `POST /api/music/upload` — envia um MP3 (multipart `file`, até 50 MB).
@@ -39,6 +41,8 @@ dotnet run --urls http://localhost:5080
 ## Criador Sindicato
 
 Em **http://localhost:5080/sindicato** dá para criar um sistema, selecionar módulos, configurar atributos e distribuição, cadastrar raças/classes/habilidades e pré-visualizar a ficha. A configuração do Sindicato é salva no `localStorage` do navegador, como na referência HTML; ainda não é compartilhada pela API.
+
+Na tela **Personagens**, cole um link público do C.R.I.S. para buscar os dados da ficha; também aceita JSON ou CSV exportado por outros sites (ou dados colados). Os campos originais são preservados na ficha. A importação por link do C.R.I.S. só acessa fichas públicas; sites que exigem login ou só oferecem PDF precisam de integração específica.
 
 ## Limites deste protótipo
 

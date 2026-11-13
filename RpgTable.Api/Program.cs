@@ -9,6 +9,9 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DemoSessionStore>();
 builder.Services.AddSingleton<MusicLibraryStore>();
+builder.Services.AddHttpClient<CrisAgentImportService>(client =>
+    client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = 52_428_800);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));

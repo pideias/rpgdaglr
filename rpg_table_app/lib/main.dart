@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+
+import 'sheet_import.dart';
 
 const _bg = Color(0xFF10120F);
 const _panel = Color(0xFF191C18);
@@ -19,62 +22,1134 @@ class RpgTableApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Mesa — RPG virtual',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          brightness: Brightness.dark,
-          scaffoldBackgroundColor: _bg,
-          colorScheme: ColorScheme.fromSeed(seedColor: _accent, brightness: Brightness.dark),
-          fontFamily: 'Arial',
-          useMaterial3: true,
+    title: 'Mesa — RPG virtual',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: _bg,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: _accent,
+        brightness: Brightness.dark,
+      ),
+      fontFamily: 'Arial',
+      useMaterial3: true,
+    ),
+    home: const HomePage(),
+  );
+}
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  void _enterRoom(BuildContext context, {required bool isMaster}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GameRoomPage(initialIsMaster: isMaster),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 760;
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0.65, -0.65),
+            radius: 1.25,
+            colors: [Color(0xFF252C1D), _bg, _bg],
+            stops: [0, .48, 1],
+          ),
         ),
-        home: const GameRoomPage(),
-      );
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 22 : 48,
+                  vertical: compact ? 24 : 34,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2B3422),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: const Color(0xFF465336)),
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome,
+                            color: _accent,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Text(
+                          'MESA',
+                          style: TextStyle(
+                            fontSize: 16,
+                            letterSpacing: 2,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: () => launchUrl(
+                            Uri.parse('${Uri.base.origin}/sindicato'),
+                          ),
+                          icon: const Icon(Icons.tune_rounded, size: 17),
+                          label: Text(
+                            compact ? 'Criar sistema' : 'Criar meu sistema',
+                          ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: compact ? 54 : 82),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF20291A),
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(color: const Color(0xFF3E4C2D)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.circle, size: 7, color: _accent),
+                          SizedBox(width: 8),
+                          Text(
+                            'SUA PRÓXIMA AVENTURA COMEÇA AQUI',
+                            style: TextStyle(
+                              fontSize: 9,
+                              letterSpacing: 1.1,
+                              color: Colors.white70,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    Text(
+                      'Toda grande história\ncomeça à mesa.',
+                      style: TextStyle(
+                        fontSize: compact ? 42 : 64,
+                        height: 1.04,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -2,
+                      ),
+                    ),
+                    const SizedBox(height: 17),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 500),
+                      child: const Text(
+                        'Reúna seu grupo, prepare os dados e embarque em uma aventura. O mapa e a sessão estão esperando por vocês.',
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.65,
+                          color: Colors.white60,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: compact ? 35 : 48),
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.all(compact ? 18 : 26),
+                      decoration: BoxDecoration(
+                        color: const Color(0xDD191C18),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFF343A2D)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x33000000),
+                            blurRadius: 35,
+                            offset: Offset(0, 16),
+                          ),
+                        ],
+                      ),
+                      child: compact
+                          ? _sessionCard(context, compact: true)
+                          : Row(
+                              children: [
+                                Expanded(
+                                  child: _sessionCard(context, compact: false),
+                                ),
+                                const SizedBox(width: 24),
+                                _MapPreview(),
+                              ],
+                            ),
+                    ),
+                    const SizedBox(height: 30),
+                    if (!compact)
+                      const Row(
+                        children: [
+                          _HomeFeature(
+                            icon: Icons.map_outlined,
+                            title: 'Mapa interativo',
+                            detail: 'Mova seus tokens pelo tabuleiro.',
+                          ),
+                          SizedBox(width: 26),
+                          _HomeFeature(
+                            icon: Icons.casino_outlined,
+                            title: 'Dados e fichas',
+                            detail: 'Tudo o que o grupo precisa, junto.',
+                          ),
+                          SizedBox(width: 26),
+                          _HomeFeature(
+                            icon: Icons.graphic_eq_rounded,
+                            title: 'Trilha sincronizada',
+                            detail: 'Crie o clima para cada cena.',
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sessionCard(BuildContext context, {required bool compact}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Row(
+        children: [
+          Icon(Icons.local_fire_department_outlined, color: _accent, size: 18),
+          SizedBox(width: 7),
+          Text(
+            'SESSÃO EM DESTAQUE',
+            style: TextStyle(
+              fontSize: 10,
+              letterSpacing: 1.2,
+              color: Colors.white54,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 15),
+      const Text(
+        'A Cripta das Cinzas',
+        style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        'D&D 5e  ·  Sessão de demonstração',
+        style: TextStyle(fontSize: 12, color: Colors.white54),
+      ),
+      const SizedBox(height: 20),
+      Wrap(
+        spacing: 9,
+        runSpacing: 9,
+        children: [
+          _EntryButton(
+            label: 'Entrar como mestre',
+            icon: Icons.shield_outlined,
+            primary: true,
+            onPressed: () => _enterRoom(context, isMaster: true),
+          ),
+          _EntryButton(
+            label: 'Entrar como jogador',
+            icon: Icons.person_outline,
+            onPressed: () => _enterRoom(context, isMaster: false),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+class _EntryButton extends StatelessWidget {
+  const _EntryButton({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.primary = false,
+  });
+  final String label;
+  final IconData icon;
+  final VoidCallback onPressed;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) => primary
+      ? FilledButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+          style: FilledButton.styleFrom(
+            backgroundColor: _accent,
+            foregroundColor: const Color(0xFF1D2414),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            textStyle: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        )
+      : OutlinedButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white,
+            side: const BorderSide(color: Color(0xFF41463D)),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          ),
+        );
+}
+
+class _MapPreview extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 220,
+    height: 142,
+    decoration: BoxDecoration(
+      color: const Color(0xFF20251C),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFF39412F)),
+    ),
+    child: Stack(
+      children: [
+        Positioned.fill(child: CustomPaint(painter: _DungeonGridPainter())),
+        const Positioned(
+          left: 49,
+          top: 37,
+          child: _PreviewMapToken(color: Color(0xFFC8F169)),
+        ),
+        Positioned(
+          right: 48,
+          top: 71,
+          child: _PreviewMapToken(color: Color(0xFFB78AF2)),
+        ),
+        Positioned(
+          left: 117,
+          bottom: 24,
+          child: _PreviewMapToken(color: Color(0xFFE7A36E)),
+        ),
+        Center(
+          child: Icon(Icons.castle_outlined, color: Colors.white12, size: 64),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DungeonGridPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFF9CA889).withValues(alpha: .14)
+      ..strokeWidth = 1;
+    for (var x = 12.0; x < size.width; x += 24) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (var y = 12.0; y < size.height; y += 24) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PreviewMapToken extends StatelessWidget {
+  const _PreviewMapToken({required this.color});
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 15,
+    height: 15,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white70, width: 2),
+      boxShadow: [
+        BoxShadow(
+          color: color.withValues(alpha: .45),
+          blurRadius: 12,
+          spreadRadius: 2,
+        ),
+      ],
+    ),
+  );
+}
+
+class _HomeFeature extends StatelessWidget {
+  const _HomeFeature({
+    required this.icon,
+    required this.title,
+    required this.detail,
+  });
+  final IconData icon;
+  final String title, detail;
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 19, color: _accent),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                detail,
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Colors.white54,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class GameCharacter {
   GameCharacter(Map<String, dynamic> json)
-      : id = json['id'] as String,
-        name = json['name'] as String,
-        player = json['player'] as String,
-        className = json['className'] as String,
-        level = json['level'] as int,
-        hp = json['hp'] as int,
-        maxHp = json['maxHp'] as int,
-        x = (json['x'] as num).toDouble(),
-        y = (json['y'] as num).toDouble(),
-        color = Color(int.parse((json['color'] as String).replaceFirst('#', '0xFF')));
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      player = json['player'] as String,
+      className = json['className'] as String,
+      level = json['level'] as int,
+      hp = json['hp'] as int,
+      maxHp = json['maxHp'] as int,
+      x = (json['x'] as num).toDouble(),
+      y = (json['y'] as num).toDouble(),
+      color = Color(
+        int.parse((json['color'] as String).replaceFirst('#', '0xFF')),
+      ),
+      sheetFields = (json['sheetFields'] as Map<String, dynamic>? ?? {}).map(
+        (key, value) => MapEntry(key, value.toString()),
+      );
 
   final String id, name, player, className;
   final int level, hp, maxHp;
   double x, y;
   final Color color;
+  final Map<String, String> sheetFields;
 }
 
 class ActivityItem {
   ActivityItem(Map<String, dynamic> json)
-      : text = json['text'] as String,
-        time = json['time'] as String,
-        type = json['type'] as String;
+    : text = json['text'] as String,
+      time = json['time'] as String,
+      type = json['type'] as String;
   final String text, time, type;
 }
 
+class _CharacterManagerScreen extends StatefulWidget {
+  const _CharacterManagerScreen({
+    required this.apiBase,
+    required this.characters,
+    required this.onImported,
+  });
+  final String apiBase;
+  final List<GameCharacter> characters;
+  final Future<void> Function() onImported;
+
+  @override
+  State<_CharacterManagerScreen> createState() =>
+      _CharacterManagerScreenState();
+}
+
+class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
+  final _urlController = TextEditingController();
+  final _pasteController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _playerController = TextEditingController();
+  final _classController = TextEditingController();
+  ImportedCharacter? _preview;
+  String? _error;
+  bool _importing = false;
+  bool _loadingLink = false;
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _pasteController.dispose();
+    _nameController.dispose();
+    _playerController.dispose();
+    _classController.dispose();
+    super.dispose();
+  }
+
+  void _parseText(String text) {
+    try {
+      final parsed = SheetImporter.parse(text);
+      setState(() {
+        _preview = parsed;
+        _nameController.text = parsed.name;
+        _playerController.text = parsed.player;
+        _classController.text = parsed.className;
+        _error = null;
+      });
+    } on FormatException catch (error) {
+      setState(() => _error = error.message);
+    } catch (_) {
+      setState(() => _error = 'Não consegui ler esse arquivo de ficha.');
+    }
+  }
+
+  Future<void> _chooseFile() async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['json', 'csv', 'txt'],
+      );
+      if (file == null) return;
+      final length = await file.length();
+      if (length == null || length == 0)
+        throw const FormatException('O arquivo está vazio.');
+      if (length > 5 * 1024 * 1024)
+        throw const FormatException('O arquivo deve ter no máximo 5 MB.');
+      _pasteController.text = utf8.decode(await file.readAsBytes());
+      _parseText(_pasteController.text);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = error.toString().replaceFirst('FormatException: ', ''),
+      );
+    }
+  }
+
+  Future<void> _previewCrisLink() async {
+    final link = _urlController.text.trim();
+    if (link.isEmpty || _loadingLink) return;
+    setState(() {
+      _loadingLink = true;
+      _error = null;
+    });
+    try {
+      final uri = Uri.parse(
+        '${widget.apiBase}/session/demo/characters/import/cris-preview',
+      ).replace(queryParameters: {'url': link});
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 400) {
+        throw Exception(result['error'] ?? 'Não consegui ler essa ficha pelo link.');
+      }
+      final fields = (result['sheetFields'] as Map<String, dynamic>? ?? {})
+          .map((key, value) => MapEntry(key, value.toString()));
+      final imported = ImportedCharacter(
+        name: result['name'] as String? ?? '',
+        player: result['player'] as String? ?? '',
+        className: result['className'] as String? ?? '',
+        level: (result['level'] as num?)?.toInt() ?? 1,
+        hp: (result['hp'] as num?)?.toInt() ?? 10,
+        maxHp: (result['maxHp'] as num?)?.toInt() ?? 10,
+        fields: fields,
+      );
+      if (!mounted) return;
+      setState(() {
+        _preview = imported;
+        _nameController.text = imported.name;
+        _playerController.text = imported.player;
+        _classController.text = imported.className;
+        _pasteController.clear();
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingLink = false);
+    }
+  }
+
+  Future<void> _import() async {
+    final source = _preview;
+    if (source == null || _nameController.text.trim().isEmpty || _importing)
+      return;
+    setState(() {
+      _importing = true;
+      _error = null;
+    });
+    try {
+      final character = ImportedCharacter(
+        name: _nameController.text.trim(),
+        player: _playerController.text.trim(),
+        className: _classController.text.trim(),
+        level: source.level,
+        hp: source.hp,
+        maxHp: source.maxHp,
+        fields: source.fields,
+      );
+      final response = await http.post(
+        Uri.parse('${widget.apiBase}/session/demo/characters/import'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(character.toJson()),
+      );
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 400)
+        throw Exception(result['error'] ?? 'A importação falhou.');
+      if (!mounted) return;
+      setState(() {
+        _preview = null;
+        _pasteController.clear();
+        _nameController.clear();
+        _playerController.clear();
+        _classController.clear();
+      });
+      await widget.onImported();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ficha importada para a sessão.')),
+        );
+      }
+    } catch (error) {
+      if (mounted)
+        setState(
+          () => _error = error.toString().replaceFirst('Exception: ', ''),
+        );
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+    child: ListView(
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: const Color(0xFF2B3422),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.badge_outlined, color: _accent),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Personagens',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 3),
+                  Text(
+                    'Traga fichas exportadas de outros sites para esta sessão.',
+                    style: TextStyle(fontSize: 11, color: Colors.white54),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0xFF20291A),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF3E4C2D)),
+              ),
+              child: Text(
+                '${widget.characters.length} FICHAS',
+                style: const TextStyle(fontSize: 9, color: Colors.white70),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _importPanel(),
+        const SizedBox(height: 19),
+        Row(
+          children: [
+            const Text(
+              'Fichas da sessão',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+            const Spacer(),
+            Text(
+              '${widget.characters.length} personagens',
+              style: const TextStyle(fontSize: 10, color: Colors.white54),
+            ),
+          ],
+        ),
+        const SizedBox(height: 9),
+        if (widget.characters.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _line),
+            ),
+            child: const Text(
+              'Ainda não há personagens nesta sessão.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+          )
+        else
+          ...widget.characters.map(_characterCard),
+      ],
+    ),
+  );
+
+  Widget _importPanel() => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: _panel,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: _line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.file_upload_outlined, color: _accent, size: 18),
+            const SizedBox(width: 8),
+            const Text(
+              'Importador de ficha',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Cole um link compatível ou importe JSON/CSV. A ficha é organizada em seções e os campos extras são preservados.',
+          style: TextStyle(fontSize: 10, color: Colors.white54, height: 1.4),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _urlController,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: 'Link da ficha',
+            hintText: 'Cole aqui o endereço da ficha',
+            prefixIcon: const Icon(Icons.link, size: 18),
+            filled: true,
+            fillColor: const Color(0xFF121410),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _line)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _line)),
+          ),
+        ),
+        const SizedBox(height: 7),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _loadingLink ? null : _previewCrisLink,
+            icon: _loadingLink
+                ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.cloud_download_outlined, size: 17),
+            label: Text(_loadingLink ? 'Lendo ficha do site…' : 'Ler ficha pelo link'),
+            style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF485339)), padding: const EdgeInsets.symmetric(vertical: 12)),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _chooseFile,
+            icon: const Icon(Icons.folder_open_outlined, size: 17),
+            label: const Text('Escolher arquivo JSON ou CSV'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _accent,
+              side: const BorderSide(color: Color(0xFF485339)),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _pasteController,
+          minLines: 3,
+          maxLines: 6,
+          style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+          decoration: InputDecoration(
+            hintText: '{ "name": "Aria", "class": "Ladina", "level": 4, "hp": 24, "maxHp": 30 }\n\nOu cole CSV com cabeçalho e uma linha.',
+            hintStyle: const TextStyle(fontSize: 10, color: Colors.white30),
+            filled: true,
+            fillColor: const Color(0xFF121410),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(9),
+              borderSide: const BorderSide(color: _line),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(9),
+              borderSide: const BorderSide(color: _line),
+            ),
+          ),
+        ),
+        const SizedBox(height: 7),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () => _parseText(_pasteController.text),
+            icon: const Icon(Icons.manage_search, size: 17),
+            label: const Text('Ler dados'),
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: Color(0xFFE58C7E), fontSize: 11),
+            ),
+          ),
+        if (_preview != null) ...[
+          const Divider(color: _line, height: 20),
+          const Text(
+            'Confira antes de importar',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.white70,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              labelText: 'Nome do personagem',
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _classController,
+                  decoration: const InputDecoration(
+                    labelText: 'Classe / tipo',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: TextField(
+                  controller: _playerController,
+                  decoration: const InputDecoration(
+                    labelText: 'Jogador (opcional)',
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Nível ${_preview!.level} · PV ${_preview!.hp}/${_preview!.maxHp} · ${_preview!.fields.length} campos extras',
+            style: const TextStyle(fontSize: 10, color: Colors.white54),
+          ),
+          if (_preview!.fields.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              _preview!.fields.entries
+                  .take(6)
+                  .map((entry) => '${entry.key}: ${entry.value}')
+                  .join('  ·  '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 9, color: Colors.white38),
+            ),
+          ],
+          const SizedBox(height: 9),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _importing ? null : _import,
+              icon: _importing
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.person_add_alt_1, size: 17),
+              label: Text(
+                _importing ? 'Importando…' : 'Importar ficha para a sessão',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _accent,
+                foregroundColor: const Color(0xFF1D2414),
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+
+  Widget _characterCard(GameCharacter character) => Container(
+    margin: const EdgeInsets.only(bottom: 7),
+    decoration: BoxDecoration(
+      color: _panel,
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: _line),
+    ),
+    child: ExpansionTile(
+      leading: CircleAvatar(
+        backgroundColor: character.color.withValues(alpha: .2),
+        child: Icon(Icons.person_outline, color: character.color),
+      ),
+      title: Text(
+        character.name,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+      ),
+      subtitle: Text(
+        '${character.className} · Nv. ${character.level} · PV ${character.hp}/${character.maxHp} · ${character.player}',
+        style: const TextStyle(fontSize: 10, color: Colors.white54),
+      ),
+      iconColor: _accent,
+      collapsedIconColor: Colors.white54,
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      children: character.sheetFields.isEmpty
+          ? [
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Sem campos extras.',
+                  style: TextStyle(fontSize: 10, color: Colors.white38),
+                ),
+              ),
+            ]
+          : [_ImportedSheetDetails(character: character)],
+    ),
+  );
+}
+
+class _ImportedSheetDetails extends StatelessWidget {
+  const _ImportedSheetDetails({required this.character});
+  final GameCharacter character;
+
+  String _field(String name) => character.sheetFields[name] ?? '';
+
+  List<Map<String, dynamic>> _list(String name) {
+    final raw = _field(name);
+    if (raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  String _plainText(Object? value) => (value?.toString() ?? '')
+      .replaceAll(RegExp(r'<[^>]*>'), ' ')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  String _value(Map<String, dynamic> entry, String key) =>
+      _plainText(entry[key]);
+
+  @override
+  Widget build(BuildContext context) {
+    const attributes = [
+      ('FOR', 'attributes.str'),
+      ('AGI', 'attributes.dex'),
+      ('INT', 'attributes.int'),
+      ('PRE', 'attributes.pre'),
+      ('VIG', 'attributes.con'),
+    ];
+    final skillRows = _list('skills');
+    final attackRows = _list('attacks');
+    final powerRows = _list('powers');
+    final ritualRows = _list('rituals');
+    final inventoryRows = _list('inventory');
+    final descriptionKeys = [
+      ('Anotações', 'description.anotation'),
+      ('Aparência', 'description.physical'),
+      ('Personalidade', 'description.personal'),
+      ('Histórico', 'description.history'),
+      ('Objetivo', 'description.goal'),
+    ];
+    final hasAttributes = attributes.any((attribute) => _field(attribute.$2).isNotEmpty);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            _info('ORIGEM', _field('backgroundName')),
+            _info('NEX', _field('nex')),
+            _info('PE / TURNO', _field('peTurn')),
+            _info('DESLOCAMENTO', _field('movement').isEmpty ? '' : '${_field('movement')} m'),
+            _info('SANIDADE', '${_field('currentSan')}/${_field('maxSan')}'),
+          ].where((item) => item != null).cast<Widget>().toList(),
+        ),
+        if (hasAttributes) ...[
+          const SizedBox(height: 12),
+          _sectionTitle('ATRIBUTOS'),
+          const SizedBox(height: 7),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: attributes.where((item) => _field(item.$2).isNotEmpty).map((item) => Container(
+              width: 66,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(color: const Color(0xFF22261F), borderRadius: BorderRadius.circular(9), border: Border.all(color: _line)),
+              child: Column(children: [
+                Text(_field(item.$2), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _accent)),
+                Text(item.$1, style: const TextStyle(fontSize: 9, letterSpacing: .7, color: Colors.white60, fontWeight: FontWeight.bold)),
+              ]),
+            )).toList(),
+          ),
+        ],
+        if (skillRows.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('PERÍCIAS · ${skillRows.length}'),
+          ...skillRows.map((skill) => _rowCard(
+            _value(skill, 'name'),
+            '${_value(skill, 'attribute')}  ·  Bônus ${_value(skill, 'bonus')}  ·  Treino ${_value(skill, 'trainingDegree')}',
+            detail: _value(skill, 'description'),
+          )),
+        ],
+        if (attackRows.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('COMBATE'),
+          ...attackRows.map((attack) {
+            final criticalExtra = int.tryParse(_value(attack, 'criticalMult')) ?? 1;
+            return _rowCard(
+              _value(attack, 'name'),
+              'Dano ${_value(attack, 'damage')}  ·  Crítico ${_value(attack, 'criticalRange')} / x${criticalExtra + 1}  ·  ${_value(attack, 'damageType')}',
+              detail: _value(attack, 'description'),
+            );
+          }),
+        ],
+        if (powerRows.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('HABILIDADES'),
+          ...powerRows.map((item) => _rowCard(
+            _value(item, 'name'),
+            _value(item, 'description'),
+            detail: _value(item, 'description'),
+          )),
+        ],
+        if (ritualRows.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('RITUAIS'),
+          ...ritualRows.map((item) => _rowCard(
+            _value(item, 'name'),
+            '${_value(item, 'circle')}  ·  ${_value(item, 'execution')}',
+            detail: _value(item, 'description'),
+          )),
+        ],
+        if (inventoryRows.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('INVENTÁRIO · ${inventoryRows.length}'),
+          ...inventoryRows.map((item) => _rowCard(
+            _value(item, 'name'),
+            '${_value(item, 'tag')}  ·  Espaços ${_value(item, 'slots')}',
+            detail: _value(item, 'description'),
+          )),
+        ],
+        if (descriptionKeys.any((item) => _field(item.$2).isNotEmpty)) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('DESCRIÇÃO'),
+          ...descriptionKeys.where((item) => _field(item.$2).isNotEmpty).map((item) => _rowCard(item.$1, _field(item.$2))),
+        ],
+        const SizedBox(height: 12),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 8),
+          title: Text('Todos os dados importados (${character.sheetFields.length})', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+          children: character.sheetFields.entries.map((entry) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 2, child: Text(entry.key, style: const TextStyle(fontSize: 9, color: Colors.white54))),
+              Expanded(flex: 3, child: Text(_plainText(entry.value), style: const TextStyle(fontSize: 9, color: Colors.white70))),
+            ]),
+          )).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget? _info(String label, String value) {
+    if (value.isEmpty) return null;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(color: const Color(0xFF22261F), borderRadius: BorderRadius.circular(7), border: Border.all(color: _line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: const TextStyle(fontSize: 8, letterSpacing: .6, color: Colors.white54, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 2), Text(value, style: const TextStyle(fontSize: 10, color: Colors.white70)),
+      ]),
+    );
+  }
+
+  Widget _sectionTitle(String title) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(title, style: const TextStyle(fontSize: 9, letterSpacing: .9, color: _accent, fontWeight: FontWeight.bold)),
+  );
+
+  Widget _rowCard(String title, String subtitle, {String detail = ''}) => Container(
+    margin: const EdgeInsets.only(bottom: 5),
+    decoration: BoxDecoration(color: const Color(0xFF1D201B), borderRadius: BorderRadius.circular(8)),
+    child: ExpansionTile(
+      dense: true,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+      childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+      title: Text(title.isEmpty ? 'Sem nome' : title, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+      subtitle: subtitle.isEmpty ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Colors.white54)),
+      children: detail.isEmpty ? const [] : [Align(alignment: Alignment.centerLeft, child: Text(detail, style: const TextStyle(fontSize: 9, color: Colors.white70, height: 1.4)))],
+    ),
+  );
+}
+
 class GameRoomPage extends StatefulWidget {
-  const GameRoomPage({super.key});
+  const GameRoomPage({super.key, this.initialIsMaster = true});
+
+  final bool initialIsMaster;
 
   @override
   State<GameRoomPage> createState() => _GameRoomPageState();
 }
 
 class _GameRoomPageState extends State<GameRoomPage> {
-  String get _api => kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
+  String get _api =>
+      kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
   final _client = http.Client();
   Timer? _refreshTimer;
   List<GameCharacter> _characters = [];
   List<ActivityItem> _activity = [];
   String _roomName = 'A Cripta das Cinzas';
   String _gameSystem = 'D&D 5e · sessão de demonstração';
-  bool _isMaster = true;
+  late bool _isMaster;
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _lastRoll;
@@ -84,8 +1159,12 @@ class _GameRoomPageState extends State<GameRoomPage> {
   @override
   void initState() {
     super.initState();
+    _isMaster = widget.initialIsMaster;
     _loadSession();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 4), (_) => _loadSession(quiet: true));
+    _refreshTimer = Timer.periodic(
+      const Duration(seconds: 4),
+      (_) => _loadSession(quiet: true),
+    );
   }
 
   @override
@@ -97,15 +1176,22 @@ class _GameRoomPageState extends State<GameRoomPage> {
 
   Future<void> _loadSession({bool quiet = false}) async {
     try {
-      final response = await _client.get(Uri.parse('$_api/session/demo')).timeout(const Duration(seconds: 4));
-      if (response.statusCode != 200) throw Exception('A API respondeu ${response.statusCode}.');
+      final response = await _client
+          .get(Uri.parse('$_api/session/demo'))
+          .timeout(const Duration(seconds: 4));
+      if (response.statusCode != 200)
+        throw Exception('A API respondeu ${response.statusCode}.');
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
         _roomName = json['name'] as String;
         _gameSystem = json['gameSystem'] as String;
-        _characters = (json['characters'] as List).map((item) => GameCharacter(item as Map<String, dynamic>)).toList();
-        _activity = (json['activity'] as List).map((item) => ActivityItem(item as Map<String, dynamic>)).toList();
+        _characters = (json['characters'] as List)
+            .map((item) => GameCharacter(item as Map<String, dynamic>))
+            .toList();
+        _activity = (json['activity'] as List)
+            .map((item) => ActivityItem(item as Map<String, dynamic>))
+            .toList();
         _loading = false;
         _error = null;
       });
@@ -118,7 +1204,11 @@ class _GameRoomPageState extends State<GameRoomPage> {
     }
   }
 
-  Future<void> _moveCharacter(GameCharacter character, double x, double y) async {
+  Future<void> _moveCharacter(
+    GameCharacter character,
+    double x,
+    double y,
+  ) async {
     character.x = x.clamp(5, 95);
     character.y = y.clamp(8, 92);
     setState(() {});
@@ -126,17 +1216,29 @@ class _GameRoomPageState extends State<GameRoomPage> {
       final response = await _client.post(
         Uri.parse('$_api/session/demo/characters/${character.id}/move'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'role': _isMaster ? 'Mestre' : 'Jogador', 'playerName': 'Você', 'x': character.x.round(), 'y': character.y.round()}),
+        body: jsonEncode({
+          'role': _isMaster ? 'Mestre' : 'Jogador',
+          'playerName': 'Você',
+          'x': character.x.round(),
+          'y': character.y.round(),
+        }),
       );
       if (response.statusCode >= 400 && mounted) {
-        final message = (jsonDecode(response.body) as Map<String, dynamic>)['error'] as String? ?? 'Movimento não permitido.';
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        final message =
+            (jsonDecode(response.body) as Map<String, dynamic>)['error']
+                as String? ??
+            'Movimento não permitido.';
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
         await _loadSession(quiet: true);
       } else {
         await _loadSession(quiet: true);
       }
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Falha ao atualizar o mapa.')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Falha ao atualizar o mapa.')),
+        );
     }
   }
 
@@ -144,15 +1246,27 @@ class _GameRoomPageState extends State<GameRoomPage> {
     if (_rolling) return;
     setState(() => _rolling = true);
     try {
-      final response = await _client.post(Uri.parse('$_api/session/demo/roll'),
-          headers: {'Content-Type': 'application/json'}, body: jsonEncode({'notation': notation, 'playerName': _isMaster ? 'Mestre' : 'Você'}));
+      final response = await _client.post(
+        Uri.parse('$_api/session/demo/roll'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'notation': notation,
+          'playerName': _isMaster ? 'Mestre' : 'Você',
+        }),
+      );
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Não foi possível rolar os dados.');
+      if (response.statusCode >= 400)
+        throw Exception(body['error'] ?? 'Não foi possível rolar os dados.');
       if (!mounted) return;
       setState(() => _lastRoll = body);
       await _loadSession(quiet: true);
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
     } finally {
       if (mounted) setState(() => _rolling = false);
     }
@@ -160,55 +1274,130 @@ class _GameRoomPageState extends State<GameRoomPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator(color: _accent)));
+    if (_loading)
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator(color: _accent)),
+      );
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 760;
     return Scaffold(
       body: SafeArea(
-        child: Row(children: [
-          _NavigationRail(
-            compact: compact,
-            selectedPage: _selectedPage,
-            onSelectPage: (page) => setState(() => _selectedPage = page),
-            onOpenSystemBuilder: () => launchUrl(Uri.parse('${Uri.base.origin}/sindicato')),
-          ),
-          Expanded(
-            child: Column(children: [
-              _TopBar(roomName: _roomName, gameSystem: _gameSystem, isMaster: _isMaster,
-                  onRoleChanged: (value) => setState(() => _isMaster = value)),
-              if (_error != null)
-                MaterialBanner(
-                  backgroundColor: const Color(0xFF492C25),
-                  content: Text(_error!),
-                  actions: [TextButton(onPressed: _loadSession, child: const Text('Tentar novamente'))],
-                ),
-              Expanded(
-                child: _selectedPage == 'music'
-                    ? _MusicScreen(apiBase: _api, isMaster: _isMaster)
-                    : compact
-                    ? Column(children: [
-                        Expanded(child: _Board(characters: _characters, onMove: _moveCharacter)),
-                        SizedBox(height: 245, child: _RightPanel(characters: _characters, activity: _activity,
-                            lastRoll: _lastRoll, rolling: _rolling, onRoll: _rollDice, compact: true)),
-                      ])
-                    : Row(children: [
-                        Expanded(child: _Board(characters: _characters, onMove: _moveCharacter)),
-                        if (width >= 1050)
-                          SizedBox(width: 310, child: _RightPanel(characters: _characters, activity: _activity,
-                              lastRoll: _lastRoll, rolling: _rolling, onRoll: _rollDice)),
-                      ]),
+        child: Row(
+          children: [
+            _NavigationRail(
+              compact: compact,
+              selectedPage: _selectedPage,
+              onSelectPage: (page) => setState(() => _selectedPage = page),
+              onOpenSystemBuilder: () =>
+                  launchUrl(Uri.parse('${Uri.base.origin}/sindicato')),
+            ),
+            Expanded(
+              child: Column(
+                children: [
+                  _TopBar(
+                    roomName: _roomName,
+                    gameSystem: _gameSystem,
+                    isMaster: _isMaster,
+                    onRoleChanged: (value) => setState(() => _isMaster = value),
+                  ),
+                  if (_error != null)
+                    MaterialBanner(
+                      backgroundColor: const Color(0xFF492C25),
+                      content: Text(_error!),
+                      actions: [
+                        TextButton(
+                          onPressed: _loadSession,
+                          child: const Text('Tentar novamente'),
+                        ),
+                      ],
+                    ),
+                  Expanded(
+                    child: IndexedStack(
+                      index: _selectedPage == 'music'
+                          ? 1
+                          : _selectedPage == 'characters'
+                          ? 2
+                          : 0,
+                      children: [
+                        SizedBox.expand(
+                          child: compact
+                              ? Column(
+                                  children: [
+                                    Expanded(
+                                      child: _Board(
+                                        characters: _characters,
+                                        onMove: _moveCharacter,
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      height: 245,
+                                      child: _RightPanel(
+                                        characters: _characters,
+                                        activity: _activity,
+                                        lastRoll: _lastRoll,
+                                        rolling: _rolling,
+                                        onRoll: _rollDice,
+                                        compact: true,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Row(
+                                  children: [
+                                    Expanded(
+                                      child: _Board(
+                                        characters: _characters,
+                                        onMove: _moveCharacter,
+                                      ),
+                                    ),
+                                    if (width >= 1050)
+                                      SizedBox(
+                                        width: 310,
+                                        child: _RightPanel(
+                                          characters: _characters,
+                                          activity: _activity,
+                                          lastRoll: _lastRoll,
+                                          rolling: _rolling,
+                                          onRoll: _rollDice,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                        ),
+                        SizedBox.expand(
+                          child: _MusicScreen(
+                            apiBase: _api,
+                            isMaster: _isMaster,
+                          ),
+                        ),
+                        SizedBox.expand(
+                          child: _CharacterManagerScreen(
+                            apiBase: _api,
+                            characters: _characters,
+                            onImported: () => _loadSession(quiet: true),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!compact) const _BottomBar(),
+                ],
               ),
-              if (!compact) const _BottomBar(),
-            ]),
-          ),
-        ]),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _NavigationRail extends StatelessWidget {
-  const _NavigationRail({required this.compact, required this.selectedPage, required this.onSelectPage, required this.onOpenSystemBuilder});
+  const _NavigationRail({
+    required this.compact,
+    required this.selectedPage,
+    required this.onSelectPage,
+    required this.onOpenSystemBuilder,
+  });
   final bool compact;
   final String selectedPage;
   final ValueChanged<String> onSelectPage;
@@ -216,54 +1405,176 @@ class _NavigationRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: compact ? 62 : 218,
-        decoration: const BoxDecoration(color: Color(0xFF151713), border: Border(right: BorderSide(color: _line))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: EdgeInsets.symmetric(horizontal: compact ? 13 : 20, vertical: 21),
-              child: Row(children: [const Icon(Icons.auto_awesome, color: _accent, size: 25), if (!compact) ...[
-                const SizedBox(width: 10), const Text('MESA', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 2, fontSize: 16)),
-              ]])),
-          if (!compact) const Padding(padding: EdgeInsets.fromLTRB(20, 14, 12, 10), child: Text('SUA MESA', style: TextStyle(color: Colors.white38, fontSize: 10, letterSpacing: 1.6, fontWeight: FontWeight.bold))),
-          _NavItem(icon: Icons.grid_view_rounded, label: 'Tabuleiro', active: selectedPage == 'board', compact: compact, onTap: () => onSelectPage('board')),
-          _NavItem(icon: Icons.badge_outlined, label: 'Personagens', compact: compact),
-          _NavItem(icon: Icons.tune_rounded, label: 'Criar sistema', compact: compact,
-              onTap: () => launchUrl(Uri.parse('${Uri.base.origin}/sindicato'))),
-          _NavItem(icon: Icons.library_music_outlined, label: 'Músicas', active: selectedPage == 'music', compact: compact, onTap: () => onSelectPage('music')),
-          const Spacer(),
-          if (!compact) Container(margin: const EdgeInsets.all(14), padding: const EdgeInsets.all(13), decoration: BoxDecoration(color: const Color(0xFF20241C), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF343C2C))),
-              child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(Icons.tips_and_updates_outlined, color: _accent, size: 18), SizedBox(height: 8),
-                Text('Dica da mesa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)), SizedBox(height: 4),
-                Text('Arraste os tokens para mover seus personagens pelo mapa.', style: TextStyle(fontSize: 11, color: Colors.white54, height: 1.4)),
-              ])),
-          _NavItem(icon: Icons.settings_outlined, label: 'Configurações', compact: compact),
-          const SizedBox(height: 10),
-        ]),
-      );
+    width: compact ? 62 : 218,
+    decoration: const BoxDecoration(
+      color: Color(0xFF151713),
+      border: Border(right: BorderSide(color: _line)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 13 : 20,
+            vertical: 21,
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.auto_awesome, color: _accent, size: 25),
+              if (!compact) ...[
+                const SizedBox(width: 10),
+                const Text(
+                  'MESA',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!compact)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 14, 12, 10),
+            child: Text(
+              'SUA MESA',
+              style: TextStyle(
+                color: Colors.white38,
+                fontSize: 10,
+                letterSpacing: 1.6,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        _NavItem(
+          icon: Icons.grid_view_rounded,
+          label: 'Tabuleiro',
+          active: selectedPage == 'board',
+          compact: compact,
+          onTap: () => onSelectPage('board'),
+        ),
+        _NavItem(
+          icon: Icons.badge_outlined,
+          label: 'Personagens',
+          active: selectedPage == 'characters',
+          compact: compact,
+          onTap: () => onSelectPage('characters'),
+        ),
+        _NavItem(
+          icon: Icons.tune_rounded,
+          label: 'Criar sistema',
+          compact: compact,
+          onTap: () => launchUrl(Uri.parse('${Uri.base.origin}/sindicato')),
+        ),
+        _NavItem(
+          icon: Icons.library_music_outlined,
+          label: 'Músicas',
+          active: selectedPage == 'music',
+          compact: compact,
+          onTap: () => onSelectPage('music'),
+        ),
+        const Spacer(),
+        if (!compact)
+          Container(
+            margin: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: const Color(0xFF20241C),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF343C2C)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.tips_and_updates_outlined, color: _accent, size: 18),
+                SizedBox(height: 8),
+                Text(
+                  'Dica da mesa',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Arraste os tokens para mover seus personagens pelo mapa.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white54,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        _NavItem(
+          icon: Icons.settings_outlined,
+          label: 'Configurações',
+          compact: compact,
+        ),
+        const SizedBox(height: 10),
+      ],
+    ),
+  );
 }
 
 class _NavItem extends StatelessWidget {
-  const _NavItem({required this.icon, required this.label, this.active = false, required this.compact, this.onTap});
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    this.active = false,
+    required this.compact,
+    this.onTap,
+  });
   final IconData icon;
   final String label;
   final bool active, compact;
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(compact ? 8 : 12, 3, compact ? 8 : 12, 3),
-        child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(9), child: Container(height: 42, decoration: BoxDecoration(color: active ? const Color(0xFF2B3422) : Colors.transparent, borderRadius: BorderRadius.circular(9)),
-            child: Row(mainAxisAlignment: compact ? MainAxisAlignment.center : MainAxisAlignment.start, children: [
-              SizedBox(width: compact ? 42 : 44, child: Icon(icon, size: 19, color: active ? _accent : Colors.white54)),
-              if (!compact) Text(label, style: TextStyle(color: active ? Colors.white : Colors.white60, fontSize: 13, fontWeight: active ? FontWeight.w600 : FontWeight.normal)),
-            ]))),
-      );
+    padding: EdgeInsets.fromLTRB(compact ? 8 : 12, 3, compact ? 8 : 12, 3),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        height: 42,
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF2B3422) : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          mainAxisAlignment: compact
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: compact ? 42 : 44,
+              child: Icon(
+                icon,
+                size: 19,
+                color: active ? _accent : Colors.white54,
+              ),
+            ),
+            if (!compact)
+              Text(
+                label,
+                style: TextStyle(
+                  color: active ? Colors.white : Colors.white60,
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _MusicTrack {
   _MusicTrack(Map<String, dynamic> json)
-      : id = json['id'] as String,
-        name = json['name'] as String,
-        sizeBytes = (json['sizeBytes'] as num).toInt();
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      sizeBytes = (json['sizeBytes'] as num).toInt();
   final String id, name;
   final int sizeBytes;
 }
@@ -296,18 +1607,24 @@ class _MusicScreenState extends State<_MusicScreen> {
   @override
   void initState() {
     super.initState();
-    _subscriptions.add(_player.onPositionChanged.listen((value) {
-      if (mounted) setState(() => _position = value);
-    }));
-    _subscriptions.add(_player.onDurationChanged.listen((value) {
-      if (mounted) setState(() => _duration = value);
-    }));
-    _subscriptions.add(_player.onPlayerComplete.listen((_) {
-      if (mounted) {
-        setState(() => _position = _duration);
-        if (widget.isMaster) _sendCommand('stop');
-      }
-    }));
+    _subscriptions.add(
+      _player.onPositionChanged.listen((value) {
+        if (mounted) setState(() => _position = value);
+      }),
+    );
+    _subscriptions.add(
+      _player.onDurationChanged.listen((value) {
+        if (mounted) setState(() => _duration = value);
+      }),
+    );
+    _subscriptions.add(
+      _player.onPlayerComplete.listen((_) {
+        if (mounted) {
+          setState(() => _position = _duration);
+          if (widget.isMaster) _sendCommand('stop');
+        }
+      }),
+    );
     _loadLibrary();
     _syncTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       _syncTicks++;
@@ -328,8 +1645,11 @@ class _MusicScreenState extends State<_MusicScreen> {
 
   Future<void> _loadLibrary({bool quiet = false}) async {
     try {
-      final response = await http.get(Uri.parse(_musicApi)).timeout(const Duration(seconds: 6));
-      if (response.statusCode != 200) throw Exception('A biblioteca respondeu ${response.statusCode}.');
+      final response = await http
+          .get(Uri.parse(_musicApi))
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200)
+        throw Exception('A biblioteca respondeu ${response.statusCode}.');
       final items = (jsonDecode(response.body) as List)
           .map((item) => _MusicTrack(item as Map<String, dynamic>))
           .toList();
@@ -338,8 +1658,11 @@ class _MusicScreenState extends State<_MusicScreen> {
         _tracks = items;
         _loading = false;
         _error = null;
-        if (_selectedTrackId == null || !items.any((track) => track.id == _selectedTrackId)) {
-          _selectedTrackId = _activeTrackId != null && items.any((track) => track.id == _activeTrackId)
+        if (_selectedTrackId == null ||
+            !items.any((track) => track.id == _selectedTrackId)) {
+          _selectedTrackId =
+              _activeTrackId != null &&
+                  items.any((track) => track.id == _activeTrackId)
               ? _activeTrackId
               : (items.isEmpty ? null : items.first.id);
         }
@@ -358,9 +1681,14 @@ class _MusicScreenState extends State<_MusicScreen> {
     if (_polling) return;
     _polling = true;
     try {
-      final response = await http.get(Uri.parse('$_musicApi/state')).timeout(const Duration(seconds: 4));
+      final response = await http
+          .get(Uri.parse('$_musicApi/state'))
+          .timeout(const Duration(seconds: 4));
       if (response.statusCode == 200) {
-        await _applyPlayback(jsonDecode(response.body) as Map<String, dynamic>, force: force);
+        await _applyPlayback(
+          jsonDecode(response.body) as Map<String, dynamic>,
+          force: force,
+        );
       }
     } catch (_) {
       // Keep playing the last synchronized state through brief network hiccups.
@@ -369,12 +1697,19 @@ class _MusicScreenState extends State<_MusicScreen> {
     }
   }
 
-  Future<void> _applyPlayback(Map<String, dynamic> state, {bool force = false}) async {
+  Future<void> _applyPlayback(
+    Map<String, dynamic> state, {
+    bool force = false,
+  }) async {
     final trackId = state['trackId'] as String?;
     final status = state['status'] as String? ?? 'stopped';
     final revision = (state['revision'] as num?)?.toInt() ?? 0;
     final positionMs = (state['positionMs'] as num?)?.toInt() ?? 0;
-    final changed = force || revision != _revision || trackId != _activeTrackId || status != _playbackStatus;
+    final changed =
+        force ||
+        revision != _revision ||
+        trackId != _activeTrackId ||
+        status != _playbackStatus;
 
     if (mounted) {
       setState(() {
@@ -428,7 +1763,9 @@ class _MusicScreenState extends State<_MusicScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Não consegui ativar o áudio. Tente novamente.')),
+          const SnackBar(
+            content: Text('Não consegui ativar o áudio. Tente novamente.'),
+          ),
         );
       }
     }
@@ -469,17 +1806,22 @@ class _MusicScreenState extends State<_MusicScreen> {
       );
       if (file == null) return;
       final fileSize = await file.length();
-      if (fileSize == null || fileSize == 0) throw Exception('Não consegui ler o arquivo selecionado.');
-      if (fileSize > 50 * 1024 * 1024) throw Exception('O MP3 deve ter no máximo 50 MB.');
+      if (fileSize == null || fileSize == 0)
+        throw Exception('Não consegui ler o arquivo selecionado.');
+      if (fileSize > 50 * 1024 * 1024)
+        throw Exception('O MP3 deve ter no máximo 50 MB.');
       final bytes = await file.readAsBytes();
 
       setState(() {
         _uploading = true;
         _error = null;
       });
-      final request = http.MultipartRequest('POST', Uri.parse('$_musicApi/upload'))
-        ..fields['role'] = 'Mestre'
-        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: file.name));
+      final request =
+          http.MultipartRequest('POST', Uri.parse('$_musicApi/upload'))
+            ..fields['role'] = 'Mestre'
+            ..files.add(
+              http.MultipartFile.fromBytes('file', bytes, filename: file.name),
+            );
       final streamed = await request.send().timeout(const Duration(minutes: 2));
       final response = await http.Response.fromStream(streamed);
       final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -491,12 +1833,18 @@ class _MusicScreenState extends State<_MusicScreen> {
       await _loadLibrary();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('“${body['name']}” foi adicionada à biblioteca da sessão.')),
+          SnackBar(
+            content: Text(
+              '“${body['name']}” foi adicionada à biblioteca da sessão.',
+            ),
+          ),
         );
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+        setState(
+          () => _error = error.toString().replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _uploading = false);
@@ -505,9 +1853,15 @@ class _MusicScreenState extends State<_MusicScreen> {
 
   Future<void> _sendCommand(String action, {int? positionMs}) async {
     if (!widget.isMaster || _commandPending) return;
-    final trackId = action == 'play' ? _selectedTrackId : _activeTrackId ?? _selectedTrackId;
+    final trackId = action == 'play'
+        ? _selectedTrackId
+        : _activeTrackId ?? _selectedTrackId;
     if (action == 'play' && trackId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adicione ou selecione uma música primeiro.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Adicione ou selecione uma música primeiro.'),
+        ),
+      );
       return;
     }
     setState(() => _commandPending = true);
@@ -523,12 +1877,15 @@ class _MusicScreenState extends State<_MusicScreen> {
         }),
       );
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Não consegui atualizar a música.');
+      if (response.statusCode >= 400)
+        throw Exception(body['error'] ?? 'Não consegui atualizar a música.');
       await _applyPlayback(body, force: true);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
         );
       }
     } finally {
@@ -540,8 +1897,8 @@ class _MusicScreenState extends State<_MusicScreen> {
     final action = _playbackStatus == 'playing'
         ? 'pause'
         : _playbackStatus == 'paused' && _activeTrackId == _selectedTrackId
-            ? 'resume'
-            : 'play';
+        ? 'resume'
+        : 'play';
 
     // If the browser has not unlocked audio yet, the first press on Play
     // activates it and starts the selected/current track instead of pausing it.
@@ -577,145 +1934,710 @@ class _MusicScreenState extends State<_MusicScreen> {
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xFF2B3422), borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.graphic_eq_rounded, color: _accent)),
-          const SizedBox(width: 12),
-          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Central de música', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-            SizedBox(height: 3), Text('A trilha da sessão, sincronizada para todo mundo.', style: TextStyle(fontSize: 11, color: Colors.white54)),
-          ])),
-          Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: const Color(0xFF20291A), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF3E4C2D))),
-              child: const Row(children: [Icon(Icons.sync, size: 14, color: _accent), SizedBox(width: 6), Text('MESA SINCRONIZADA', style: TextStyle(fontSize: 9, letterSpacing: .8, color: Colors.white70))])),
-        ]),
-        const SizedBox(height: 15),
-        if (!_audioEnabled)
-          Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(color: const Color(0xFF24231A), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFF51472D))),
-              child: Row(children: [
-                const Icon(Icons.volume_up_outlined, color: Color(0xFFE5C77C), size: 18), const SizedBox(width: 10),
-                const Expanded(child: Text('Ative o áudio neste dispositivo uma vez para ouvir a sessão.', style: TextStyle(fontSize: 11, color: Colors.white70))),
-                TextButton.icon(onPressed: _enableAudio, icon: const Icon(Icons.play_arrow_rounded, size: 16), label: const Text('Ativar áudio'), style: TextButton.styleFrom(foregroundColor: _accent)),
-              ])),
-        if (_error != null)
-          Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(11), decoration: BoxDecoration(color: const Color(0xFF492C25), borderRadius: BorderRadius.circular(9)),
-              child: Row(children: [Expanded(child: Text(_error!, style: const TextStyle(fontSize: 11))), IconButton(onPressed: () => _loadLibrary(), icon: const Icon(Icons.refresh, size: 18))])),
-        Expanded(
-          child: compact
-              ? Column(children: [
-                  Expanded(flex: 5, child: _nowPlayingPanel(activeTrack)),
-                  const SizedBox(height: 12),
-                  Expanded(flex: 5, child: _libraryPanel()),
-                ])
-              : Row(children: [
-                  Expanded(flex: 6, child: _nowPlayingPanel(activeTrack)),
-                  const SizedBox(width: 14),
-                  SizedBox(width: 340, child: _libraryPanel()),
-                ]),
-        ),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2B3422),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.graphic_eq_rounded, color: _accent),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Central de música',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'A trilha da sessão, sincronizada para todo mundo.',
+                      style: TextStyle(fontSize: 11, color: Colors.white54),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF20291A),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF3E4C2D)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.sync, size: 14, color: _accent),
+                    SizedBox(width: 6),
+                    Text(
+                      'MESA SINCRONIZADA',
+                      style: TextStyle(
+                        fontSize: 9,
+                        letterSpacing: .8,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 15),
+          if (!_audioEnabled)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF24231A),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF51472D)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.volume_up_outlined,
+                    color: Color(0xFFE5C77C),
+                    size: 18,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Ative o áudio neste dispositivo uma vez para ouvir a sessão.',
+                      style: TextStyle(fontSize: 11, color: Colors.white70),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _enableAudio,
+                    icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                    label: const Text('Ativar áudio'),
+                    style: TextButton.styleFrom(foregroundColor: _accent),
+                  ),
+                ],
+              ),
+            ),
+          if (_error != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: const Color(0xFF492C25),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(_error!, style: const TextStyle(fontSize: 11)),
+                  ),
+                  IconButton(
+                    onPressed: () => _loadLibrary(),
+                    icon: const Icon(Icons.refresh, size: 18),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: compact
+                ? Column(
+                    children: [
+                      Expanded(flex: 5, child: _nowPlayingPanel(activeTrack)),
+                      const SizedBox(height: 12),
+                      Expanded(flex: 5, child: _libraryPanel()),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(flex: 6, child: _nowPlayingPanel(activeTrack)),
+                      const SizedBox(width: 14),
+                      SizedBox(width: 340, child: _libraryPanel()),
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _nowPlayingPanel(_MusicTrack? activeTrack) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: _line)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [const Text('TOCANDO AGORA', style: TextStyle(fontSize: 10, letterSpacing: 1.2, color: Colors.white60, fontWeight: FontWeight.bold)), const Spacer(),
-            Icon(Icons.circle, size: 7, color: _playbackStatus == 'playing' ? _accent : Colors.white30), const SizedBox(width: 6),
-            Text(_playbackStatus == 'playing' ? 'AO VIVO' : _playbackStatus == 'paused' ? 'PAUSADA' : 'PARADA', style: const TextStyle(fontSize: 9, color: Colors.white60, letterSpacing: .7)),
-          ]),
-          const Spacer(),
-          Center(child: Container(width: 126, height: 126, decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF404B31), Color(0xFF25291F)]), borderRadius: BorderRadius.circular(24), border: Border.all(color: const Color(0xFF586743)), boxShadow: const [BoxShadow(color: Color(0x33212A17), blurRadius: 26, spreadRadius: 2)]),
-              child: Icon(_playbackStatus == 'playing' ? Icons.graphic_eq_rounded : Icons.music_note_rounded, color: _accent, size: 58))),
-          const SizedBox(height: 23),
-          Center(child: Text(activeTrack?.name ?? 'Escolha uma faixa', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold))),
-          const SizedBox(height: 5),
-          Center(child: Text(activeTrack == null ? 'Sua biblioteca está pronta para a aventura' : 'Trilha da sessão · ${_sizeLabel(activeTrack.sizeBytes)}', style: const TextStyle(fontSize: 11, color: Colors.white54))),
-          const SizedBox(height: 16),
-          SliderTheme(data: SliderTheme.of(context).copyWith(trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6), overlayShape: const RoundSliderOverlayShape(overlayRadius: 14)),
-              child: Slider(value: _duration.inMilliseconds <= 0 ? 0 : _position.inMilliseconds.clamp(0, _duration.inMilliseconds).toDouble(), max: _duration.inMilliseconds <= 0 ? 1 : _duration.inMilliseconds.toDouble(), activeColor: _accent, inactiveColor: const Color(0xFF3A3E36), onChanged: widget.isMaster && activeTrack != null ? (value) => setState(() => _position = Duration(milliseconds: value.round())) : null, onChangeEnd: widget.isMaster && activeTrack != null ? (value) => _sendCommand('seek', positionMs: value.round()) : null)),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Row(children: [Text(_timeLabel(_position), style: const TextStyle(fontSize: 10, color: Colors.white54)), const Spacer(), Text(_timeLabel(_duration), style: const TextStyle(fontSize: 10, color: Colors.white54))])),
-          const SizedBox(height: 13),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            IconButton(onPressed: widget.isMaster && activeTrack != null && !_commandPending ? () => _sendCommand('stop') : null, icon: const Icon(Icons.stop_rounded), tooltip: 'Parar', iconSize: 24, color: Colors.white70),
+    width: double.infinity,
+    padding: const EdgeInsets.all(22),
+    decoration: BoxDecoration(
+      color: _panel,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: _line),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'TOCANDO AGORA',
+              style: TextStyle(
+                fontSize: 10,
+                letterSpacing: 1.2,
+                color: Colors.white60,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const Spacer(),
+            Icon(
+              Icons.circle,
+              size: 7,
+              color: _playbackStatus == 'playing' ? _accent : Colors.white30,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              _playbackStatus == 'playing'
+                  ? 'AO VIVO'
+                  : _playbackStatus == 'paused'
+                  ? 'PAUSADA'
+                  : 'PARADA',
+              style: const TextStyle(
+                fontSize: 9,
+                color: Colors.white60,
+                letterSpacing: .7,
+              ),
+            ),
+          ],
+        ),
+        const Spacer(),
+        Center(
+          child: Container(
+            width: 126,
+            height: 126,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF404B31), Color(0xFF25291F)],
+              ),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: const Color(0xFF586743)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x33212A17),
+                  blurRadius: 26,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+            child: Icon(
+              _playbackStatus == 'playing'
+                  ? Icons.graphic_eq_rounded
+                  : Icons.music_note_rounded,
+              color: _accent,
+              size: 58,
+            ),
+          ),
+        ),
+        const SizedBox(height: 23),
+        Center(
+          child: Text(
+            activeTrack?.name ?? 'Escolha uma faixa',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Center(
+          child: Text(
+            activeTrack == null
+                ? 'Sua biblioteca está pronta para a aventura'
+                : 'Trilha da sessão · ${_sizeLabel(activeTrack.sizeBytes)}',
+            style: const TextStyle(fontSize: 11, color: Colors.white54),
+          ),
+        ),
+        const SizedBox(height: 16),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+          ),
+          child: Slider(
+            value: _duration.inMilliseconds <= 0
+                ? 0
+                : _position.inMilliseconds
+                      .clamp(0, _duration.inMilliseconds)
+                      .toDouble(),
+            max: _duration.inMilliseconds <= 0
+                ? 1
+                : _duration.inMilliseconds.toDouble(),
+            activeColor: _accent,
+            inactiveColor: const Color(0xFF3A3E36),
+            onChanged: widget.isMaster && activeTrack != null
+                ? (value) => setState(
+                    () => _position = Duration(milliseconds: value.round()),
+                  )
+                : null,
+            onChangeEnd: widget.isMaster && activeTrack != null
+                ? (value) => _sendCommand('seek', positionMs: value.round())
+                : null,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Text(
+                _timeLabel(_position),
+                style: const TextStyle(fontSize: 10, color: Colors.white54),
+              ),
+              const Spacer(),
+              Text(
+                _timeLabel(_duration),
+                style: const TextStyle(fontSize: 10, color: Colors.white54),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 13),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              onPressed:
+                  widget.isMaster && activeTrack != null && !_commandPending
+                  ? () => _sendCommand('stop')
+                  : null,
+              icon: const Icon(Icons.stop_rounded),
+              tooltip: 'Parar',
+              iconSize: 24,
+              color: Colors.white70,
+            ),
             const SizedBox(width: 16),
-            SizedBox(width: 58, height: 58, child: FilledButton(onPressed: widget.isMaster && !_commandPending ? _togglePlayback : null, style: FilledButton.styleFrom(backgroundColor: _accent, foregroundColor: const Color(0xFF1D2414), shape: const CircleBorder(), padding: EdgeInsets.zero), child: _commandPending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(_playbackStatus == 'playing' ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 32))),
+            SizedBox(
+              width: 58,
+              height: 58,
+              child: FilledButton(
+                onPressed: widget.isMaster && !_commandPending
+                    ? _togglePlayback
+                    : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: _accent,
+                  foregroundColor: const Color(0xFF1D2414),
+                  shape: const CircleBorder(),
+                  padding: EdgeInsets.zero,
+                ),
+                child: _commandPending
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        _playbackStatus == 'playing'
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 32,
+                      ),
+              ),
+            ),
             const SizedBox(width: 16),
-            IconButton(onPressed: widget.isMaster && _tracks.isNotEmpty ? () => _chooseAndUpload() : null, icon: const Icon(Icons.queue_music_rounded), tooltip: 'Adicionar música', iconSize: 23, color: Colors.white70),
-          ]),
-          const Spacer(),
-          Row(children: [const Icon(Icons.volume_down_rounded, size: 18, color: Colors.white54), Expanded(child: Slider(value: _volume, onChanged: (value) { setState(() => _volume = value); _player.setVolume(value); }, activeColor: Colors.white70, inactiveColor: const Color(0xFF3A3E36))), const Icon(Icons.volume_up_rounded, size: 18, color: Colors.white54)]),
-          if (!widget.isMaster) const Center(child: Text('O mestre controla a reprodução para todos.', style: TextStyle(fontSize: 10, color: Colors.white38))),
-        ]),
-      );
+            IconButton(
+              onPressed: widget.isMaster && _tracks.isNotEmpty
+                  ? () => _chooseAndUpload()
+                  : null,
+              icon: const Icon(Icons.queue_music_rounded),
+              tooltip: 'Adicionar música',
+              iconSize: 23,
+              color: Colors.white70,
+            ),
+          ],
+        ),
+        const Spacer(),
+        Row(
+          children: [
+            const Icon(
+              Icons.volume_down_rounded,
+              size: 18,
+              color: Colors.white54,
+            ),
+            Expanded(
+              child: Slider(
+                value: _volume,
+                onChanged: (value) {
+                  setState(() => _volume = value);
+                  _player.setVolume(value);
+                },
+                activeColor: Colors.white70,
+                inactiveColor: const Color(0xFF3A3E36),
+              ),
+            ),
+            const Icon(
+              Icons.volume_up_rounded,
+              size: 18,
+              color: Colors.white54,
+            ),
+          ],
+        ),
+        if (!widget.isMaster)
+          const Center(
+            child: Text(
+              'O mestre controla a reprodução para todos.',
+              style: TextStyle(fontSize: 10, color: Colors.white38),
+            ),
+          ),
+      ],
+    ),
+  );
 
   Widget _libraryPanel() => Container(
-        decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: _line)),
-        child: Column(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 16, 12, 13), child: Row(children: [
-            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Biblioteca da sessão', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)), SizedBox(height: 3), Text('MP3 compartilhados com a mesa', style: TextStyle(fontSize: 10, color: Colors.white54))])),
-            Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF252921), borderRadius: BorderRadius.circular(7)), child: Text('${_tracks.length} FAIXAS', style: const TextStyle(fontSize: 9, color: Colors.white60))),
-          ])),
-          const Divider(height: 1, color: _line),
-          if (widget.isMaster)
-            Padding(padding: const EdgeInsets.fromLTRB(13, 12, 13, 5), child: SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _uploading ? null : _chooseAndUpload, icon: _uploading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.upload_rounded, size: 17), label: Text(_uploading ? 'Enviando MP3…' : 'Adicionar MP3'), style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF485339)), padding: const EdgeInsets.symmetric(vertical: 12))))),
-          if (!widget.isMaster) const Padding(padding: EdgeInsets.fromLTRB(13, 14, 13, 4), child: Row(children: [Icon(Icons.lock_outline, size: 14, color: Colors.white38), SizedBox(width: 7), Text('Apenas o mestre adiciona faixas', style: TextStyle(fontSize: 10, color: Colors.white54))])),
-          Expanded(child: _loading
+    decoration: BoxDecoration(
+      color: _panel,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: _line),
+    ),
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 12, 13),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Biblioteca da sessão',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'MP3 compartilhados com a mesa',
+                      style: TextStyle(fontSize: 10, color: Colors.white54),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF252921),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Text(
+                  '${_tracks.length} FAIXAS',
+                  style: const TextStyle(fontSize: 9, color: Colors.white60),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: _line),
+        if (widget.isMaster)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(13, 12, 13, 5),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _uploading ? null : _chooseAndUpload,
+                icon: _uploading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.upload_rounded, size: 17),
+                label: Text(_uploading ? 'Enviando MP3…' : 'Adicionar MP3'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _accent,
+                  side: const BorderSide(color: Color(0xFF485339)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ),
+          ),
+        if (!widget.isMaster)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(13, 14, 13, 4),
+            child: Row(
+              children: [
+                Icon(Icons.lock_outline, size: 14, color: Colors.white38),
+                SizedBox(width: 7),
+                Text(
+                  'Apenas o mestre adiciona faixas',
+                  style: TextStyle(fontSize: 10, color: Colors.white54),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: _loading
               ? const Center(child: CircularProgressIndicator(color: _accent))
               : _tracks.isEmpty
-                  ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.library_music_outlined, size: 33, color: Colors.white30), const SizedBox(height: 10), const Text('A biblioteca está vazia', style: TextStyle(fontSize: 12, color: Colors.white70)), const SizedBox(height: 5), Text(widget.isMaster ? 'Envie um MP3 para a mesa ouvir junto.' : 'O mestre ainda não adicionou músicas.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.white38))])))
-                  : ListView.separated(padding: const EdgeInsets.all(10), itemCount: _tracks.length, separatorBuilder: (_, _) => const SizedBox(height: 5), itemBuilder: (context, index) {
-                      final track = _tracks[index];
-                      final selected = track.id == _selectedTrackId;
-                      final active = track.id == _activeTrackId && _playbackStatus != 'stopped';
-                      return InkWell(onTap: () => setState(() => _selectedTrackId = track.id), borderRadius: BorderRadius.circular(10), child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9), decoration: BoxDecoration(color: selected ? const Color(0xFF283020) : Colors.transparent, borderRadius: BorderRadius.circular(10), border: Border.all(color: selected ? const Color(0xFF465336) : Colors.transparent)), child: Row(children: [
-                        Container(width: 34, height: 34, decoration: BoxDecoration(color: active ? const Color(0xFF3A482B) : const Color(0xFF252821), borderRadius: BorderRadius.circular(8)), child: Icon(active && _playbackStatus == 'playing' ? Icons.graphic_eq_rounded : Icons.music_note_rounded, size: 17, color: active ? _accent : Colors.white54)),
-                        const SizedBox(width: 9), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(track.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: selected ? FontWeight.bold : FontWeight.w500)), const SizedBox(height: 3), Text(_sizeLabel(track.sizeBytes), style: const TextStyle(fontSize: 9, color: Colors.white38))])),
-                        if (active) const Icon(Icons.volume_up_rounded, size: 15, color: _accent) else if (selected) const Icon(Icons.check_circle, size: 15, color: _accent),
-                      ])));
-                    })),
-        ]),
-      );
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.library_music_outlined,
+                          size: 33,
+                          color: Colors.white30,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'A biblioteca está vazia',
+                          style: TextStyle(fontSize: 12, color: Colors.white70),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          widget.isMaster
+                              ? 'Envie um MP3 para a mesa ouvir junto.'
+                              : 'O mestre ainda não adicionou músicas.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.white38,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(10),
+                  itemCount: _tracks.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 5),
+                  itemBuilder: (context, index) {
+                    final track = _tracks[index];
+                    final selected = track.id == _selectedTrackId;
+                    final active =
+                        track.id == _activeTrackId &&
+                        _playbackStatus != 'stopped';
+                    return InkWell(
+                      onTap: () => setState(() => _selectedTrackId = track.id),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? const Color(0xFF283020)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: selected
+                                ? const Color(0xFF465336)
+                                : Colors.transparent,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? const Color(0xFF3A482B)
+                                    : const Color(0xFF252821),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(
+                                active && _playbackStatus == 'playing'
+                                    ? Icons.graphic_eq_rounded
+                                    : Icons.music_note_rounded,
+                                size: 17,
+                                color: active ? _accent : Colors.white54,
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    track.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: selected
+                                          ? FontWeight.bold
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    _sizeLabel(track.sizeBytes),
+                                    style: const TextStyle(
+                                      fontSize: 9,
+                                      color: Colors.white38,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (active)
+                              const Icon(
+                                Icons.volume_up_rounded,
+                                size: 15,
+                                color: _accent,
+                              )
+                            else if (selected)
+                              const Icon(
+                                Icons.check_circle,
+                                size: 15,
+                                color: _accent,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.roomName, required this.gameSystem, required this.isMaster, required this.onRoleChanged});
+  const _TopBar({
+    required this.roomName,
+    required this.gameSystem,
+    required this.isMaster,
+    required this.onRoleChanged,
+  });
   final String roomName, gameSystem;
   final bool isMaster;
   final ValueChanged<bool> onRoleChanged;
   @override
   Widget build(BuildContext context) => Container(
-        height: 72, padding: const EdgeInsets.symmetric(horizontal: 22), decoration: const BoxDecoration(color: _bg, border: Border(bottom: BorderSide(color: _line))),
-        child: Row(children: [
-          Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(roomName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 3), Text(gameSystem, style: const TextStyle(fontSize: 11, color: Colors.white54)),
-          ])),
-          const Icon(Icons.circle, size: 8, color: _accent), const SizedBox(width: 7),
-          const Text('4 online', style: TextStyle(fontSize: 12, color: Colors.white70)), const SizedBox(width: 16),
-          Container(height: 34, padding: const EdgeInsets.all(3), decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(9), border: Border.all(color: _line)),
-              child: Row(children: [
-                _RoleButton(label: 'Mestre', active: isMaster, onTap: () => onRoleChanged(true)),
-                _RoleButton(label: 'Jogador', active: !isMaster, onTap: () => onRoleChanged(false)),
-              ])),
-          const SizedBox(width: 10),
-          Container(width: 34, height: 34, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0xFF42352A), borderRadius: BorderRadius.circular(11)),
-              child: const Text('K', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE4B47B)))),
-        ]),
-      );
+    height: 72,
+    padding: const EdgeInsets.symmetric(horizontal: 22),
+    decoration: const BoxDecoration(
+      color: _bg,
+      border: Border(bottom: BorderSide(color: _line)),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                roomName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                gameSystem,
+                style: const TextStyle(fontSize: 11, color: Colors.white54),
+              ),
+            ],
+          ),
+        ),
+        const Icon(Icons.circle, size: 8, color: _accent),
+        const SizedBox(width: 7),
+        const Text(
+          '4 online',
+          style: TextStyle(fontSize: 12, color: Colors.white70),
+        ),
+        const SizedBox(width: 16),
+        Container(
+          height: 34,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: _panel,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: _line),
+          ),
+          child: Row(
+            children: [
+              _RoleButton(
+                label: 'Mestre',
+                active: isMaster,
+                onTap: () => onRoleChanged(true),
+              ),
+              _RoleButton(
+                label: 'Jogador',
+                active: !isMaster,
+                onTap: () => onRoleChanged(false),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFF42352A),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: const Text(
+            'K',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Color(0xFFE4B47B),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _RoleButton extends StatelessWidget {
-  const _RoleButton({required this.label, required this.active, required this.onTap});
+  const _RoleButton({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
   final String label;
   final bool active;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => InkWell(onTap: onTap, borderRadius: BorderRadius.circular(7), child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: active ? const Color(0xFF343B2A) : Colors.transparent, borderRadius: BorderRadius.circular(7)),
-      child: Text(label, style: TextStyle(fontSize: 11, color: active ? _accent : Colors.white54, fontWeight: FontWeight.w600))));
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(7),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: active ? const Color(0xFF343B2A) : Colors.transparent,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          color: active ? _accent : Colors.white54,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
 }
 
 class _Board extends StatefulWidget {
@@ -730,54 +2652,249 @@ class _Board extends StatefulWidget {
 class _BoardState extends State<_Board> {
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 18, 12, 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.map_outlined, size: 17, color: _accent), const SizedBox(width: 8),
-            const Text('MAPA DA SESSÃO', style: TextStyle(fontSize: 11, letterSpacing: 1.4, fontWeight: FontWeight.bold)),
+    padding: const EdgeInsets.fromLTRB(18, 18, 12, 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.map_outlined, size: 17, color: _accent),
+            const SizedBox(width: 8),
+            const Text(
+              'MAPA DA SESSÃO',
+              style: TextStyle(
+                fontSize: 11,
+                letterSpacing: 1.4,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             const Spacer(),
-            _SmallIcon(icon: Icons.remove), const SizedBox(width: 6),
-            Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6), decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(7), border: Border.all(color: _line)), child: const Text('100%', style: TextStyle(fontSize: 10, color: Colors.white70))),
-            const SizedBox(width: 6), _SmallIcon(icon: Icons.add), const SizedBox(width: 9), _SmallIcon(icon: Icons.center_focus_strong_outlined),
-          ]),
-          const SizedBox(height: 12),
-          Expanded(child: LayoutBuilder(builder: (context, constraints) {
-            final w = constraints.maxWidth, h = constraints.maxHeight;
-            return ClipRRect(borderRadius: BorderRadius.circular(14), child: Stack(children: [
-              Positioned.fill(child: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(-.25, -.3), radius: 1.25, colors: [Color(0xFF454333), Color(0xFF28291F), Color(0xFF1D211C)])))),
-              Positioned.fill(child: CustomPaint(painter: _MapPainter())),
-              Positioned(left: w * .07, top: h * .18, child: _MapDecoration(icon: Icons.account_tree_outlined, text: 'RUÍNAS ANTIGAS')),
-              Positioned(right: w * .09, bottom: h * .16, child: _MapDecoration(icon: Icons.local_fire_department_outlined, text: 'FOGO ETERNO')),
-              Positioned(left: w * .38, top: h * .17, child: Container(width: w * .23, height: h * .26, decoration: BoxDecoration(color: const Color(0x332C241A), border: Border.all(color: const Color(0x448F8061)), borderRadius: BorderRadius.circular(28)), child: const Center(child: Icon(Icons.blur_on, size: 37, color: Color(0x558F8061))))),
-              ...widget.characters.map((character) => Positioned(left: w * character.x / 100 - 25, top: h * character.y / 100 - 32,
-                  child: GestureDetector(onPanUpdate: (details) {
-                    final box = context.findRenderObject() as RenderBox;
-                    final local = box.globalToLocal(details.globalPosition);
-                    setState(() {
-                      character.x = (local.dx / w * 100).clamp(5, 95);
-                      character.y = (local.dy / h * 100).clamp(8, 92);
-                    });
-                  }, onPanEnd: (_) => widget.onMove(character, character.x, character.y), child: _MapToken(character: character)))),
-              Positioned(left: 12, bottom: 12, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: const Color(0xCC121410), borderRadius: BorderRadius.circular(7), border: Border.all(color: Colors.white12)), child: const Row(children: [Icon(Icons.pan_tool_alt_outlined, size: 13, color: Colors.white60), SizedBox(width: 6), Text('Arraste os tokens para mover', style: TextStyle(fontSize: 10, color: Colors.white70))]))),
-              Positioned(right: 12, top: 12, child: Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6), decoration: BoxDecoration(color: const Color(0xCC171912), borderRadius: BorderRadius.circular(7), border: Border.all(color: Colors.white12)), child: const Row(children: [Icon(Icons.grid_4x4, size: 13, color: _accent), SizedBox(width: 6), Text('GRADE ATIVA', style: TextStyle(fontSize: 9, letterSpacing: .8, color: Colors.white70))]))),
-            ]));
-          })),
-        ]),
-      );
+            _SmallIcon(icon: Icons.remove),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: _line),
+              ),
+              child: const Text(
+                '100%',
+                style: TextStyle(fontSize: 10, color: Colors.white70),
+              ),
+            ),
+            const SizedBox(width: 6),
+            _SmallIcon(icon: Icons.add),
+            const SizedBox(width: 9),
+            _SmallIcon(icon: Icons.center_focus_strong_outlined),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth, h = constraints.maxHeight;
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          gradient: RadialGradient(
+                            center: Alignment(-.25, -.3),
+                            radius: 1.25,
+                            colors: [
+                              Color(0xFF454333),
+                              Color(0xFF28291F),
+                              Color(0xFF1D211C),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(child: CustomPaint(painter: _MapPainter())),
+                    Positioned(
+                      left: w * .07,
+                      top: h * .18,
+                      child: _MapDecoration(
+                        icon: Icons.account_tree_outlined,
+                        text: 'RUÍNAS ANTIGAS',
+                      ),
+                    ),
+                    Positioned(
+                      right: w * .09,
+                      bottom: h * .16,
+                      child: _MapDecoration(
+                        icon: Icons.local_fire_department_outlined,
+                        text: 'FOGO ETERNO',
+                      ),
+                    ),
+                    Positioned(
+                      left: w * .38,
+                      top: h * .17,
+                      child: Container(
+                        width: w * .23,
+                        height: h * .26,
+                        decoration: BoxDecoration(
+                          color: const Color(0x332C241A),
+                          border: Border.all(color: const Color(0x448F8061)),
+                          borderRadius: BorderRadius.circular(28),
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.blur_on,
+                            size: 37,
+                            color: Color(0x558F8061),
+                          ),
+                        ),
+                      ),
+                    ),
+                    ...widget.characters.map(
+                      (character) => Positioned(
+                        left: w * character.x / 100 - 25,
+                        top: h * character.y / 100 - 32,
+                        child: GestureDetector(
+                          onPanUpdate: (details) {
+                            final box = context.findRenderObject() as RenderBox;
+                            final local = box.globalToLocal(
+                              details.globalPosition,
+                            );
+                            setState(() {
+                              character.x = (local.dx / w * 100).clamp(5, 95);
+                              character.y = (local.dy / h * 100).clamp(8, 92);
+                            });
+                          },
+                          onPanEnd: (_) => widget.onMove(
+                            character,
+                            character.x,
+                            character.y,
+                          ),
+                          child: _MapToken(character: character),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 12,
+                      bottom: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC121410),
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(
+                              Icons.pan_tool_alt_outlined,
+                              size: 13,
+                              color: Colors.white60,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Arraste os tokens para mover',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 12,
+                      top: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC171912),
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.grid_4x4, size: 13, color: _accent),
+                            SizedBox(width: 6),
+                            Text(
+                              'GRADE ATIVA',
+                              style: TextStyle(
+                                fontSize: 9,
+                                letterSpacing: .8,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _MapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()..color = const Color(0x16D2D4B2)..strokeWidth = 1;
-    for (var x = 0.0; x < size.width; x += 34) { canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid); }
-    for (var y = 0.0; y < size.height; y += 34) { canvas.drawLine(Offset(0, y), Offset(size.width, y), grid); }
-    final border = Paint()..color = const Color(0x445E6046)..style = PaintingStyle.stroke..strokeWidth = 2;
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(18, 18, size.width - 36, size.height - 36), const Radius.circular(10)), border);
-    final pathPaint = Paint()..color = const Color(0x358F8465)..style = PaintingStyle.stroke..strokeWidth = 12..strokeCap = StrokeCap.round;
-    final path = Path()..moveTo(size.width * .1, size.height * .74)..cubicTo(size.width * .31, size.height * .82, size.width * .39, size.height * .48, size.width * .58, size.height * .54)..cubicTo(size.width * .72, size.height * .59, size.width * .82, size.height * .35, size.width * .92, size.height * .39);
+    final grid = Paint()
+      ..color = const Color(0x16D2D4B2)
+      ..strokeWidth = 1;
+    for (var x = 0.0; x < size.width; x += 34) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
+    }
+    for (var y = 0.0; y < size.height; y += 34) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+    final border = Paint()
+      ..color = const Color(0x445E6046)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(18, 18, size.width - 36, size.height - 36),
+        const Radius.circular(10),
+      ),
+      border,
+    );
+    final pathPaint = Paint()
+      ..color = const Color(0x358F8465)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 12
+      ..strokeCap = StrokeCap.round;
+    final path = Path()
+      ..moveTo(size.width * .1, size.height * .74)
+      ..cubicTo(
+        size.width * .31,
+        size.height * .82,
+        size.width * .39,
+        size.height * .48,
+        size.width * .58,
+        size.height * .54,
+      )
+      ..cubicTo(
+        size.width * .72,
+        size.height * .59,
+        size.width * .82,
+        size.height * .35,
+        size.width * .92,
+        size.height * .39,
+      );
     canvas.drawPath(path, pathPaint);
   }
+
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
@@ -787,22 +2904,89 @@ class _MapDecoration extends StatelessWidget {
   final IconData icon;
   final String text;
   @override
-  Widget build(BuildContext context) => Opacity(opacity: .67, child: Row(children: [Icon(icon, size: 13, color: const Color(0xFFD8CBA7)), const SizedBox(width: 4), Text(text, style: const TextStyle(fontSize: 8, letterSpacing: 1.2, color: Color(0xFFD8CBA7), fontWeight: FontWeight.bold))]));
+  Widget build(BuildContext context) => Opacity(
+    opacity: .67,
+    child: Row(
+      children: [
+        Icon(icon, size: 13, color: const Color(0xFFD8CBA7)),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: const TextStyle(
+            fontSize: 8,
+            letterSpacing: 1.2,
+            color: Color(0xFFD8CBA7),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _MapToken extends StatelessWidget {
   const _MapToken({required this.character});
   final GameCharacter character;
   @override
-  Widget build(BuildContext context) => SizedBox(width: 64, child: Column(children: [
-        Container(width: 46, height: 46, decoration: BoxDecoration(color: character.color, shape: BoxShape.circle, border: Border.all(color: const Color(0xFFE9D8B2), width: 2), boxShadow: [BoxShadow(color: character.color.withValues(alpha: .38), blurRadius: 16)]),
-            child: Icon(character.id == 'aria' ? Icons.visibility : character.id == 'bram' ? Icons.shield_outlined : Icons.auto_awesome, color: const Color(0xFF211F1A), size: 22)),
-        const SizedBox(height: 4), Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: const Color(0xE6121410), borderRadius: BorderRadius.circular(5), border: Border.all(color: Colors.white12)), child: Text(character.name, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white))),
-      ]));
+  Widget build(BuildContext context) => SizedBox(
+    width: 64,
+    child: Column(
+      children: [
+        Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: character.color,
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFFE9D8B2), width: 2),
+            boxShadow: [
+              BoxShadow(
+                color: character.color.withValues(alpha: .38),
+                blurRadius: 16,
+              ),
+            ],
+          ),
+          child: Icon(
+            character.id == 'aria'
+                ? Icons.visibility
+                : character.id == 'bram'
+                ? Icons.shield_outlined
+                : Icons.auto_awesome,
+            color: const Color(0xFF211F1A),
+            size: 22,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xE6121410),
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Text(
+            character.name,
+            style: const TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _RightPanel extends StatelessWidget {
-  const _RightPanel({required this.characters, required this.activity, required this.lastRoll, required this.rolling, required this.onRoll, this.compact = false});
+  const _RightPanel({
+    required this.characters,
+    required this.activity,
+    required this.lastRoll,
+    required this.rolling,
+    required this.onRoll,
+    this.compact = false,
+  });
   final List<GameCharacter> characters;
   final List<ActivityItem> activity;
   final Map<String, dynamic>? lastRoll;
@@ -810,30 +2994,74 @@ class _RightPanel extends StatelessWidget {
   final ValueChanged<String> onRoll;
   @override
   Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(color: Color(0xFF151713), border: Border(left: BorderSide(color: _line))),
-        child: compact
-            ? Row(children: [Expanded(child: _CharacterList(characters: characters, compact: true)), Container(width: 1, color: _line), Expanded(child: _DicePanel(lastRoll: lastRoll, rolling: rolling, onRoll: onRoll, compact: true))])
-            : Column(children: [
-                _PanelTitle(title: 'PERSONAGENS', trailing: '${characters.length}'),
-                Expanded(flex: 4, child: _CharacterList(characters: characters)),
-                const Divider(height: 1, color: _line),
-                _PanelTitle(title: 'ROLAGEM RÁPIDA', trailing: 'DADOS'),
-                _DicePanel(lastRoll: lastRoll, rolling: rolling, onRoll: onRoll),
-                const Divider(height: 1, color: _line),
-                _PanelTitle(title: 'ATIVIDADE', trailing: 'AO VIVO'),
-                Expanded(flex: 3, child: _ActivityList(activity: activity)),
-              ]),
-      );
+    decoration: const BoxDecoration(
+      color: Color(0xFF151713),
+      border: Border(left: BorderSide(color: _line)),
+    ),
+    child: compact
+        ? Row(
+            children: [
+              Expanded(
+                child: _CharacterList(characters: characters, compact: true),
+              ),
+              Container(width: 1, color: _line),
+              Expanded(
+                child: _DicePanel(
+                  lastRoll: lastRoll,
+                  rolling: rolling,
+                  onRoll: onRoll,
+                  compact: true,
+                ),
+              ),
+            ],
+          )
+        : Column(
+            children: [
+              _PanelTitle(
+                title: 'PERSONAGENS',
+                trailing: '${characters.length}',
+              ),
+              Expanded(flex: 4, child: _CharacterList(characters: characters)),
+              const Divider(height: 1, color: _line),
+              _PanelTitle(title: 'ROLAGEM RÁPIDA', trailing: 'DADOS'),
+              _DicePanel(lastRoll: lastRoll, rolling: rolling, onRoll: onRoll),
+              const Divider(height: 1, color: _line),
+              _PanelTitle(title: 'ATIVIDADE', trailing: 'AO VIVO'),
+              Expanded(flex: 3, child: _ActivityList(activity: activity)),
+            ],
+          ),
+  );
 }
 
 class _PanelTitle extends StatelessWidget {
   const _PanelTitle({required this.title, required this.trailing});
   final String title, trailing;
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(16, 15, 15, 9), child: Row(children: [
-        Text(title, style: const TextStyle(fontSize: 10, letterSpacing: 1.1, fontWeight: FontWeight.bold, color: Colors.white70)), const Spacer(),
-        Text(trailing, style: const TextStyle(fontSize: 9, color: Colors.white38, letterSpacing: .7)),
-      ]));
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 15, 15, 9),
+    child: Row(
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 10,
+            letterSpacing: 1.1,
+            fontWeight: FontWeight.bold,
+            color: Colors.white70,
+          ),
+        ),
+        const Spacer(),
+        Text(
+          trailing,
+          style: const TextStyle(
+            fontSize: 9,
+            color: Colors.white38,
+            letterSpacing: .7,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _CharacterList extends StatelessWidget {
@@ -841,82 +3069,344 @@ class _CharacterList extends StatelessWidget {
   final List<GameCharacter> characters;
   final bool compact;
   @override
-  Widget build(BuildContext context) => ListView(padding: EdgeInsets.fromLTRB(compact ? 9 : 15, 0, compact ? 9 : 15, 10), children: characters.map((character) {
-    final ratio = character.hp / character.maxHp;
-    return Container(margin: const EdgeInsets.only(bottom: 7), padding: EdgeInsets.all(compact ? 8 : 10), decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(10), border: Border.all(color: _line)), child: Row(children: [
-      Container(width: compact ? 32 : 36, height: compact ? 32 : 36, decoration: BoxDecoration(color: character.color.withValues(alpha: .2), borderRadius: BorderRadius.circular(9)), child: Icon(Icons.person, size: 18, color: character.color)),
-      const SizedBox(width: 9), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(character.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        Text('Nv. ${character.level} · ${character.className}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
-        const SizedBox(height: 6), ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: ratio, minHeight: 4, backgroundColor: const Color(0xFF343832), color: ratio < .35 ? const Color(0xFFE27D6F) : _accent)),
-      ])),
-      const SizedBox(width: 8), Text('${character.hp}/${character.maxHp}', style: const TextStyle(fontSize: 10, color: Colors.white70)),
-    ]));
-  }).toList());
+  Widget build(BuildContext context) => ListView(
+    padding: EdgeInsets.fromLTRB(compact ? 9 : 15, 0, compact ? 9 : 15, 10),
+    children: characters.map((character) {
+      final ratio = character.hp / character.maxHp;
+      return Container(
+        margin: const EdgeInsets.only(bottom: 7),
+        padding: EdgeInsets.all(compact ? 8 : 10),
+        decoration: BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _line),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: compact ? 32 : 36,
+              height: compact ? 32 : 36,
+              decoration: BoxDecoration(
+                color: character.color.withValues(alpha: .2),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(Icons.person, size: 18, color: character.color),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    character.name,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    'Nv. ${character.level} · ${character.className}',
+                    style: const TextStyle(fontSize: 10, color: Colors.white54),
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: LinearProgressIndicator(
+                      value: ratio,
+                      minHeight: 4,
+                      backgroundColor: const Color(0xFF343832),
+                      color: ratio < .35 ? const Color(0xFFE27D6F) : _accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${character.hp}/${character.maxHp}',
+              style: const TextStyle(fontSize: 10, color: Colors.white70),
+            ),
+          ],
+        ),
+      );
+    }).toList(),
+  );
 }
 
-class _DicePanel extends StatelessWidget {
-  const _DicePanel({required this.lastRoll, required this.rolling, required this.onRoll, this.compact = false});
+class _DicePanel extends StatefulWidget {
+  const _DicePanel({
+    required this.lastRoll,
+    required this.rolling,
+    required this.onRoll,
+    this.compact = false,
+  });
   final Map<String, dynamic>? lastRoll;
   final bool rolling, compact;
   final ValueChanged<String> onRoll;
+
   @override
-  Widget build(BuildContext context) => Padding(padding: EdgeInsets.fromLTRB(compact ? 9 : 15, compact ? 9 : 0, compact ? 9 : 15, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (!compact) const SizedBox(height: 2),
-        if (lastRoll != null) Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(9), decoration: BoxDecoration(color: const Color(0xFF22291B), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF465135))), child: Row(children: [
-          const Icon(Icons.casino_outlined, color: _accent, size: 17), const SizedBox(width: 7),
-          Expanded(child: Text('${lastRoll!['notation']}  ·  ${(lastRoll!['dice'] as List).join(' + ')}${(lastRoll!['modifier'] as int) == 0 ? '' : ' ${lastRoll!['modifier']}'}', style: const TextStyle(fontSize: 10, color: Colors.white70))),
-          Text('${lastRoll!['total']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: _accent)),
-        ])),
-        Row(children: [
-          Expanded(child: _DiceButton(label: 'D4', onTap: () => onRoll('d4'))), const SizedBox(width: 5),
-          Expanded(child: _DiceButton(label: 'D6', onTap: () => onRoll('d6'))), const SizedBox(width: 5),
-          Expanded(child: _DiceButton(label: 'D8', onTap: () => onRoll('d8'))), const SizedBox(width: 5),
-          Expanded(child: _DiceButton(label: 'D10', onTap: () => onRoll('d10'))),
-        ]),
-        const SizedBox(height: 6), Row(children: [
-          Expanded(child: _DiceButton(label: 'D12', onTap: () => onRoll('d12'))), const SizedBox(width: 5),
-          Expanded(child: _DiceButton(label: 'D20', primary: true, onTap: () => onRoll('d20'))), const SizedBox(width: 5),
-          Expanded(flex: 2, child: _DiceButton(label: rolling ? 'ROLANDO…' : '2D6', onTap: () => onRoll('2d6'))),
-        ]),
-      ]));
+  State<_DicePanel> createState() => _DicePanelState();
 }
 
-class _DiceButton extends StatelessWidget {
-  const _DiceButton({required this.label, required this.onTap, this.primary = false});
-  final String label;
-  final VoidCallback onTap;
-  final bool primary;
+class _DicePanelState extends State<_DicePanel> {
+  static const _sides = [4, 6, 8, 10, 12, 20, 100];
+  int _count = 1;
+  int _selectedSides = 20;
+
   @override
-  Widget build(BuildContext context) => InkWell(onTap: onTap, borderRadius: BorderRadius.circular(8), child: Container(height: 34, alignment: Alignment.center, decoration: BoxDecoration(color: primary ? _accent : _panel, border: Border.all(color: primary ? _accent : _line), borderRadius: BorderRadius.circular(8)), child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: primary ? const Color(0xFF1D2414) : Colors.white70))));
+  Widget build(BuildContext context) {
+    final notation = '${_count == 1 ? '' : _count}d$_selectedSides';
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        widget.compact ? 9 : 15,
+        widget.compact ? 9 : 0,
+        widget.compact ? 9 : 15,
+        12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!widget.compact) const SizedBox(height: 2),
+          if (widget.lastRoll != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 7),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF22291B),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF465135)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.casino_outlined, color: _accent, size: 16),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      '${widget.lastRoll!['notation']} · ${(widget.lastRoll!['dice'] as List).join(' + ')}${(widget.lastRoll!['modifier'] as int) == 0 ? '' : ' ${widget.lastRoll!['modifier']}'}',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.white70,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    '${widget.lastRoll!['total']}',
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                      color: _accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'QUANTIDADE DE DADOS',
+                  style: TextStyle(
+                    fontSize: 9,
+                    letterSpacing: .8,
+                    color: Colors.white54,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: _count > 1 ? () => setState(() => _count--) : null,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 30,
+                ),
+                icon: const Icon(Icons.remove, size: 15),
+                tooltip: 'Remover um dado',
+              ),
+              Container(
+                width: 31,
+                height: 25,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF252921),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '$_count',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: _count < 20 ? () => setState(() => _count++) : null,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 30,
+                ),
+                icon: const Icon(Icons.add, size: 15),
+                tooltip: 'Adicionar um dado',
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Wrap(
+            spacing: 5,
+            runSpacing: 3,
+            children: _sides.map((sides) {
+              final selected = sides == _selectedSides;
+              return ChoiceChip(
+                label: Text('d$sides'),
+                selected: selected,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                labelStyle: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: selected ? const Color(0xFF1D2414) : Colors.white70,
+                ),
+                backgroundColor: const Color(0xFF20231E),
+                selectedColor: _accent,
+                side: BorderSide(color: selected ? _accent : _line),
+                onSelected: (_) => setState(() => _selectedSides = sides),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 7),
+          SizedBox(
+            width: double.infinity,
+            height: 35,
+            child: FilledButton.icon(
+              onPressed: widget.rolling ? null : () => widget.onRoll(notation),
+              icon: widget.rolling
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.casino_outlined, size: 16),
+              label: Text(
+                widget.rolling ? 'ROLANDO…' : 'Rolar $notation',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _accent,
+                foregroundColor: const Color(0xFF1D2414),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ActivityList extends StatelessWidget {
   const _ActivityList({required this.activity});
   final List<ActivityItem> activity;
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.fromLTRB(15, 0, 15, 9), children: activity.take(6).map((item) {
-    final icon = item.type == 'dice' ? Icons.casino_outlined : item.type == 'person' ? Icons.person_add_alt : item.type == 'move' ? Icons.open_with : Icons.auto_awesome;
-    return Padding(padding: const EdgeInsets.only(bottom: 11), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, size: 15, color: item.type == 'dice' ? _accent : Colors.white38), const SizedBox(width: 9),
-      Expanded(child: Text(item.text, style: const TextStyle(fontSize: 10, color: Colors.white70, height: 1.35))),
-      Text(item.time, style: const TextStyle(fontSize: 9, color: Colors.white38)),
-    ]));
-  }).toList());
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.fromLTRB(15, 0, 15, 9),
+    children: activity.take(6).map((item) {
+      final icon = item.type == 'dice'
+          ? Icons.casino_outlined
+          : item.type == 'person'
+          ? Icons.person_add_alt
+          : item.type == 'move'
+          ? Icons.open_with
+          : Icons.auto_awesome;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 11),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              icon,
+              size: 15,
+              color: item.type == 'dice' ? _accent : Colors.white38,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                item.text,
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Colors.white70,
+                  height: 1.35,
+                ),
+              ),
+            ),
+            Text(
+              item.time,
+              style: const TextStyle(fontSize: 9, color: Colors.white38),
+            ),
+          ],
+        ),
+      );
+    }).toList(),
+  );
 }
 
 class _SmallIcon extends StatelessWidget {
   const _SmallIcon({required this.icon});
   final IconData icon;
   @override
-  Widget build(BuildContext context) => Container(width: 29, height: 29, decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(7), border: Border.all(color: _line)), child: Icon(icon, size: 14, color: Colors.white60));
+  Widget build(BuildContext context) => Container(
+    width: 29,
+    height: 29,
+    decoration: BoxDecoration(
+      color: _panel,
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: _line),
+    ),
+    child: Icon(icon, size: 14, color: Colors.white60),
+  );
 }
 
 class _BottomBar extends StatelessWidget {
   const _BottomBar();
   @override
-  Widget build(BuildContext context) => Container(height: 34, padding: const EdgeInsets.symmetric(horizontal: 19), decoration: const BoxDecoration(color: Color(0xFF151713), border: Border(top: BorderSide(color: _line))), child: const Row(children: [
-        Icon(Icons.lock_outline, size: 12, color: _accent), SizedBox(width: 6), Text('SESSÃO PRIVADA', style: TextStyle(fontSize: 9, letterSpacing: .8, color: Colors.white60)),
-        Spacer(), Icon(Icons.sync, size: 12, color: _accent), SizedBox(width: 5), Text('Sincronizado', style: TextStyle(fontSize: 9, color: Colors.white60)),
-      ]));
+  Widget build(BuildContext context) => Container(
+    height: 34,
+    padding: const EdgeInsets.symmetric(horizontal: 19),
+    decoration: const BoxDecoration(
+      color: Color(0xFF151713),
+      border: Border(top: BorderSide(color: _line)),
+    ),
+    child: const Row(
+      children: [
+        Icon(Icons.lock_outline, size: 12, color: _accent),
+        SizedBox(width: 6),
+        Text(
+          'SESSÃO PRIVADA',
+          style: TextStyle(
+            fontSize: 9,
+            letterSpacing: .8,
+            color: Colors.white60,
+          ),
+        ),
+        Spacer(),
+        Icon(Icons.sync, size: 12, color: _accent),
+        SizedBox(width: 5),
+        Text(
+          'Sincronizado',
+          style: TextStyle(fontSize: 9, color: Colors.white60),
+        ),
+      ],
+    ),
+  );
 }
