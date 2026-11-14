@@ -46,6 +46,7 @@ class MapEditorElement {
     this.assetId,
     this.isOpen = false,
     this.isOn = false,
+    this.rotation = 0,
   });
 
   final String id;
@@ -57,8 +58,9 @@ class MapEditorElement {
   final double scale;
   final bool isOpen;
   final bool isOn;
+  final double rotation;
 
-  MapEditorElement copyWith({double? x, double? y, double? scale, bool? isOpen, bool? isOn}) => MapEditorElement(
+  MapEditorElement copyWith({double? x, double? y, double? scale, bool? isOpen, bool? isOn, double? rotation}) => MapEditorElement(
         id: id,
         kind: kind,
         name: name,
@@ -68,6 +70,7 @@ class MapEditorElement {
         scale: scale ?? this.scale,
         isOpen: isOpen ?? this.isOpen,
         isOn: isOn ?? this.isOn,
+        rotation: rotation ?? this.rotation,
       );
 
   factory MapEditorElement.fromJson(Map<String, dynamic> json) => MapEditorElement(
@@ -80,6 +83,7 @@ class MapEditorElement {
         scale: (json['scale'] as num?)?.toDouble() ?? 1,
         isOpen: json['isOpen'] == true,
         isOn: json['isOn'] == true,
+        rotation: (json['rotation'] as num?)?.toDouble() ?? 0,
       );
 
   Map<String, Object?> toJson() => {
@@ -92,6 +96,7 @@ class MapEditorElement {
         'scale': scale,
         'isOpen': isOpen,
         'isOn': isOn,
+        'rotation': rotation,
       };
 }
 
@@ -102,6 +107,9 @@ class MapEditorProject {
     required this.elements,
     required this.roads,
     this.backgroundAssetId,
+    this.fogEnabled = false,
+    this.fogOpacity = .82,
+    this.visionRadius = .16,
   });
 
   final String id;
@@ -109,6 +117,9 @@ class MapEditorProject {
   final String? backgroundAssetId;
   final List<MapEditorElement> elements;
   final List<MapEditorRoad> roads;
+  final bool fogEnabled;
+  final double fogOpacity;
+  final double visionRadius;
 
   MapEditorProject copyWith({
     String? name,
@@ -116,12 +127,18 @@ class MapEditorProject {
     bool clearBackground = false,
     List<MapEditorElement>? elements,
     List<MapEditorRoad>? roads,
+    bool? fogEnabled,
+    double? fogOpacity,
+    double? visionRadius,
   }) => MapEditorProject(
         id: id,
         name: name ?? this.name,
         backgroundAssetId: clearBackground ? null : backgroundAssetId ?? this.backgroundAssetId,
         elements: elements ?? this.elements,
         roads: roads ?? this.roads,
+        fogEnabled: fogEnabled ?? this.fogEnabled,
+        fogOpacity: fogOpacity ?? this.fogOpacity,
+        visionRadius: visionRadius ?? this.visionRadius,
       );
 
   factory MapEditorProject.fromJson(Map<String, dynamic> json) => MapEditorProject(
@@ -134,6 +151,9 @@ class MapEditorProject {
         roads: (json['roads'] as List? ?? const [])
             .map((road) => MapEditorRoad.fromJson(Map<String, dynamic>.from(road as Map)))
             .toList(),
+        fogEnabled: json['fogEnabled'] == true,
+        fogOpacity: (json['fogOpacity'] as num?)?.toDouble() ?? .82,
+        visionRadius: (json['visionRadius'] as num?)?.toDouble() ?? .16,
       );
 
   Map<String, Object?> toJson() => {
@@ -142,6 +162,9 @@ class MapEditorProject {
         'backgroundAssetId': backgroundAssetId,
         'elements': elements.map((element) => element.toJson()).toList(),
         'roads': roads.map((road) => road.toJson()).toList(),
+        'fogEnabled': fogEnabled,
+        'fogOpacity': fogOpacity,
+        'visionRadius': visionRadius,
       };
 }
 

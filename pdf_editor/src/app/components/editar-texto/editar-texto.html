@@ -1,0 +1,259 @@
+<div class="editor-shell">
+  <aside class="tool-sidebar">
+    <button class="tool-item" [class.selected]="!modoAdicionarTexto && !modoCaneta && !modoMarcaTexto" (click)="ativarModoEditarTexto()" title="Editar texto"><span class="tool-icon">T</span><span>Editar</span></button>
+    <button class="tool-item" [class.selected]="modoAdicionarTexto" (click)="ativarModoAdicionarTexto()" title="Adicionar texto"><span class="tool-icon">＋</span><span>Texto</span></button>
+    <button class="tool-item" [class.selected]="modoAdicionarImagem" (click)="fileInputImagem.click()" title="Adicionar imagem"><span class="tool-icon">▧</span><span>Imagem</span></button>
+    <button class="tool-item" [class.selected]="modoCaneta" (click)="ativarModoCaneta()" title="Rabiscar com caneta"><span class="tool-icon">✎</span><span>Caneta</span></button>
+    <button class="tool-item" [class.selected]="modoMarcaTexto" (click)="ativarModoMarcaTexto()" title="Marcar texto"><span class="tool-icon">▰</span><span>Marca-texto</span></button>
+    <button class="tool-item" [class.selected]="modoBorracha" (click)="ativarBorracha()" title="Apagar desenhos"><span class="tool-icon">⌫</span><span>Borracha</span></button>
+  </aside>
+
+  <aside class="thumbnail-panel" *ngIf="pdfDisponivel">
+    <button class="thumbnail-heading" type="button" (click)="alternarMiniaturas()">
+      <span class="thumbnail-heading-icon">▣</span>
+      <span>Miniaturas</span>
+      <span class="thumbnail-chevron">{{ miniaturasAbertas ? '⌃' : '⌄' }}</span>
+    </button>
+    <div class="thumbnail-scroll" *ngIf="miniaturasAbertas">
+      @for (pagina of paginas; track pagina) {
+        <button class="thumbnail-item" [class.active]="paginaAtual === pagina" type="button" (click)="irParaPagina(pagina)">
+          <canvas #thumbnailCanvas></canvas>
+          <span class="thumbnail-number">{{ pagina }}</span>
+        </button>
+      }
+    </div>
+  </aside>
+
+  <section class="editor-main">
+    <div class="editor-toolbar">
+      <div class="toolbar-heading">
+        <span class="file-badge">PDF</span>
+        <div><strong>{{ arquivoSelecionado?.name || 'Novo documento' }}</strong><small>{{ pdfDisponivel ? totalPaginas + ' páginas' : 'Comece enviando um arquivo' }}</small></div>
+      </div>
+      <div class="toolbar-actions">
+        <button class="button secondary" (click)="criarDiario()">✦ Novo diário</button>
+        <button class="button secondary" (click)="fileInputWord.click()">＋ Abrir PDF</button>
+        <button class="button quick-tool" [class.active]="modoCaneta" [disabled]="!pdfDisponivel" (click)="ativarModoCaneta()">✎ Caneta</button>
+        <button class="button quick-tool marker" [class.active]="modoMarcaTexto" [disabled]="!pdfDisponivel" (click)="ativarModoMarcaTexto()">▰ Marca-texto</button>
+        <button class="button quick-tool eraser" [class.active]="modoBorracha" [disabled]="!pdfDisponivel" (click)="ativarBorracha()">⌫ Borracha</button>
+        <button class="button quick-tool" [disabled]="!pdfDisponivel" (click)="adicionarPagina()">＋ Página nova</button>
+        <button class="button primary" [disabled]="!pdfDisponivel || exportandoPdf" (click)="exportarPdf()">
+           <span class="button-spinner" *ngIf="exportandoPdf"></span>
+           {{ exportandoPdf ? 'Processando...' : 'Baixar PDF' }}
+         </button>
+      </div>
+    </div>
+
+    @if (spanAtivo) {
+      <div class="format-toolbar" (click)="$event.stopPropagation()">
+        <div class="format-group">
+          <select class="fmt-select font" [ngModel]="spanAtivo.fontFamily" (ngModelChange)="aplicarFonte($event)" title="Fonte">
+            @for (f of fontesDisponiveis; track f) { <option [value]="f">{{ f }}</option> }
+          </select>
+          <select class="fmt-select size" [ngModel]="spanAtivo.fontSize" (ngModelChange)="aplicarTamanho(+$event)" title="Tamanho">
+            @for (t of tamanhosDisponiveis; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <input class="fmt-size-input" type="number" min="1" max="144" [ngModel]="spanAtivo.fontSize" (ngModelChange)="aplicarTamanho(+$event)" title="Tamanho personalizado" />
+          <label class="image-size-field">L
+            <input type="number" min="20" [ngModel]="spanAtivo.w" (ngModelChange)="alterarTamanhoTexto('w', +$event)" title="Largura da caixa" />
+          </label>
+          <label class="image-size-field">A
+            <input type="number" min="18" [ngModel]="spanAtivo.h" (ngModelChange)="alterarTamanhoTexto('h', +$event)" title="Altura da caixa" />
+          </label>
+          <label class="image-lock"><input type="checkbox" [(ngModel)]="manterProporcaoTexto" /> Proporção</label>
+        </div>
+        <div class="format-sep"></div>
+        <div class="format-group">
+          <label class="color-picker" title="Cor do texto">
+            <span [style.background]="spanAtivo.color"></span>
+            <input type="color" [ngModel]="spanAtivo.color" (ngModelChange)="aplicarCor($event)" />
+          </label>
+          @for (c of coresDisponiveis; track c.valor) {
+            <button type="button" class="fmt-color-btn" [class.active]="spanAtivo.color === c.valor" [style.background]="c.valor" (click)="aplicarCor(c.valor)" [title]="c.nome"></button>
+          }
+        </div>
+        <div class="format-sep"></div>
+        <div class="format-group">
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.bold" (click)="alternarNegrito()" title="Negrito"><b>N</b></button>
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.italic" (click)="alternarItalico()" title="Itálico"><i>I</i></button>
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.underline" (click)="alternarSublinhado()" title="Sublinhado"><u>S</u></button>
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.strikeThrough" (click)="alternarTachado()" title="Tachado"><s>T</s></button>
+        </div>
+        <div class="format-sep"></div>
+        <div class="format-group">
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.textAlign === 'left'" (click)="aplicarAlinhamento('left')" title="Alinhar à esquerda">≡</button>
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.textAlign === 'center'" (click)="aplicarAlinhamento('center')" title="Centralizar">≣</button>
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.textAlign === 'right'" (click)="aplicarAlinhamento('right')" title="Alinhar à direita">≡</button>
+        </div>
+        <div class="format-sep"></div>
+        <div class="format-group vertical-group">
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.verticalAlign === 'top'" (click)="aplicarAlinhamentoVertical('top')" title="Alinhar no topo">↑</button>
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.verticalAlign === 'middle'" (click)="aplicarAlinhamentoVertical('middle')" title="Centralizar verticalmente">↕</button>
+          <button type="button" class="fmt-btn" [class.active]="spanAtivo.verticalAlign === 'bottom'" (click)="aplicarAlinhamentoVertical('bottom')" title="Alinhar embaixo">↓</button>
+        </div>
+        <div class="format-sep"></div>
+        <button type="button" class="fmt-btn clear" (click)="limparFormatacao()" title="Limpar formatação">⌫</button>
+        <button type="button" class="fmt-btn close" (click)="deselecionarSpan()" title="Fechar barra">×</button>
+      </div>
+    }
+
+    @if (imagemAtiva) {
+      <div class="format-toolbar image-toolbar" (click)="$event.stopPropagation()">
+        <span class="image-toolbar-title">Imagem</span>
+        <label class="image-size-field">Largura
+          <input type="number" min="10" [ngModel]="imagemAtiva.w" (ngModelChange)="alterarTamanhoImagem('w', +$event)" />
+        </label>
+        <label class="image-size-field">Altura
+          <input type="number" min="10" [ngModel]="imagemAtiva.h" (ngModelChange)="alterarTamanhoImagem('h', +$event)" />
+        </label>
+        <label class="image-lock"><input type="checkbox" [(ngModel)]="manterProporcaoImagem" /> Proporção</label>
+        <button type="button" class="fmt-btn clear" (click)="removerImagemAtiva()" title="Excluir imagem">⌫</button>
+        <button type="button" class="fmt-btn close" (click)="deselecionarSpan()" title="Fechar barra">×</button>
+      </div>
+    }
+
+    @if (modoCaneta || modoMarcaTexto || modoBorracha) {
+      <div class="format-toolbar pen-toolbar" (click)="$event.stopPropagation()">
+        <span class="image-toolbar-title">{{ modoBorracha ? 'Borracha' : modoMarcaTexto ? 'Marca-texto' : 'Caneta' }}</span>
+        <label class="color-picker" [title]="modoMarcaTexto ? 'Cor do marca-texto' : 'Cor da caneta'">
+          <span [style.background]="modoMarcaTexto ? corMarcaTexto : corCaneta"></span>
+          <input type="color" [ngModel]="modoMarcaTexto ? corMarcaTexto : corCaneta" (ngModelChange)="alterarCorAnotacao($event)" />
+        </label>
+        <ng-container *ngIf="modoMarcaTexto">
+          @for (cor of coresMarcaTexto; track cor.valor) {
+            <button type="button" class="fmt-color-btn" [class.active]="corMarcaTexto === cor.valor" [style.background]="cor.valor" (click)="aplicarCorMarcaTexto(cor.valor)" [title]="cor.nome"></button>
+          }
+        </ng-container>
+        <label class="image-size-field" *ngIf="modoCaneta">Espessura
+          <input type="number" min="1" max="20" [(ngModel)]="larguraCaneta" />
+        </label>
+        <button type="button" class="fmt-btn clear" (click)="desfazerUltimoTraco()" title="Desfazer último rabisco">↶</button>
+        <button type="button" class="fmt-btn close" (click)="desativarAnotacao()" title="Desativar ferramenta">×</button>
+      </div>
+    }
+
+    <div class="editor-body" (click)="deselecionarSpan($event)">
+      <div class="page-stage">
+        <div class="stage-topbar">
+           <span>{{ modoBorracha ? 'Clique sobre um desenho para apagá-lo' : modoCaneta || modoMarcaTexto ? 'Passe o marca-texto ou desenhe livremente na página' : modoAdicionarTexto ? 'Clique na página para inserir um texto' : pdfDisponivel ? spansDaPagina.length + ' blocos de texto · clique para editar' : 'Seu arquivo fica no seu dispositivo' }}</span>
+          <div class="zoom-controls">
+            <button (click)="alterarZoom(-0.1)" [disabled]="!pdfDisponivel">−</button><span>{{ zoomPercent }}%</span><button (click)="alterarZoom(0.1)" [disabled]="!pdfDisponivel">＋</button>
+          </div>
+        </div>
+        <div class="word-canvas-area" [class.add-mode]="modoAdicionarTexto || modoAdicionarImagem" [class.pen-mode]="modoCaneta || modoMarcaTexto || modoBorracha" [class.marker-mode]="modoMarcaTexto" (click)="interagirComPagina($event)">
+          <div class="word-page" [class.has-pdf]="pdfDisponivel">
+             <canvas #pdfCanvas class="pdf-canvas"></canvas>
+
+             <svg *ngIf="pdfDisponivel" class="pen-layer" [attr.viewBox]="'0 0 ' + (pdfCanvas.width / escala) + ' ' + (pdfCanvas.height / escala)" (pointerdown)="iniciarTraco($event)" (pointermove)="continuarTraco($event)" (pointerup)="finalizarTraco($event)" (pointercancel)="finalizarTraco($event)">
+               @for (traco of tracosDaPagina; track $index) {
+                 <polyline [attr.points]="pontosDoTraco(traco)" fill="none" [attr.stroke]="traco.cor" [attr.opacity]="traco.opacidade" [attr.stroke-width]="traco.largura / escala" stroke-linecap="round" stroke-linejoin="round"></polyline>
+               }
+             </svg>
+
+            <div class="pdf-text-layer" *ngIf="spansDaPagina.length > 0">
+              @for (span of spansDaPagina; track span.id) {
+                <div
+                  class="editable-text-block"
+                  [class.active]="span.id === spanAtivoId"
+                  [class.empty-new]="span.id === spanAtivoId && span.novo && !span.text"
+                  [class.modified-bg]="span.modificado && span.id !== spanAtivoId"
+                  [style.left.px]="span.x"
+                  [style.top.px]="span.y"
+                   [style.width.px]="span.w"
+                   [style.height.px]="span.h"
+                    [style.background]="span.id === spanAtivoId ? (span.fundo || '#fff') : span.destacado ? corDestaqueCss(span) : null"
+                  (click)="selecionarOuAdicionarTexto(span.id, $event)"
+                >
+                  @if (span.id === spanAtivoId) {
+                     <textarea
+                       [(ngModel)]="span.text"
+                       (input)="verificarOverflowTexto(span, $event)"
+                       (keydown.escape)="deselecionarSpan()"
+                       class="inline-text-input"
+                      [ngStyle]="getEstiloSpan(span)"
+                       autofocus></textarea>
+                    <span class="selection-handle handle-nw" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 'nw')"></span>
+                    <span class="selection-handle handle-n" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 'n')"></span>
+                    <span class="selection-handle handle-ne" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 'ne')"></span>
+                    <span class="selection-handle handle-e" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 'e')"></span>
+                    <span class="selection-handle handle-se" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 'se')"></span>
+                    <span class="selection-handle handle-s" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 's')"></span>
+                    <span class="selection-handle handle-sw" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 'sw')"></span>
+                    <span class="selection-handle handle-w" (pointerdown)="iniciarRedimensionamentoSpan($event, span, 'w')"></span>
+                    <span class="rotation-stem"></span>
+                    <span class="rotation-handle">↻</span>
+                  } @else {
+                   <span
+                       class="text-block-label"
+                       [class.highlighted]="span.destacado"
+                       [class.modificado]="span.modificado"
+                       [ngStyle]="getEstiloSpan(span, span.modificado || !!span.novo)"
+                      (dblclick)="selecionarOuAdicionarTexto(span.id, $event)">
+                      {{ span.text }}
+                    </span>
+                  }
+                </div>
+              }
+            </div>
+
+            <div class="pdf-image-layer" *ngIf="imagensDaPagina.length > 0">
+              @for (imagem of imagensDaPagina; track imagem.id) {
+                <div class="pdf-image-selection" [class.active]="imagem.id === imagemAtivaId" [style.left.px]="imagem.x" [style.top.px]="imagem.y" [style.width.px]="imagem.w" [style.height.px]="imagem.h">
+                   <img class="pdf-image-item" [src]="imagem.dataUrl" alt="Imagem adicionada" (pointerdown)="iniciarArrasteImagem($event, imagem)" (click)="selecionarImagem(imagem, $event)" />
+                  @if (imagem.id === imagemAtivaId) {
+                    <span class="image-selection-handle image-handle-nw" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 'nw')"></span>
+                    <span class="image-selection-handle image-handle-n" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 'n')"></span>
+                    <span class="image-selection-handle image-handle-ne" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 'ne')"></span>
+                    <span class="image-selection-handle image-handle-e" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 'e')"></span>
+                    <span class="image-selection-handle image-handle-se" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 'se')"></span>
+                    <span class="image-selection-handle image-handle-s" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 's')"></span>
+                    <span class="image-selection-handle image-handle-sw" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 'sw')"></span>
+                    <span class="image-selection-handle image-handle-w" (pointerdown)="iniciarRedimensionamentoImagem($event, imagem, 'w')"></span>
+                    <span class="image-rotation-stem"></span>
+                    <span class="image-rotation-handle">↻</span>
+                  }
+                </div>
+              }
+            </div>
+
+            <div *ngIf="mostrarEstadoVazio" class="empty-state">
+              <div class="upload-icon">↑</div>
+              <p class="empty-title">Edite seu PDF em segundos</p>
+              <p class="empty-hint">Comece um diário estilizado da campanha ou continue editando um arquivo PDF.</p>
+              <button class="button secondary upload-button" (click)="criarDiario()">✦ Criar diário da aventura</button>
+              <button class="button primary upload-button" (click)="fileInputWord.click()">Escolher arquivo PDF</button>
+              <span class="privacy-note">Processamento local · seus arquivos não saem do dispositivo</span>
+            </div>
+          </div>
+        </div>
+        <div class="page-controls">
+          <button (click)="mudarPagina(-1)" [disabled]="!pdfDisponivel || paginaAtual <= 1">‹</button>
+          <span>{{ pdfDisponivel ? paginaAtual + ' / ' + totalPaginas : '1 / 1' }}</span>
+          <button (click)="mudarPagina(1)" [disabled]="!pdfDisponivel || paginaAtual >= totalPaginas">›</button>
+          <button class="new-page-button" (click)="adicionarPagina()" [disabled]="!pdfDisponivel" title="Adicionar uma quebra de página">＋ Página nova</button>
+        </div>
+      </div>
+      <aside class="help-panel" *ngIf="pdfDisponivel">
+        <div class="panel-title">Ferramentas</div>
+        <div class="help-step"><span>＋</span><p>Ative <strong>Texto</strong> e clique em qualquer ponto livre da página para adicionar conteúdo.</p></div>
+        <div class="help-step"><span>1</span><p>Clique sobre um texto para editar.</p></div>
+        <div class="help-step"><span>2</span><p>Use a barra de formatação para ajustar fonte, tamanho e estilo.</p></div>
+        <div class="help-step"><span>3</span><p>Enter ou clique fora para confirmar.</p></div>
+        <div class="help-step"><span>4</span><p>Baixe o PDF quando terminar.</p></div>
+        <div class="edit-summary"><strong>{{ spansModificadosCount }}</strong><span>blocos alterados</span></div>
+      </aside>
+    </div>
+  </section>
+
+  <input type="file" #fileInputWord style="display: none" accept=".pdf" (change)="onFileSelected($event)"/>
+  <input type="file" #fileInputImagem style="display: none" accept="image/png,image/jpeg" (change)="onImagemSelecionada($event)"/>
+
+  <div class="loading-overlay pdf-loading-overlay" *ngIf="exportandoPdf" role="status" aria-live="polite" aria-label="Processando PDF">
+    <div class="loading-card">
+      <div class="pdf-loading-icon"><span>PDF</span><i></i></div>
+      <strong>{{ mensagemExportacao }}</strong>
+      <span>Não feche esta página enquanto terminamos.</span>
+      <div class="loading-progress"><i></i></div>
+    </div>
+  </div>
+</div>

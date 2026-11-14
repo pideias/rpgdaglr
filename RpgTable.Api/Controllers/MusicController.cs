@@ -6,7 +6,7 @@ namespace RpgTable.Api.Controllers;
 
 [ApiController]
 [Route("api/music")]
-public sealed class MusicController(MusicLibraryStore library) : ControllerBase
+public sealed class MusicController(MusicLibraryStore library, CampaignAccessStore accessStore) : ControllerBase
 {
     private const long MaxFileBytes = 50 * 1024 * 1024;
 
@@ -15,10 +15,11 @@ public sealed class MusicController(MusicLibraryStore library) : ControllerBase
 
     [HttpPost("upload")]
     [RequestSizeLimit(MaxFileBytes + 1024 * 1024)]
-    public async Task<IActionResult> Upload([FromForm] IFormFile? file, [FromForm] string role, CancellationToken cancellationToken)
+    public async Task<IActionResult> Upload([FromForm] IFormFile? file, CancellationToken cancellationToken)
     {
-        if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Somente o mestre pode adicionar músicas à sessão." });
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para adicionar músicas." });
+        if (identity.Role != "Mestre") return Forbid();
         if (file is null || file.Length == 0) return BadRequest(new { error = "Selecione um arquivo MP3." });
         if (file.Length > MaxFileBytes) return BadRequest(new { error = "O arquivo deve ter no máximo 50 MB." });
         if (!string.Equals(Path.GetExtension(file.FileName), ".mp3", StringComparison.OrdinalIgnoreCase))
@@ -44,10 +45,18 @@ public sealed class MusicController(MusicLibraryStore library) : ControllerBase
     [HttpPost("state")]
     public IActionResult Command(MusicCommandRequest request)
     {
-        if (!string.Equals(request.Role, "Mestre", StringComparison.OrdinalIgnoreCase))
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Somente o mestre controla a música da sessão." });
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para controlar a música." });
+        if (identity.Role != "Mestre") return Forbid();
 
-        var result = library.Execute(request);
+        var result = library.Execute(request with { Role = identity.Role });
         return result.Success ? Ok(result.State) : BadRequest(new { error = result.Error });
+    }
+
+    private CampaignIdentity? CurrentIdentity()
+    {
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        return accessStore.Resolve(authorization[7..].Trim());
     }
 }

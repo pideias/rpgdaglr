@@ -1,29 +1,45 @@
-# Mesa — protótipo de tabuleiro RPG
+﻿# Mesa RPG
 
-MVP baseado em `PLANEJAMENTO.md` e nas versões beta do Sindicato, feito com Flutter Web e ASP.NET Core. A mesa de demonstração inclui mapa com tokens arrastáveis, fichas resumidas, rolagem de dados e atividade da sessão. O criador modular do Sindicato está disponível em `/sindicato`.
+Plataforma de mesa virtual em Flutter Web e ASP.NET Core, com identidade visual de fantasia para campanhas, personagens, mapas e documentos.
 
-## Rodar para testar (Windows)
+## Executar localmente (Windows)
 
-Pré-requisitos: Flutter e .NET 10 instalados.
+Requisitos básicos: Flutter e .NET 10.
 
-1. Execute `start-local.ps1` (se o PowerShell bloquear scripts, use `powershell -ExecutionPolicy Bypass -File .\start-local.ps1`).
-2. O script compila o Flutter Web, inicia a API e abre **http://localhost:5080**.
-3. A API e a interface ficam no mesmo endereço; teste a saúde em **http://localhost:5080/health**.
-4. Para outros dispositivos na mesma rede, abra `http://<IP-local-do-computador>:5080` (pode ser necessário liberar a porta 5080 no Firewall do Windows).
+1. Execute `start-local.ps1` (ou `powershell -ExecutionPolicy Bypass -File .\start-local.ps1`).
+2. Abra **http://localhost:5080**.
+3. A API responde em **http://localhost:5080/health**.
 
-Também é possível iniciar manualmente em dois terminais:
+O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, instale Node.js 22.12+ e npm e execute `build-pdf-editor.ps1`.
 
-```powershell
-cd rpg_table_app
-flutter build web
-```
+## Campanhas e acesso
 
-```powershell
-cd ..\RpgTable.Api
-dotnet run --urls http://localhost:5080
-```
+- O mestre cria uma campanha com nome, sistema e senha; o app gera um código de convite.
+- Jogadores entram com o código e o próprio nome. Papel e permissões são validados pela API usando tokens.
+- Um mestre pode criar diversas campanhas. Campanhas, participantes, fichas, mapas, músicas e documentos ficam separados.
+- Os dados persistem em `RpgTable.Api/App_Data`; faça backup desse diretório.
 
-## APIs disponíveis
+## Funcionalidades
+
+- Fichas de Ordem Paranormal, D&D 5e e sistemas configurados no Sindicato; criação/edição de personagens, NPCs e criaturas e importação JSON/CSV/C.R.I.S.
+- Fichas acessadas com clique direito ou toque prolongado no token. Jogadores veem a própria ficha e as que o mestre autorizar.
+- Token com recorte manual e remoção simples de fundo branco/preto.
+- Criador de mapas do mestre com móveis, rotação, tamanho, publicação e fog of war. A visão revelada acompanha e persiste por jogador.
+- Música por campanha, com controles exclusivos do mestre, e voz P2P autenticada com ticket temporário.
+- O mestre entrega PDFs a um jogador ou a toda a mesa; cada pessoa baixa, edita e exporta arquivos no Editor PDF. Há também um modelo inicial de diário da aventura.
+- Addam é um assistente de texto opcional para ideias de personagens, NPCs, criaturas e descrições visuais.
+
+### Tabuleiro, grade e pings
+
+No tabuleiro, o clique do botão do meio cria um ping temporário compartilhado por 12 segundos; **Shift + botão do meio** fixa/remove um ping permanente no mesmo ponto. O mestre pode remover qualquer ping com o botão direito. Pings fora da área visível aparecem como indicadores direcionais na borda e entram no registro de atividade com o nome de quem os criou.
+
+O mestre também pode alternar **Grade Ativa/Grade Desativada** para todos; isso oculta apenas as linhas visuais, sem alterar a grade usada no tabuleiro.
+
+O cinto de ferramentas no canto do tabuleiro abre as **Configurações de Grid** e a biblioteca de **Cenários**. Cenários importados preservam a imagem inteira, nome e resolução de célula; selecionar um cenário o centraliza no tabuleiro sem mover os tokens.
+
+## API
+
+As rotas por campanha usam `/api/campaigns/{id}/...` e exigem o token da campanha. As rotas de demonstração abaixo continuam disponíveis para testes locais.
 
 - `GET /health` — estado da API.
 - `GET /api/session/demo` — sessão, participantes, personagens e atividade.
@@ -51,20 +67,14 @@ dotnet run --urls http://localhost:5080
 - `WS /ws/voice` — sinalização WebSocket para a chamada P2P da sessão de demonstração.
 - `GET /openapi/v1.json` — descrição OpenAPI no ambiente de desenvolvimento.
 
-O **Criador de mapas** fica na tela inicial, fora da sessão. Ele salva projetos no servidor, aceita fundos e assets animados (GIF), tem objetos prontos, desenho de estradas e permite publicar um mapa para o grupo. Na sessão, qualquer jogador pode abrir portas; luzes ficam sob controle do mestre.
+## Editor PDF e Addam
 
-No tabuleiro, o clique do botão do meio cria um ping temporário compartilhado por 12 segundos; **Shift + botão do meio** fixa/remove um ping permanente no mesmo ponto. O mestre pode remover qualquer ping com o botão direito. Pings fora da área visível aparecem como indicadores direcionais na borda e entram no registro de atividade com o nome de quem os criou.
+`pdf_editor` contém somente a ferramenta de edição de PDF reaproveitada de `Kaiofreire4/editor-de-pdf-`; login próprio, Word, conversor, organizador, visualizador e API extra foram deixados de fora. O editor abre em **Documentos PDF**, processa arquivos no navegador e separa os PDFs locais por campanha e participante.
 
-O mestre também pode alternar **Grade Ativa/Grade Desativada** para todos; isso oculta apenas as linhas visuais, sem alterar a grade usada no tabuleiro.
+O Addam enviado usa um modelo de texto local via Ollama. Para iniciá-lo, instale Python 3.10+ e Ollama, baixe `qwen2.5:0.5b` e execute `start-addam.ps1`. O serviço pode ficar desligado sem afetar o restante do app.
 
-O cinto de ferramentas no canto do tabuleiro abre as **Configurações de Grid** e a biblioteca de **Cenários**. Cenários importados preservam a imagem inteira, nome e resolução de célula; selecionar um cenário o centraliza no tabuleiro sem mover os tokens.
+O Addam atual escreve descrições e prompts, mas ainda não gera imagens. Não exponha as portas 8091 ou 11434 à internet.
 
-## Criador Sindicato
+## Observações
 
-Em **http://localhost:5080/sindicato** dá para criar um sistema, selecionar módulos, configurar atributos e distribuição, cadastrar raças/classes/habilidades e pré-visualizar a ficha. A configuração do Sindicato é salva no `localStorage` do navegador, como na referência HTML; ainda não é compartilhada pela API.
-
-Na tela **Personagens**, cole um link público do C.R.I.S. para buscar os dados da ficha; também aceita JSON ou CSV exportado por outros sites (ou dados colados). Os campos originais são preservados na ficha. A importação por link do C.R.I.S. só acessa fichas públicas; sites que exigem login ou só oferecem PDF precisam de integração específica.
-
-## Limites deste protótipo
-
-Os dados da sessão ficam em memória e voltam ao padrão quando a API reinicia. As músicas e o mapa enviado ficam no disco local. A voz usa P2P: o servidor só troca sinalização, não o áudio; isso ainda consome microfone, rede e upload de cada dispositivo. No navegador, fora de `localhost`, a chamada exige HTTPS. STUN está configurado para testes; redes restritivas podem exigir TURN. O seletor Mestre/Jogador e a sala ainda são demonstrativos, sem login/autorização real.
+O editor altera os PDFs no navegador; arquivos enviados pelo mestre ficam no armazenamento local da API e são acessíveis aos destinatários autorizados. A remoção automática de fundo funciona melhor com fundos brancos ou pretos simples e pode precisar de recorte manual. A voz envia áudio diretamente entre navegadores; fora de `localhost`, exige HTTPS e redes restritivas podem precisar de TURN.

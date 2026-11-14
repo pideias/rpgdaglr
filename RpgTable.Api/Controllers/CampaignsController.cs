@@ -1,0 +1,152 @@
+using Microsoft.AspNetCore.Mvc;
+using RpgTable.Api.Models;
+using RpgTable.Api.Services;
+
+namespace RpgTable.Api.Controllers;
+
+[ApiController]
+[Route("api/campaigns")]
+public sealed class CampaignsController(CampaignAccessStore store) : ControllerBase
+{
+    [HttpPost]
+    public IActionResult Create(CreateCampaignRequest request)
+    {
+        var result = store.Create(request);
+        return result.Success ? Created($"/api/campaigns/{result.Access!.CampaignId}", result.Access)
+            : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("join")]
+    public IActionResult Join(JoinCampaignRequest request)
+    {
+        var result = store.Join(request);
+        return result.Success ? Ok(result.Access) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("master-login")]
+    public IActionResult MasterLogin(MasterCampaignLoginRequest request)
+    {
+        var result = store.LoginMaster(request);
+        return result.Success ? Ok(result.Access) : Unauthorized(new { error = result.Error });
+    }
+
+    [HttpGet("{id}")]
+    public IActionResult Get(string id)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var summary = store.GetSummary(id, identity);
+        return summary is null ? NotFound(new { error = "Campanha não encontrada para este participante." }) : Ok(summary);
+    }
+
+    [HttpGet("{id}/session")]
+    public IActionResult GetSession(string id)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var session = store.GetSession(id, identity);
+        return session is null ? NotFound(new { error = "Campanha não encontrada para este participante." }) : Ok(session);
+    }
+
+    [HttpGet("{id}/participants")]
+    public IActionResult GetParticipants(string id)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var members = store.GetMembers(id, identity);
+        return members is null ? NotFound(new { error = "Campanha não encontrada." }) : Ok(members);
+    }
+
+    [HttpPost("{id}/voice-ticket")]
+    public IActionResult CreateVoiceTicket(string id)
+    {
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return Unauthorized(new { error = "Entre na campanha para entrar na chamada." });
+        var ticket = store.CreateVoiceTicket(id, authorization[7..].Trim());
+        return ticket is null ? Unauthorized(new { error = "Acesso à campanha inválido." }) : Ok(ticket);
+    }
+
+    [HttpPost("{id}/logout")]
+    public IActionResult Logout(string id)
+    {
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return Unauthorized(new { error = "Token de acesso não encontrado." });
+        return store.Revoke(authorization[7..].Trim(), id) ? Ok(new { ok = true }) : Unauthorized(new { error = "Sessão inválida." });
+    }
+
+    [HttpPost("{id}/characters")]
+    public IActionResult CreateCharacter(string id, CharacterImportRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var result = store.ImportCharacter(id, identity, request);
+        return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPut("{id}/characters/{characterId}")]
+    public IActionResult UpdateCharacter(string id, string characterId, CharacterImportRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para editar fichas." });
+        var result = store.UpdateCharacter(id, characterId, identity, request);
+        return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("{id}/characters/{characterId}/move")]
+    public IActionResult MoveCharacter(string id, string characterId, MoveCharacterRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var result = store.MoveCharacter(id, characterId, identity, request);
+        return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("{id}/roll")]
+    public IActionResult Roll(string id, RollRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var result = store.Roll(id, identity, request);
+        return result.Success ? Ok(result.Result) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("{id}/map/grid")]
+    public IActionResult SetGrid(string id, SetGridActiveRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para mudar a grade." });
+        var result = store.SetGrid(id, identity, request);
+        return result.Success
+            ? Ok(new { gridActive = result.GridActive, gridCellSize = result.GridCellSize })
+            : StatusCode(StatusCodes.Status403Forbidden, new { error = result.Error });
+    }
+
+    [HttpPost("{id}/map/pings")]
+    public IActionResult CreatePing(string id, CreateMapPingRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para criar um ping." });
+        var result = store.CreatePing(id, identity, request);
+        return result.Success ? Ok(result.Result) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpDelete("{id}/map/pings/{pingId}")]
+    public IActionResult RemovePing(string id, string pingId)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para remover pings." });
+        var result = store.RemovePing(id, pingId, identity);
+        if (result.Success) return NoContent();
+        if (result.Error == "Você só pode remover seus próprios pings.") return Forbid();
+        return NotFound(new { error = result.Error });
+    }
+
+    private CampaignIdentity? CurrentIdentity()
+    {
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        return store.Resolve(authorization[7..].Trim());
+    }
+}

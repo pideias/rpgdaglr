@@ -9,6 +9,8 @@ class ImportedCharacter {
     required this.hp,
     required this.maxHp,
     required this.fields,
+    this.system = '',
+    this.kind = 'character',
   });
 
   final String name;
@@ -18,6 +20,8 @@ class ImportedCharacter {
   final int hp;
   final int maxHp;
   final Map<String, String> fields;
+  final String system;
+  final String kind;
 
   Map<String, Object> toJson() => {
         'name': name,
@@ -27,6 +31,8 @@ class ImportedCharacter {
         'hp': hp,
         'maxHp': maxHp,
         'sheetFields': fields,
+        'system': system,
+        'kind': kind,
       };
 }
 
@@ -117,6 +123,7 @@ class SheetImporter {
     const levelKeys = {'level', 'lvl', 'nivel'};
     const hpKeys = {'hp', 'health', 'currenthp', 'pv', 'pvatual', 'vida', 'hitpoints'};
     const maxHpKeys = {'maxhp', 'maxhealth', 'maxpv', 'pvmax', 'pvmaximo', 'vidamax', 'vidamaxima', 'hitpointsmax', 'hpmax'};
+    const systemKeys = {'system', 'sistema', 'gamesystem', 'sistemaderpg'};
 
     final hpText = valueFor(hpKeys) ?? '10';
     final hpParts = hpText.split('/');
@@ -139,6 +146,7 @@ class SheetImporter {
       hp: hp.clamp(0, 100000).toInt(),
       maxHp: _number(maxHpText, fallback: hp).clamp(1, 100000).toInt(),
       fields: extras,
+      system: valueFor(systemKeys) ?? '',
     );
   }
 

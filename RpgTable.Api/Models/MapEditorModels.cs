@@ -17,7 +17,8 @@ public sealed record MapEditorElementDto(
     double Y,
     double Scale,
     bool IsOpen,
-    bool IsOn);
+    bool IsOn,
+    double Rotation = 0);
 
 public sealed record MapEditorProjectDto(
     string Id,
@@ -25,21 +26,30 @@ public sealed record MapEditorProjectDto(
     string? BackgroundAssetId,
     IReadOnlyList<MapEditorElementDto> Elements,
     IReadOnlyList<MapEditorRoadDto> Roads,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    bool FogEnabled = false,
+    double FogOpacity = .82,
+    double VisionRadius = .16,
+    string CampaignId = "demo");
 
 public sealed record SaveMapEditorProjectRequest(
     string Id,
     string Name,
     string? BackgroundAssetId,
     IReadOnlyList<MapEditorElementDto> Elements,
-    IReadOnlyList<MapEditorRoadDto> Roads);
+    IReadOnlyList<MapEditorRoadDto> Roads,
+    bool FogEnabled = false,
+    double FogOpacity = .82,
+    double VisionRadius = .16,
+    string CampaignId = "demo");
 
 public sealed record MapEditorAssetDto(
     string Id,
     string Name,
     string Extension,
     long SizeBytes,
-    DateTime UploadedAt);
+    DateTime UploadedAt,
+    string CampaignId = "demo");
 
 public sealed record MapScenarioDto(
     string Id,
@@ -47,7 +57,8 @@ public sealed record MapScenarioDto(
     string AssetId,
     int GridCellSize,
     long SizeBytes,
-    DateTime ImportedAt);
+    DateTime ImportedAt,
+    string CampaignId = "demo");
 
 public sealed record MapScenarioLibraryDto(
     IReadOnlyList<MapScenarioDto> Scenarios,

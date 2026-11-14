@@ -16,12 +16,14 @@ public sealed class MapEditorStore
     private readonly List<MapEditorProjectDto> _projects;
     private readonly List<MapEditorAssetDto> _assets;
     private readonly List<MapScenarioDto> _scenarios;
-    private string? _publishedProjectId;
-    private string? _activeScenarioId;
+    private readonly Dictionary<string, string> _publishedProjectIds;
+    private readonly Dictionary<string, string> _activeScenarioIds;
 
-    public MapEditorStore(IWebHostEnvironment environment)
+    public MapEditorStore(IWebHostEnvironment environment, IConfiguration configuration)
     {
-        _directory = Path.Combine(environment.ContentRootPath, "App_Data", "map-editor");
+        _directory = string.IsNullOrWhiteSpace(configuration["MapEditor:StorageDirectory"])
+            ? Path.Combine(environment.ContentRootPath, "App_Data", "map-editor")
+            : Path.GetFullPath(configuration["MapEditor:StorageDirectory"]!);
         _assetDirectory = Path.Combine(_directory, "assets");
         _projectsFile = Path.Combine(_directory, "projects.json");
         _assetsFile = Path.Combine(_directory, "assets.json");
@@ -30,89 +32,104 @@ public sealed class MapEditorStore
         Directory.CreateDirectory(_assetDirectory);
         _projects = Read<List<MapEditorProjectDto>>(_projectsFile) ?? [];
         _assets = Read<List<MapEditorAssetDto>>(_assetsFile) ?? [];
-        _publishedProjectId = Read<PublishedProject>(_publishedFile)?.ProjectId;
+        _publishedProjectIds = Read<Dictionary<string, string>>(_publishedFile) ?? new Dictionary<string, string>();
+        if (_publishedProjectIds.Count == 1 && _publishedProjectIds.Remove("projectId", out var legacyProjectId))
+            _publishedProjectIds["demo"] = legacyProjectId;
         var scenarioLibrary = Read<StoredScenarioLibrary>(_scenariosFile);
         _scenarios = scenarioLibrary?.Scenarios.ToList() ?? [];
-        _activeScenarioId = _scenarios.Any(scenario => scenario.Id == scenarioLibrary?.ActiveScenarioId)
-            ? scenarioLibrary?.ActiveScenarioId
-            : null;
+        _activeScenarioIds = scenarioLibrary?.ActiveScenarioIds ?? new Dictionary<string, string>();
+        if (scenarioLibrary?.ActiveScenarioId is { Length: > 0 } legacyScenarioId)
+            _activeScenarioIds.TryAdd("demo", legacyScenarioId);
+        foreach (var campaignId in _activeScenarioIds.Keys.ToArray())
+        {
+            if (!_scenarios.Any(scenario => scenario.Id == _activeScenarioIds[campaignId] && scenario.CampaignId == campaignId))
+                _activeScenarioIds.Remove(campaignId);
+        }
     }
 
-    public IReadOnlyList<MapEditorProjectDto> GetProjects()
+    public IReadOnlyList<MapEditorProjectDto> GetProjects(string campaignId = "demo")
     {
-        lock (_gate) return _projects.OrderByDescending(project => project.UpdatedAt).ToArray();
+        lock (_gate) return _projects.Where(project => project.CampaignId == campaignId)
+            .OrderByDescending(project => project.UpdatedAt).ToArray();
     }
 
-    public MapEditorProjectDto? GetProject(string id)
+    public MapEditorProjectDto? GetProject(string id, string campaignId = "demo")
     {
-        lock (_gate) return _projects.FirstOrDefault(project => project.Id == id);
+        lock (_gate) return _projects.FirstOrDefault(project => project.Id == id && project.CampaignId == campaignId);
     }
 
-    public MapEditorProjectDto? GetPublishedProject()
+    public MapEditorProjectDto? GetPublishedProject(string campaignId = "demo")
     {
-        lock (_gate) return _projects.FirstOrDefault(project => project.Id == _publishedProjectId);
+        lock (_gate)
+        {
+            return _publishedProjectIds.TryGetValue(campaignId, out var id)
+                ? _projects.FirstOrDefault(project => project.Id == id && project.CampaignId == campaignId)
+                : null;
+        }
     }
 
-    public IReadOnlyList<MapEditorAssetDto> GetAssets()
+    public IReadOnlyList<MapEditorAssetDto> GetAssets(string campaignId = "demo")
     {
-        lock (_gate) return _assets.OrderByDescending(asset => asset.UploadedAt).ToArray();
+        lock (_gate) return _assets.Where(asset => asset.CampaignId == campaignId)
+            .OrderByDescending(asset => asset.UploadedAt).ToArray();
     }
 
-    public MapScenarioLibraryDto GetScenarioLibrary()
+    public MapScenarioLibraryDto GetScenarioLibrary(string campaignId = "demo")
     {
         lock (_gate)
             return new MapScenarioLibraryDto(
-                _scenarios.OrderByDescending(scenario => scenario.ImportedAt).ToArray(),
-                _activeScenarioId);
+                _scenarios.Where(scenario => scenario.CampaignId == campaignId)
+                    .OrderByDescending(scenario => scenario.ImportedAt).ToArray(),
+                _activeScenarioIds.GetValueOrDefault(campaignId));
     }
 
-    public MapScenarioDto AddScenario(string name, string assetId, int gridCellSize)
+    public MapScenarioDto AddScenario(string name, string assetId, int gridCellSize, string campaignId = "demo")
     {
         var cleanName = name.Trim();
         if (string.IsNullOrWhiteSpace(cleanName)) throw new ArgumentException("Dê um nome ao cenário.");
 
         lock (_gate)
         {
-            var asset = _assets.FirstOrDefault(item => item.Id == assetId);
+            var asset = _assets.FirstOrDefault(item => item.Id == assetId && item.CampaignId == campaignId);
             if (asset is null) throw new ArgumentException("A imagem do cenário não foi encontrada.");
 
             var scenario = new MapScenarioDto(
                 Guid.NewGuid().ToString("N"), cleanName[..Math.Min(cleanName.Length, 100)],
-                asset.Id, Math.Clamp(gridCellSize, 12, 128), asset.SizeBytes, DateTime.UtcNow);
+                asset.Id, Math.Clamp(gridCellSize, 12, 128), asset.SizeBytes, DateTime.UtcNow, campaignId);
             _scenarios.Add(scenario);
             PersistScenarioLibrary();
             return scenario;
         }
     }
 
-    public (bool Success, string? Error, MapScenarioDto? Scenario) UseScenario(string id, string role)
+    public (bool Success, string? Error, MapScenarioDto? Scenario) UseScenario(string id, string role, string campaignId = "demo")
     {
         if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
             return (false, "Somente o mestre pode escolher o cenário da sessão.", null);
 
         lock (_gate)
         {
-            var scenario = _scenarios.FirstOrDefault(item => item.Id == id);
+            var scenario = _scenarios.FirstOrDefault(item => item.Id == id && item.CampaignId == campaignId);
             if (scenario is null) return (false, "Cenário não encontrado.", null);
-            _activeScenarioId = scenario.Id;
+            _activeScenarioIds[campaignId] = scenario.Id;
             PersistScenarioLibrary();
             return (true, null, scenario);
         }
     }
 
-    public (bool Success, string? Error, bool WasActive) DeleteScenario(string id, string role)
+    public (bool Success, string? Error, bool WasActive) DeleteScenario(string id, string role, string campaignId = "demo")
     {
         if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
             return (false, "Somente o mestre pode excluir cenários.", false);
 
         lock (_gate)
         {
-            var scenario = _scenarios.FirstOrDefault(item => item.Id == id);
+            var scenario = _scenarios.FirstOrDefault(item => item.Id == id && item.CampaignId == campaignId);
             if (scenario is null) return (false, "Cenário não encontrado.", false);
 
-            var wasActive = _activeScenarioId == scenario.Id;
+            var wasActive = _activeScenarioIds.GetValueOrDefault(campaignId) == scenario.Id;
             _scenarios.Remove(scenario);
-            if (wasActive) _activeScenarioId = null;
+            if (wasActive) _activeScenarioIds.Remove(campaignId);
             PersistScenarioLibrary();
             RemoveUnusedAsset(scenario.AssetId);
             return (true, null, wasActive);
@@ -142,9 +159,12 @@ public sealed class MapEditorStore
     }
 
     private void PersistScenarioLibrary() =>
-        Persist(_scenariosFile, new StoredScenarioLibrary(_scenarios.ToArray(), _activeScenarioId));
+        Persist(_scenariosFile, new StoredScenarioLibrary(
+            _scenarios.ToArray(),
+            _activeScenarioIds,
+            _activeScenarioIds.GetValueOrDefault("demo")));
 
-    public MapEditorProjectDto SaveProject(SaveMapEditorProjectRequest request)
+    public MapEditorProjectDto SaveProject(SaveMapEditorProjectRequest request, string campaignId = "demo")
     {
         var name = request.Name.Trim();
         if (string.IsNullOrWhiteSpace(request.Id)) throw new ArgumentException("O mapa precisa de um identificador.");
@@ -159,17 +179,26 @@ public sealed class MapEditorStore
                 X = Math.Clamp(element.X, 0, 1),
                 Y = Math.Clamp(element.Y, 0, 1),
                 Scale = Math.Clamp(element.Scale, .2, 4),
+                Rotation = ((element.Rotation % 360) + 360) % 360,
             }).ToArray(),
             request.Roads.Take(300).Select(road => road with
             {
                 Points = road.Points.Take(5000).Select(point => new MapEditorPointDto(Math.Clamp(point.X, 0, 1), Math.Clamp(point.Y, 0, 1))).ToArray(),
                 Width = Math.Clamp(road.Width, .001, .2),
             }).ToArray(),
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            request.FogEnabled,
+            Math.Clamp(request.FogOpacity, .2, .95),
+            Math.Clamp(request.VisionRadius, .05, .5),
+            campaignId);
 
         lock (_gate)
         {
-            var index = _projects.FindIndex(item => item.Id == project.Id);
+            if (project.BackgroundAssetId is not null && !_assets.Any(asset => asset.Id == project.BackgroundAssetId && asset.CampaignId == campaignId))
+                throw new ArgumentException("A imagem de fundo não pertence a esta campanha.");
+            if (project.Elements.Any(element => element.AssetId is not null && !_assets.Any(asset => asset.Id == element.AssetId && asset.CampaignId == campaignId)))
+                throw new ArgumentException("Um dos arquivos do mapa não pertence a esta campanha.");
+            var index = _projects.FindIndex(item => item.Id == project.Id && item.CampaignId == campaignId);
             if (index < 0) _projects.Add(project);
             else _projects[index] = project;
             Persist(_projectsFile, _projects);
@@ -177,9 +206,9 @@ public sealed class MapEditorStore
         return project;
     }
 
-    public async Task<MapEditorAssetDto> AddAssetAsync(string name, string extension, long size, Stream source, CancellationToken cancellationToken)
+    public async Task<MapEditorAssetDto> AddAssetAsync(string name, string extension, long size, Stream source, CancellationToken cancellationToken, string campaignId = "demo")
     {
-        var asset = new MapEditorAssetDto(Guid.NewGuid().ToString("N"), name, extension, size, DateTime.UtcNow);
+        var asset = new MapEditorAssetDto(Guid.NewGuid().ToString("N"), name, extension, size, DateTime.UtcNow, campaignId);
         await using (var output = new FileStream(AssetPath(asset), FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             await source.CopyToAsync(output, cancellationToken);
         lock (_gate)
@@ -190,33 +219,35 @@ public sealed class MapEditorStore
         return asset;
     }
 
-    public string? GetAssetPath(string id)
+    public string? GetAssetPath(string id, string campaignId = "demo")
     {
         lock (_gate)
         {
-            var asset = _assets.FirstOrDefault(item => item.Id == id);
+            var asset = _assets.FirstOrDefault(item => item.Id == id && item.CampaignId == campaignId);
             if (asset is null) return null;
             var path = AssetPath(asset);
             return File.Exists(path) ? path : null;
         }
     }
 
-    public (bool Success, string? Error, MapEditorProjectDto? Project) Publish(string id)
+    public (bool Success, string? Error, MapEditorProjectDto? Project) Publish(string id, string campaignId = "demo")
     {
         lock (_gate)
         {
-            if (!_projects.Any(project => project.Id == id)) return (false, "Mapa não encontrado.", null);
-            _publishedProjectId = id;
-            Persist(_publishedFile, new PublishedProject(id));
-            return (true, null, _projects.First(project => project.Id == id));
+            if (!_projects.Any(project => project.Id == id && project.CampaignId == campaignId)) return (false, "Mapa não encontrado.", null);
+            _publishedProjectIds[campaignId] = id;
+            Persist(_publishedFile, _publishedProjectIds);
+            return (true, null, _projects.First(project => project.Id == id && project.CampaignId == campaignId));
         }
     }
 
-    public (bool Success, string? Error, MapEditorProjectDto? Project) Interact(string elementId, MapElementInteractionRequest request)
+    public (bool Success, string? Error, MapEditorProjectDto? Project) Interact(string elementId, MapElementInteractionRequest request, string campaignId = "demo")
     {
         lock (_gate)
         {
-            var projectIndex = _projects.FindIndex(project => project.Id == _publishedProjectId);
+            if (!_publishedProjectIds.TryGetValue(campaignId, out var publishedProjectId))
+                return (false, "Ainda não há um mapa publicado na campanha.", null);
+            var projectIndex = _projects.FindIndex(project => project.Id == publishedProjectId && project.CampaignId == campaignId);
             if (projectIndex < 0) return (false, "Ainda não há um mapa publicado na sessão.", null);
             var project = _projects[projectIndex];
             var elements = project.Elements.ToArray();
@@ -252,6 +283,8 @@ public sealed class MapEditorStore
         File.Move(temporary, path, overwrite: true);
     }
 
-    private sealed record PublishedProject(string ProjectId);
-    private sealed record StoredScenarioLibrary(MapScenarioDto[] Scenarios, string? ActiveScenarioId);
+    private sealed record StoredScenarioLibrary(
+        MapScenarioDto[] Scenarios,
+        Dictionary<string, string>? ActiveScenarioIds = null,
+        string? ActiveScenarioId = null);
 }

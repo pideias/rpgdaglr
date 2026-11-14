@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+String? readSavedSyndicateSystemJson() => null;
+
 Widget buildSyndicateFrame(String url) => Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,

@@ -6,7 +6,10 @@ namespace RpgTable.Api.Controllers;
 
 [ApiController]
 [Route("api/session")]
-public sealed class SessionsController(DemoSessionStore store, CrisAgentImportService crisImport) : ControllerBase
+public sealed class SessionsController(
+    DemoSessionStore store,
+    CrisAgentImportService crisImport,
+    CampaignAccessStore accessStore) : ControllerBase
 {
     [HttpGet("demo")]
     public SessionDto GetDemo() => store.GetSession();
@@ -14,7 +17,9 @@ public sealed class SessionsController(DemoSessionStore store, CrisAgentImportSe
     [HttpPost("demo/characters/{id}/move")]
     public IActionResult Move(string id, MoveCharacterRequest request)
     {
-        var result = store.Move(id, request);
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para mover tokens." });
+        var result = store.Move(id, request with { Role = identity.Role, PlayerName = identity.DisplayName });
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
     }
 
@@ -47,7 +52,14 @@ public sealed class SessionsController(DemoSessionStore store, CrisAgentImportSe
     [HttpPost("demo/characters/import")]
     public IActionResult ImportCharacter(CharacterImportRequest request)
     {
-        var result = store.ImportCharacter(request);
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para importar fichas." });
+        if (identity.Role != "Mestre" && !string.Equals(request.Kind, "character", StringComparison.OrdinalIgnoreCase))
+            return Forbid();
+        var safeRequest = identity.Role == "Mestre"
+            ? request
+            : request with { Player = identity.DisplayName };
+        var result = store.ImportCharacter(safeRequest);
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
     }
 
@@ -79,7 +91,16 @@ public sealed class SessionsController(DemoSessionStore store, CrisAgentImportSe
     [HttpPost("demo/roll")]
     public IActionResult Roll(RollRequest request)
     {
-        var result = store.Roll(request);
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para rolar dados." });
+        var result = store.Roll(request with { PlayerName = identity.DisplayName });
         return result.Success ? Ok(result.Result) : BadRequest(new { error = result.Error });
+    }
+
+    private CampaignIdentity? CurrentIdentity()
+    {
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        return accessStore.Resolve(authorization[7..].Trim());
     }
 }

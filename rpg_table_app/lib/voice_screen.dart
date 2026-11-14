@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 const _voiceAccent = Color(0xFFC8F169);
@@ -11,8 +12,8 @@ const _voicePanel = Color(0xFF191C18);
 const _voiceLine = Color(0xFF2A2E28);
 
 class VoiceScreen extends StatefulWidget {
-  const VoiceScreen({super.key, required this.apiBase, required this.displayName});
-  final String apiBase;
+  const VoiceScreen({super.key, required this.apiBase, required this.campaignId, required this.token, required this.displayName});
+  final String apiBase, campaignId, token;
   final String displayName;
 
   @override
@@ -44,13 +45,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
   bool _muted = false;
   bool _manualLeave = false;
 
-  Uri get _signalingUri {
+  Uri _signalingUri(String ticket) {
     final api = Uri.parse(widget.apiBase);
     return Uri(
       scheme: api.scheme == 'https' ? 'wss' : 'ws',
       host: api.host,
       port: api.hasPort ? api.port : null,
       path: '/ws/voice',
+      queryParameters: {'ticket': ticket},
     );
   }
 
@@ -75,6 +77,15 @@ class _VoiceScreenState extends State<VoiceScreen> {
       if (kIsWeb && !Uri.base.isScheme('https') && Uri.base.host != 'localhost' && Uri.base.host != '127.0.0.1') {
         throw Exception('O navegador exige HTTPS para liberar o microfone neste endereço.');
       }
+      final ticketResponse = await http.post(
+        Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/voice-ticket'),
+        headers: {'Authorization': 'Bearer ${widget.token}'},
+      ).timeout(const Duration(seconds: 8));
+      final ticketBody = jsonDecode(ticketResponse.body) as Map<String, dynamic>;
+      if (ticketResponse.statusCode >= 400) {
+        throw Exception(ticketBody['error'] ?? 'Não consegui validar o acesso à sala de voz.');
+      }
+      final ticket = ticketBody['ticket'] as String;
       _localStream = await navigator.mediaDevices.getUserMedia({
         'audio': {
           'echoCancellation': true,
@@ -83,7 +94,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         },
         'video': false,
       });
-      final channel = WebSocketChannel.connect(_signalingUri);
+      final channel = WebSocketChannel.connect(_signalingUri(ticket));
       _channel = channel;
       await channel.ready;
       _subscription = channel.stream.listen(
@@ -97,7 +108,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       );
       _send({
         'type': 'join',
-        'roomId': 'demo',
+        'roomId': widget.campaignId,
         'name': widget.displayName,
       });
       if (mounted) setState(() => _status = 'Conectando à sala…');

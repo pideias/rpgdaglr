@@ -3,19 +3,29 @@ namespace RpgTable.Api.Models;
 public sealed record CharacterDto(
     string Id, string Name, string Player, string ClassName, int Level,
     int Hp, int MaxHp, int X, int Y, string Color,
-    IReadOnlyDictionary<string, string>? SheetFields = null);
+    IReadOnlyDictionary<string, string>? SheetFields = null,
+    string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
+    bool CanViewSheet = true, string? TokenImage = null);
 
 public sealed record CharacterImportRequest(
     string Name, string Player, string ClassName, int Level, int Hp, int MaxHp,
-    IReadOnlyDictionary<string, string>? SheetFields = null);
+    IReadOnlyDictionary<string, string>? SheetFields = null,
+    string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
+    string? TokenImage = null);
 
 public sealed record ActivityDto(string Id, string Text, string Time, string Type);
 
 public sealed record SessionDto(
     string Id, string Name, string Code, string GameSystem,
     int Members, IReadOnlyList<CharacterDto> Characters,
-    IReadOnlyList<ActivityDto> Activity, IReadOnlyList<MapPingDto> Pings,
-    bool GridActive, int GridCellSize);
+    IReadOnlyList<ActivityDto> Activity,
+    IReadOnlyList<MapPingDto> Pings,
+    bool GridActive,
+    int GridCellSize,
+    IReadOnlyList<FogRevealDto>? FogReveals = null,
+    string? SystemDefinition = null);
+
+public sealed record FogRevealDto(string ParticipantId, double X, double Y);
 
 public sealed record MoveCharacterRequest(
     string Role, string PlayerName, int X, int Y);

@@ -77,7 +77,10 @@ public sealed class DemoSessionStore
                 Math.Clamp(request.Level, 1, 100), Math.Clamp(request.Hp, 0, 100000),
                 Math.Clamp(request.MaxHp, 1, 100000),
                 18 + (_characters.Count * 19 % 65), 20 + (_characters.Count * 23 % 60),
-                palette[_characters.Count % palette.Length], fields);
+                palette[_characters.Count % palette.Length], fields,
+                string.IsNullOrWhiteSpace(request.System) ? "D&D 5e" : request.System.Trim(),
+                string.IsNullOrWhiteSpace(request.Kind) ? "character" : request.Kind.Trim(),
+                request.VisibleToPlayers, true, request.TokenImage);
             _characters.Add(character);
             _activity.Insert(0, new ActivityDto(Guid.NewGuid().ToString("N"),
                 $"{name} foi importado para a sessão", "agora", "person"));

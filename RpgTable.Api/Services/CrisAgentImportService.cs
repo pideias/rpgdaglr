@@ -66,7 +66,9 @@ public sealed class CrisAgentImportService(HttpClient client)
             ReadNumber(fields, "nex", "nexString", fallback: 1),
             ReadNumber(fields, "currentPv", fallback: 10),
             ReadNumber(fields, "maxPv", fallback: 10),
-            extraFields);
+            extraFields,
+            "Ordem Paranormal",
+            "character");
     }
 
     private async Task<string> GetTextAsync(Uri uri, long maxBytes, CancellationToken cancellationToken)

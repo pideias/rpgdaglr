@@ -2,10 +2,11 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using RpgTable.Api.Models;
 
 namespace RpgTable.Api.Services;
 
-public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger)
+public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger, CampaignAccessStore accessStore)
 {
     private const int MaxParticipantsPerRoom = 12;
     private const int MaxMessageBytes = 256 * 1024;
@@ -13,6 +14,13 @@ public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger)
 
     public async Task HandleAsync(HttpContext context)
     {
+        var ticket = context.Request.Query["ticket"].ToString();
+        var identity = accessStore.ConsumeVoiceTicket(ticket);
+        if (identity is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
         if (!context.WebSockets.IsWebSocketRequest)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -38,7 +46,7 @@ public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger)
                         await SendAsync(socket, new { type = "error", message = "Entre na sala de voz primeiro." }, context.RequestAborted);
                         continue;
                     }
-                    peer = await JoinAsync(socket, root, context.RequestAborted);
+                    peer = await JoinAsync(socket, root, identity, context.RequestAborted);
                     continue;
                 }
 
@@ -68,14 +76,9 @@ public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger)
         }
     }
 
-    private async Task<VoicePeer?> JoinAsync(WebSocket socket, JsonElement message, CancellationToken cancellationToken)
+    private async Task<VoicePeer?> JoinAsync(WebSocket socket, JsonElement message, CampaignIdentity identity, CancellationToken cancellationToken)
     {
-        var roomId = ReadString(message, "roomId").Trim();
-        if (roomId.Length is < 1 or > 64 || roomId.Any(character => !char.IsLetterOrDigit(character) && character is not '-' and not '_'))
-        {
-            await SendAsync(socket, new { type = "error", message = "Código de sala inválido." }, cancellationToken);
-            return null;
-        }
+        var roomId = identity.CampaignId;
 
         var room = _rooms.GetOrAdd(roomId, _ => new ConcurrentDictionary<string, VoicePeer>());
         if (room.Count >= MaxParticipantsPerRoom)
@@ -85,9 +88,7 @@ public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger)
         }
 
         var id = Guid.NewGuid().ToString("N")[..10];
-        var name = ReadString(message, "name").Trim();
-        if (name.Length > 30) name = name[..30];
-        if (string.IsNullOrWhiteSpace(name)) name = "Aventureiro";
+        var name = identity.DisplayName;
 
         var peer = new VoicePeer(id, name, roomId, socket);
         var existing = room.Values.Select(item => new { id = item.Id, name = item.Name }).ToArray();

@@ -1,0 +1,22 @@
+<div class="pdf-app">
+  <header class="editor-context">
+    <strong>{{ campaignName }} · {{ gameSystem }}</strong>
+    <div class="editor-context-actions">
+      <span>{{ rpgRole === 'master' ? 'Mestre' : 'Jogador' }}</span>
+      <button type="button" (click)="toggleLocalPdfs()">Meus PDFs · {{ savedPdfs.length }}</button>
+    </div>
+  </header>
+  <section class="local-pdfs" *ngIf="localPdfsOpen">
+    <strong>Arquivos salvos neste dispositivo</strong>
+    <p *ngIf="savedPdfs.length === 0">Nenhum PDF editado salvo ainda.</p>
+    <div class="local-pdf-row" *ngFor="let pdf of savedPdfs">
+      <span>{{ pdf.name }}</span>
+      <button type="button" (click)="openSavedPdf(pdf)">Abrir</button>
+      <button type="button" (click)="downloadSavedPdf(pdf)">Baixar</button>
+      <button type="button" (click)="deleteSavedPdf(pdf)" aria-label="Apagar PDF">×</button>
+    </div>
+  </section>
+  <main class="document-workspace">
+    <router-outlet (activate)="onRouteActivated($event)" (deactivate)="onRouteDeactivated()"></router-outlet>
+  </main>
+</div>

@@ -8,13 +8,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerScrollEvent, kMiddleMouseButton, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'campaign_access_screen.dart';
+import 'campaign_documents_panel.dart';
+import 'addam_chat_dialog.dart';
+import 'token_crop_dialog.dart';
 import 'sheet_import.dart';
 import 'voice_screen.dart';
 import 'map_editor_screen.dart';
 import 'map_editor_models.dart';
+import 'pdf_editor_frame_stub.dart'
+    if (dart.library.js_interop) 'pdf_editor_frame_web.dart' as pdf_editor_frame;
 import 'syndicate_frame_stub.dart'
     if (dart.library.js_interop) 'syndicate_frame_web.dart' as syndicate_frame;
 
@@ -49,10 +56,18 @@ class RpgTableApp extends StatelessWidget {
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
+  String get _api => kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
+
   void _enterRoom(BuildContext context, {required bool isMaster}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => GameRoomPage(initialIsMaster: isMaster),
+        builder: (_) => CampaignAccessScreen(
+          apiBase: _api,
+          initialIsMaster: isMaster,
+          onAccess: (access) => Navigator.of(context).pushReplacement(
+            MaterialPageRoute<void>(builder: (_) => GameRoomPage(access: access)),
+          ),
+        ),
       ),
     );
   }
@@ -122,20 +137,6 @@ class HomePage extends StatelessWidget {
                             foregroundColor: Colors.white70,
                           ),
                         ),
-                        TextButton.icon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => MapEditorScreen(
-                                apiBase: kIsWeb
-                                    ? '${Uri.base.origin}/api'
-                                    : 'http://localhost:5080/api',
-                              ),
-                            ),
-                          ),
-                          icon: const Icon(Icons.map_outlined, size: 17),
-                          label: Text(compact ? 'Mapa' : 'Criador de mapas'),
-                          style: TextButton.styleFrom(foregroundColor: Colors.white70),
-                        ),
                       ],
                     ),
                     SizedBox(height: compact ? 54 : 82),
@@ -155,7 +156,7 @@ class HomePage extends StatelessWidget {
                           Icon(Icons.circle, size: 7, color: _accent),
                           SizedBox(width: 8),
                           Text(
-                            'SUA PRÓXIMA AVENTURA COMEÇA AQUI',
+                            'PORTAL DE CAMPANHAS · RPG ONLINE',
                             style: TextStyle(
                               fontSize: 9,
                               letterSpacing: 1.1,
@@ -168,7 +169,7 @@ class HomePage extends StatelessWidget {
                     ),
                     const SizedBox(height: 22),
                     Text(
-                      'Toda grande história\ncomeça à mesa.',
+                      'Aventureiros,\na mesa está aberta.',
                       style: TextStyle(
                         fontSize: compact ? 42 : 64,
                         height: 1.04,
@@ -180,7 +181,7 @@ class HomePage extends StatelessWidget {
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 500),
                       child: const Text(
-                        'Reúna seu grupo, prepare os dados e embarque em uma aventura. O mapa e a sessão estão esperando por vocês.',
+                        'Crie um mundo como mestre ou entre na campanha do seu grupo com um código de convite. Ordem Paranormal, D&D e sistemas do Sindicato.',
                         style: TextStyle(
                           fontSize: 15,
                           height: 1.65,
@@ -222,20 +223,20 @@ class HomePage extends StatelessWidget {
                         children: [
                           _HomeFeature(
                             icon: Icons.map_outlined,
-                            title: 'Mapa interativo',
-                            detail: 'Mova seus tokens pelo tabuleiro.',
+                            title: 'Mesa tática',
+                            detail: 'Mapas, móveis, tokens e fog of war.',
                           ),
                           SizedBox(width: 26),
                           _HomeFeature(
                             icon: Icons.casino_outlined,
-                            title: 'Dados e fichas',
-                            detail: 'Tudo o que o grupo precisa, junto.',
+                            title: 'Fichas por sistema',
+                            detail: 'Personagens, NPCs e criaturas.',
                           ),
                           SizedBox(width: 26),
                           _HomeFeature(
                             icon: Icons.graphic_eq_rounded,
-                            title: 'Trilha sincronizada',
-                            detail: 'Crie o clima para cada cena.',
+                            title: 'Diário da aventura',
+                            detail: 'Anotações e documentos da campanha.',
                           ),
                         ],
                       ),
@@ -257,7 +258,7 @@ class HomePage extends StatelessWidget {
           Icon(Icons.local_fire_department_outlined, color: _accent, size: 18),
           SizedBox(width: 7),
           Text(
-            'SESSÃO EM DESTAQUE',
+            'ACESSO À CAMPANHA',
             style: TextStyle(
               fontSize: 10,
               letterSpacing: 1.2,
@@ -269,12 +270,12 @@ class HomePage extends StatelessWidget {
       ),
       const SizedBox(height: 15),
       const Text(
-        'A Cripta das Cinzas',
+        'Reúna sua guilda',
         style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
       ),
       const SizedBox(height: 6),
       const Text(
-        'D&D 5e  ·  Sessão de demonstração',
+        'Crie uma mesa ou continue sua aventura',
         style: TextStyle(fontSize: 12, color: Colors.white54),
       ),
       const SizedBox(height: 20),
@@ -283,13 +284,13 @@ class HomePage extends StatelessWidget {
         runSpacing: 9,
         children: [
           _EntryButton(
-            label: 'Entrar como mestre',
+            label: 'Criar campanha · Mestre',
             icon: Icons.shield_outlined,
             primary: true,
             onPressed: () => _enterRoom(context, isMaster: true),
           ),
           _EntryButton(
-            label: 'Entrar como jogador',
+            label: 'Entrar com convite · Jogador',
             icon: Icons.person_outline,
             onPressed: () => _enterRoom(context, isMaster: false),
           ),
@@ -461,6 +462,11 @@ class GameCharacter {
       name = json['name'] as String,
       player = json['player'] as String,
       className = json['className'] as String,
+      system = json['system'] as String? ?? 'D&D 5e',
+      kind = json['kind'] as String? ?? 'character',
+      canViewSheet = json['canViewSheet'] != false,
+      tokenImage = json['tokenImage'] as String?,
+      visibleToPlayers = json['visibleToPlayers'] == true,
       level = json['level'] as int,
       hp = json['hp'] as int,
       maxHp = json['maxHp'] as int,
@@ -473,7 +479,9 @@ class GameCharacter {
         (key, value) => MapEntry(key, value.toString()),
       );
 
-  final String id, name, player, className;
+  final String id, name, player, className, system, kind;
+  final String? tokenImage;
+  final bool canViewSheet, visibleToPlayers;
   final int level, hp, maxHp;
   double x, y;
   final Color color;
@@ -500,21 +508,23 @@ class _MapPingInfo {
   final double x, y;
   final bool isPermanent;
 }
-
-class _MapImageInfo {
-  _MapImageInfo(Map<String, dynamic> json)
-      : id = json['id'] as String,
-        name = json['name'] as String;
-  final String id, name;
-}
-
 class _CharacterManagerScreen extends StatefulWidget {
   const _CharacterManagerScreen({
     required this.apiBase,
+    required this.access,
+    required this.campaignId,
+    required this.token,
+    required this.gameSystem,
+    required this.systemDefinition,
+    required this.displayName,
+    required this.isMaster,
     required this.characters,
     required this.onImported,
   });
-  final String apiBase;
+  final String apiBase, campaignId, token, gameSystem, displayName;
+  final String? systemDefinition;
+  final CampaignAccess access;
+  final bool isMaster;
   final List<GameCharacter> characters;
   final Future<void> Function() onImported;
 
@@ -530,9 +540,231 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   final _playerController = TextEditingController();
   final _classController = TextEditingController();
   ImportedCharacter? _preview;
+  String _importKind = 'character';
   String? _error;
   bool _importing = false;
   bool _loadingLink = false;
+
+  Map<String, dynamic>? _getSyndicateSystem() {
+    try {
+      final raw = widget.systemDefinition ?? syndicate_frame.readSavedSyndicateSystemJson();
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _createCharacter({GameCharacter? existing}) async {
+    final name = TextEditingController(text: existing?.name ?? '');
+    final player = TextEditingController(text: widget.isMaster ? existing?.player ?? '' : widget.displayName);
+    final className = TextEditingController(text: existing?.className ?? '');
+    final level = TextEditingController(text: '${existing?.level ?? 1}');
+    final hp = TextEditingController(text: '${existing?.hp ?? 10}');
+    final maxHp = TextEditingController(text: '${existing?.maxHp ?? 10}');
+    final custom = _getSyndicateSystem();
+    final customName = (custom?['name'] as String?)?.trim() ?? '';
+    final systems = <String>{'Ordem Paranormal', 'D&D 5e', if (customName.isNotEmpty) customName, widget.gameSystem, if (existing != null) existing.system}.toList();
+    final campaignSystem = widget.gameSystem == 'Sistema do Sindicato' && customName.isNotEmpty
+        ? customName
+        : widget.gameSystem;
+    var selectedSystem = existing?.system ?? (systems.contains(campaignSystem) ? campaignSystem : 'D&D 5e');
+    var selectedKind = existing?.kind ?? 'character';
+    var visibleToPlayers = existing?.visibleToPlayers ?? false;
+    Uint8List? tokenImage = existing?.tokenImage == null ? null : base64Decode(existing!.tokenImage!);
+    final fieldControllers = <String, TextEditingController>{};
+
+    List<String> attributesFor(String system) {
+      if (system == 'Ordem Paranormal') {
+        return [
+          'NEX', 'Sanidade', 'PE', 'Defesa', 'Força', 'Agilidade', 'Intelecto',
+          'Presença', 'Vigor', 'Perícias', 'Poderes', 'Rituais',
+          'Ataques / dano', 'Inventário', 'Anotações',
+        ];
+      }
+      if (system == 'D&D 5e') {
+        return [
+          'Classe de Armadura', 'Iniciativa', 'Deslocamento', 'Proficiência', 'XP',
+          'Força', 'Destreza', 'Constituição', 'Inteligência', 'Sabedoria', 'Carisma',
+          'Testes de resistência', 'Perícias', 'Ataques / dano', 'Magias',
+          'Equipamento', 'Traços / habilidades', 'Anotações',
+        ];
+      }
+      final attributes = custom?['attributes'];
+      if (system == customName && attributes is List) {
+        return attributes.whereType<Map>().map((item) => item['name']?.toString() ?? '').where((item) => item.isNotEmpty).take(30).toList();
+      }
+      return [];
+    }
+
+    void ensureAttributeControllers(String system) {
+      for (final attribute in attributesFor(system)) {
+        fieldControllers.putIfAbsent(attribute, () => TextEditingController(text: existing?.sheetFields[attribute] ?? ''));
+      }
+    }
+    ensureAttributeControllers(selectedSystem);
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: _panel,
+          title: Text(existing != null ? 'Editar ficha' : widget.isMaster ? 'Criar ficha de combate' : 'Criar personagem'),
+          content: SizedBox(
+            width: 500,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.isMaster)
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedKind,
+                      decoration: const InputDecoration(labelText: 'Tipo de ficha'),
+                      items: const [
+                        DropdownMenuItem(value: 'character', child: Text('Personagem')),
+                        DropdownMenuItem(value: 'npc', child: Text('NPC')),
+                        DropdownMenuItem(value: 'creature', child: Text('Criatura / monstro')),
+                      ],
+                      onChanged: (value) => setDialogState(() => selectedKind = value ?? 'character'),
+                    ),
+                  TextField(controller: name, decoration: const InputDecoration(labelText: 'Nome')),
+                  if (widget.isMaster)
+                    TextField(controller: player, decoration: const InputDecoration(labelText: 'Jogador responsável (opcional)')),
+                  TextField(controller: className, decoration: const InputDecoration(labelText: 'Classe, origem ou tipo')),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedSystem,
+                    decoration: const InputDecoration(labelText: 'Sistema da ficha'),
+                    items: systems.map((system) => DropdownMenuItem(value: system, child: Text(system))).toList(),
+                    onChanged: (value) => setDialogState(() {
+                      selectedSystem = value ?? selectedSystem;
+                      ensureAttributeControllers(selectedSystem);
+                    }),
+                  ),
+                  Row(children: [
+                    Expanded(child: TextField(controller: level, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Nível / ND'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: hp, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PV atual'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: maxHp, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PV máximo'))),
+                  ]),
+                  if (attributesFor(selectedSystem).isNotEmpty) ...[
+                    const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.only(top: 12), child: Text('Atributos do sistema', style: TextStyle(color: _accent, fontWeight: FontWeight.bold)))),
+                    ...attributesFor(selectedSystem).map((attribute) => TextField(
+                      controller: fieldControllers[attribute],
+                      decoration: InputDecoration(labelText: attribute),
+                    )),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final file = await FilePicker.pickFile(
+                        type: FileType.custom,
+                        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+                      );
+                      if (file == null) return;
+                      final imageLength = await file.length();
+                      if (imageLength == null || imageLength == 0 || imageLength > 12 * 1024 * 1024) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Escolha uma imagem de até 12 MB.')),
+                          );
+                        }
+                        return;
+                      }
+                      final bytes = await file.readAsBytes();
+                      if (!context.mounted) return;
+                      final cropped = await showTokenCropDialog(context, bytes);
+                      if (!context.mounted) return;
+                      if (cropped != null) setDialogState(() => tokenImage = cropped);
+                    },
+                    icon: Icon(tokenImage == null ? Icons.add_photo_alternate_outlined : Icons.check_circle_outline),
+                    label: Text(tokenImage == null ? 'Adicionar e recortar token' : 'Trocar imagem do token'),
+                  ),
+                  if (tokenImage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: CircleAvatar(radius: 30, backgroundImage: MemoryImage(tokenImage!)),
+                    ),
+                  if (widget.isMaster)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Permitir que jogadores vejam esta ficha', style: TextStyle(fontSize: 12)),
+                      value: visibleToPlayers,
+                      onChanged: (value) => setDialogState(() => visibleToPlayers = value),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
+            FilledButton.icon(
+              onPressed: () {
+                if (name.text.trim().isEmpty) return;
+                final fields = Map<String, String>.from(existing?.sheetFields ?? const {});
+                for (final attribute in attributesFor(selectedSystem)) {
+                  final value = fieldControllers[attribute]?.text.trim() ?? '';
+                  if (value.isEmpty) {
+                    fields.remove(attribute);
+                  } else {
+                    fields[attribute] = value;
+                  }
+                }
+                Navigator.pop(dialogContext, {
+                  'name': name.text.trim(),
+                  'player': player.text.trim(),
+                  'className': className.text.trim(),
+                  'level': int.tryParse(level.text) ?? 1,
+                  'hp': int.tryParse(hp.text) ?? 10,
+                  'maxHp': int.tryParse(maxHp.text) ?? 10,
+                  'sheetFields': fields,
+                  'system': selectedSystem,
+                  'kind': selectedKind,
+                  'visibleToPlayers': visibleToPlayers,
+                  if (tokenImage != null) 'tokenImage': base64Encode(tokenImage!),
+                });
+              },
+              icon: const Icon(Icons.auto_awesome, size: 16),
+              label: Text(existing == null ? 'Salvar ficha' : 'Salvar alterações'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    player.dispose();
+    className.dispose();
+    level.dispose();
+    hp.dispose();
+    maxHp.dispose();
+    for (final controller in fieldControllers.values) {
+      controller.dispose();
+    }
+    if (result == null || !mounted) return;
+
+    setState(() => _importing = true);
+    try {
+      final response = existing == null
+          ? await http.post(
+              Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/characters'),
+              headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${widget.token}'},
+              body: jsonEncode(result),
+            )
+          : await http.put(
+              Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/characters/${existing.id}'),
+              headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${widget.token}'},
+              body: jsonEncode(result),
+            );
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Não foi possível salvar a ficha.');
+      await widget.onImported();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(existing == null ? 'Ficha adicionada à campanha.' : 'Ficha atualizada.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -609,6 +841,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         hp: (result['hp'] as num?)?.toInt() ?? 10,
         maxHp: (result['maxHp'] as num?)?.toInt() ?? 10,
         fields: fields,
+        system: result['system'] as String? ?? 'Ordem Paranormal',
       );
       if (!mounted) return;
       setState(() {
@@ -644,11 +877,20 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         hp: source.hp,
         maxHp: source.maxHp,
         fields: source.fields,
+        system: source.system.isEmpty ? widget.gameSystem : source.system,
       );
       final response = await http.post(
-        Uri.parse('${widget.apiBase}/session/demo/characters/import'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(character.toJson()),
+        Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/characters'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${widget.token}',
+        },
+        body: jsonEncode({
+          ...character.toJson(),
+          'system': character.system,
+          'kind': widget.isMaster ? _importKind : 'character',
+          'visibleToPlayers': false,
+        }),
       );
       final result = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode >= 400)
@@ -699,12 +941,12 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Personagens',
+                    'Fichas da campanha',
                     style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
                   ),
                   SizedBox(height: 3),
                   Text(
-                    'Traga fichas exportadas de outros sites para esta sessão.',
+                    'Personagens, NPCs e criaturas do seu sistema.',
                     style: TextStyle(fontSize: 11, color: Colors.white54),
                   ),
                 ],
@@ -725,6 +967,31 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
           ],
         ),
         const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _importing ? null : _createCharacter,
+            icon: const Icon(Icons.add_circle_outline, size: 18),
+            label: Text(widget.isMaster ? 'Criar personagem, NPC ou criatura' : 'Criar personagem'),
+            style: FilledButton.styleFrom(backgroundColor: _accent, foregroundColor: const Color(0xFF1D2414), padding: const EdgeInsets.symmetric(vertical: 13)),
+          ),
+        ),
+        const SizedBox(height: 7),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () => showAddamChat(
+              context,
+              apiBase: widget.apiBase,
+              access: widget.access,
+              gameSystem: widget.gameSystem,
+            ),
+            icon: const Icon(Icons.auto_awesome, size: 16),
+            label: const Text('Pedir uma ideia ao Addam'),
+            style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF485339)), padding: const EdgeInsets.symmetric(vertical: 11)),
+          ),
+        ),
+        const SizedBox(height: 10),
         _importPanel(),
         const SizedBox(height: 19),
         Row(
@@ -874,6 +1141,18 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          if (widget.isMaster)
+            DropdownButtonFormField<String>(
+              initialValue: _importKind,
+              decoration: const InputDecoration(labelText: 'Importar como', isDense: true),
+              items: const [
+                DropdownMenuItem(value: 'character', child: Text('Personagem')),
+                DropdownMenuItem(value: 'npc', child: Text('NPC')),
+                DropdownMenuItem(value: 'creature', child: Text('Criatura / monstro')),
+              ],
+              onChanged: (value) => setState(() => _importKind = value ?? 'character'),
+            ),
+          if (widget.isMaster) const SizedBox(height: 8),
           TextField(
             controller: _nameController,
             decoration: const InputDecoration(
@@ -948,7 +1227,13 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     ),
   );
 
-  Widget _characterCard(GameCharacter character) => Container(
+  Widget _characterCard(GameCharacter character) {
+    final kindLabel = switch (character.kind) {
+      'npc' => 'NPC',
+      'creature' => 'CRIATURA',
+      _ => 'PERSONAGEM',
+    };
+    return Container(
     margin: const EdgeInsets.only(bottom: 7),
     decoration: BoxDecoration(
       color: _panel,
@@ -958,20 +1243,36 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     child: ExpansionTile(
       leading: CircleAvatar(
         backgroundColor: character.color.withValues(alpha: .2),
-        child: Icon(Icons.person_outline, color: character.color),
+          child: Icon(character.kind == 'creature' ? Icons.pest_control_rodent : character.kind == 'npc' ? Icons.person_search_outlined : Icons.person_outline, color: character.color),
       ),
       title: Text(
         character.name,
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
       ),
+      trailing: IconButton(
+        tooltip: 'Editar ficha',
+        onPressed: widget.isMaster || character.player == widget.displayName
+            ? () => _createCharacter(existing: character)
+            : null,
+        icon: const Icon(Icons.edit_outlined, size: 16),
+      ),
       subtitle: Text(
-        '${character.className} · Nv. ${character.level} · PV ${character.hp}/${character.maxHp} · ${character.player}',
+        character.canViewSheet
+            ? '$kindLabel · ${character.system} · ${character.className} · Nv. ${character.level} · PV ${character.hp}/${character.maxHp} · ${character.player}'
+            : '$kindLabel · ${character.system} · Ficha privada',
         style: const TextStyle(fontSize: 10, color: Colors.white54),
       ),
       iconColor: _accent,
       collapsedIconColor: Colors.white54,
       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      children: character.sheetFields.isEmpty
+      children: !character.canViewSheet
+          ? [
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Ficha completa não autorizada pelo mestre.', style: TextStyle(fontSize: 10, color: Colors.white38)),
+              ),
+            ]
+          : character.sheetFields.isEmpty
           ? [
               const Align(
                 alignment: Alignment.centerLeft,
@@ -984,6 +1285,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
           : [_ImportedSheetDetails(character: character)],
     ),
   );
+  }
 }
 
 class _ImportedSheetDetails extends StatelessWidget {
@@ -1176,9 +1478,9 @@ class _ImportedSheetDetails extends StatelessWidget {
 }
 
 class GameRoomPage extends StatefulWidget {
-  const GameRoomPage({super.key, this.initialIsMaster = true});
+  const GameRoomPage({super.key, required this.access});
 
-  final bool initialIsMaster;
+  final CampaignAccess access;
 
   @override
   State<GameRoomPage> createState() => _GameRoomPageState();
@@ -1187,16 +1489,21 @@ class GameRoomPage extends StatefulWidget {
 class _GameRoomPageState extends State<GameRoomPage> {
   String get _api =>
       kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
+  String get _campaignApi => '$_api/campaigns/${widget.access.campaignId}';
+  bool get _isMaster => widget.access.isMaster;
+  Map<String, String> get _authHeaders => {'Authorization': 'Bearer ${widget.access.token}'};
   final _client = http.Client();
   Timer? _refreshTimer;
   List<GameCharacter> _characters = [];
+  List<Offset> _fogReveals = [];
   List<ActivityItem> _activity = [];
   List<_MapPingInfo> _pings = [];
   bool _gridActive = true;
   int _gridCellSize = 34;
   String _roomName = 'A Cripta das Cinzas';
   String _gameSystem = 'D&D 5e · sessão de demonstração';
-  late bool _isMaster;
+  String? _systemDefinition;
+  int _members = 0;
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _lastRoll;
@@ -1206,7 +1513,6 @@ class _GameRoomPageState extends State<GameRoomPage> {
   @override
   void initState() {
     super.initState();
-    _isMaster = widget.initialIsMaster;
     _loadSession();
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 4),
@@ -1224,7 +1530,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
   Future<void> _loadSession({bool quiet = false}) async {
     try {
       final response = await _client
-          .get(Uri.parse('$_api/session/demo'))
+          .get(Uri.parse('$_campaignApi/session'), headers: _authHeaders)
           .timeout(const Duration(seconds: 4));
       if (response.statusCode != 200)
         throw Exception('A API respondeu ${response.statusCode}.');
@@ -1233,8 +1539,15 @@ class _GameRoomPageState extends State<GameRoomPage> {
       setState(() {
         _roomName = json['name'] as String;
         _gameSystem = json['gameSystem'] as String;
+        _systemDefinition = json['systemDefinition'] as String?;
+        _members = (json['members'] as num?)?.toInt() ?? widget.access.members;
         _characters = (json['characters'] as List)
             .map((item) => GameCharacter(item as Map<String, dynamic>))
+            .toList();
+        _fogReveals = (json['fogReveals'] as List? ?? const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .map((item) => Offset((item['x'] as num).toDouble(), (item['y'] as num).toDouble()))
             .toList();
         _activity = (json['activity'] as List)
             .map((item) => ActivityItem(item as Map<String, dynamic>))
@@ -1266,8 +1579,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
     });
     try {
       final response = await _client.post(
-        Uri.parse('$_api/session/demo/map/grid'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('$_campaignApi/map/grid'),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
         body: jsonEncode({
           'role': 'Mestre',
           'active': active,
@@ -1294,6 +1607,67 @@ class _GameRoomPageState extends State<GameRoomPage> {
     }
   }
 
+  Future<void> _createMapPing(double x, double y, bool permanent) async {
+    try {
+      final response = await _client.post(
+        Uri.parse('$_campaignApi/map/pings'),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'role': widget.access.role,
+          'characterName': widget.access.displayName,
+          'x': x,
+          'y': y,
+          'permanent': permanent,
+        }),
+      );
+      if (response.statusCode >= 400) {
+        final result = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(result['error'] ?? 'Não consegui criar o ping.');
+      }
+      await _loadSession(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeMapPing(String pingId) async {
+    try {
+      final response = await _client.delete(
+        Uri.parse('$_campaignApi/map/pings/$pingId'),
+        headers: _authHeaders,
+      );
+      if (response.statusCode >= 400) {
+        final result = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(result['error'] ?? 'Não consegui remover o ping.');
+      }
+      await _loadSession(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
+  }
+
+  Future<void> _leaveCampaign() async {
+    try {
+      await http.post(
+        Uri.parse('$_campaignApi/logout'),
+        headers: {'Authorization': 'Bearer ${widget.access.token}'},
+      ).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // A saída local continua funcionando mesmo se o servidor estiver offline.
+    }
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('rpg_campaign_access');
+    if (mounted) Navigator.of(context).pop();
+  }
+
   Future<void> _moveCharacter(
     GameCharacter character,
     double x,
@@ -1304,8 +1678,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
     setState(() {});
     try {
       final response = await _client.post(
-        Uri.parse('$_api/session/demo/characters/${character.id}/move'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('$_campaignApi/characters/${character.id}/move'),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
         body: jsonEncode({
           'role': _isMaster ? 'Mestre' : 'Jogador',
           'playerName': 'Você',
@@ -1332,82 +1706,13 @@ class _GameRoomPageState extends State<GameRoomPage> {
     }
   }
 
-  String get _pingCharacterName {
-    if (_isMaster) return 'Mestre';
-    for (final character in _characters) {
-      if (character.player == 'Você') return character.name;
-    }
-    return _characters.isEmpty ? 'Jogador' : _characters.first.name;
-  }
-
-  Future<void> _createMapPing(double x, double y, bool permanent) async {
-    try {
-      final response = await _client.post(
-        Uri.parse('$_api/session/demo/map/pings'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'role': _isMaster ? 'Mestre' : 'Jogador',
-          'characterName': _pingCharacterName,
-          'x': x,
-          'y': y,
-          'permanent': permanent,
-        }),
-      );
-      if (response.statusCode >= 400) {
-        final message =
-            (jsonDecode(response.body) as Map<String, dynamic>)['error']
-                as String? ??
-            'Não foi possível marcar o ping.';
-        throw Exception(message);
-      }
-      await _loadSession(quiet: true);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _removeMapPing(String id) async {
-    try {
-      final response = await _client.delete(
-        Uri.parse('$_api/session/demo/map/pings/$id'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'role': _isMaster ? 'Mestre' : 'Jogador',
-          'characterName': _pingCharacterName,
-        }),
-      );
-      if (response.statusCode >= 400) {
-        final message =
-            (jsonDecode(response.body) as Map<String, dynamic>)['error']
-                as String? ??
-            'Não foi possível remover o ping.';
-        throw Exception(message);
-      }
-      await _loadSession(quiet: true);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _rollDice(String notation) async {
     if (_rolling) return;
     setState(() => _rolling = true);
     try {
       final response = await _client.post(
-        Uri.parse('$_api/session/demo/roll'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('$_campaignApi/roll'),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
         body: jsonEncode({
           'notation': notation,
           'playerName': _isMaster ? 'Mestre' : 'Você',
@@ -1446,6 +1751,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
             _NavigationRail(
               compact: compact,
               selectedPage: _selectedPage,
+              isMaster: _isMaster,
               onSelectPage: (page) => setState(() => _selectedPage = page),
             ),
             Expanded(
@@ -1455,7 +1761,10 @@ class _GameRoomPageState extends State<GameRoomPage> {
                     roomName: _roomName,
                     gameSystem: _gameSystem,
                     isMaster: _isMaster,
-                    onRoleChanged: (value) => setState(() => _isMaster = value),
+                    displayName: widget.access.displayName,
+                    inviteCode: widget.access.inviteCode,
+                    members: _members == 0 ? widget.access.members : _members,
+                    onLeave: _leaveCampaign,
                   ),
                   if (_error != null)
                     MaterialBanner(
@@ -1470,13 +1779,17 @@ class _GameRoomPageState extends State<GameRoomPage> {
                     ),
                   Expanded(
                     child: IndexedStack(
-                      index: _selectedPage == 'music'
-                          ? 1
-                          : _selectedPage == 'characters'
-                          ? 2
-                          : _selectedPage == 'voice'
-                          ? 3
-                          : 0,
+                       index: _selectedPage == 'music'
+                           ? 1
+                           : _selectedPage == 'characters'
+                           ? 2
+                           : _selectedPage == 'voice'
+                           ? 3
+                            : _selectedPage == 'pdf'
+                            ? 4
+                            : _selectedPage == 'mapEditor'
+                            ? 5
+                            : 0,
                       children: [
                         SizedBox.expand(
                           child: compact
@@ -1485,6 +1798,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                     Expanded(
                                       child: _Board(
                                         characters: _characters,
+                                        fogReveals: _fogReveals,
                                         onMove: _moveCharacter,
                                         pings: _pings,
                                         onPing: _createMapPing,
@@ -1495,6 +1809,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                         onRefreshSession: () =>
                                             _loadSession(quiet: true),
                                         apiBase: _api,
+                                        campaignId: widget.access.campaignId,
+                                        token: widget.access.token,
                                         isMaster: _isMaster,
                                       ),
                                     ),
@@ -1516,6 +1832,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                     Expanded(
                                       child: _Board(
                                         characters: _characters,
+                                        fogReveals: _fogReveals,
                                         onMove: _moveCharacter,
                                         pings: _pings,
                                         onPing: _createMapPing,
@@ -1526,6 +1843,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                         onRefreshSession: () =>
                                             _loadSession(quiet: true),
                                         apiBase: _api,
+                                        campaignId: widget.access.campaignId,
+                                        token: widget.access.token,
                                         isMaster: _isMaster,
                                       ),
                                     ),
@@ -1546,12 +1865,21 @@ class _GameRoomPageState extends State<GameRoomPage> {
                         SizedBox.expand(
                           child: _MusicScreen(
                             apiBase: _api,
+                            campaignId: widget.access.campaignId,
+                            token: widget.access.token,
                             isMaster: _isMaster,
                           ),
                         ),
                         SizedBox.expand(
                           child: _CharacterManagerScreen(
                             apiBase: _api,
+                            access: widget.access,
+                            campaignId: widget.access.campaignId,
+                            token: widget.access.token,
+                            gameSystem: _gameSystem,
+                            systemDefinition: _systemDefinition,
+                            displayName: widget.access.displayName,
+                            isMaster: _isMaster,
                             characters: _characters,
                             onImported: () => _loadSession(quiet: true),
                           ),
@@ -1559,8 +1887,22 @@ class _GameRoomPageState extends State<GameRoomPage> {
                         SizedBox.expand(
                           child: VoiceScreen(
                             apiBase: _api,
-                            displayName: _isMaster ? 'Mestre' : 'Jogador',
+                            campaignId: widget.access.campaignId,
+                            token: widget.access.token,
+                            displayName: widget.access.displayName,
                           ),
+                        ),
+                        SizedBox.expand(
+                          child: _PdfEditorSessionScreen(access: widget.access, gameSystem: _gameSystem),
+                        ),
+                        SizedBox.expand(
+                          child: _isMaster
+                              ? MapEditorScreen(
+                                  apiBase: _api,
+                                  campaignId: widget.access.campaignId,
+                                  token: widget.access.token,
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ],
                     ),
@@ -1580,10 +1922,12 @@ class _NavigationRail extends StatelessWidget {
   const _NavigationRail({
     required this.compact,
     required this.selectedPage,
+    required this.isMaster,
     required this.onSelectPage,
   });
   final bool compact;
   final String selectedPage;
+  final bool isMaster;
   final ValueChanged<String> onSelectPage;
 
   @override
@@ -1645,6 +1989,21 @@ class _NavigationRail extends StatelessWidget {
           compact: compact,
           onTap: () => onSelectPage('characters'),
         ),
+        _NavItem(
+          icon: Icons.picture_as_pdf_outlined,
+          label: 'Documentos PDF',
+          active: selectedPage == 'pdf',
+          compact: compact,
+          onTap: () => onSelectPage('pdf'),
+        ),
+        if (isMaster)
+          _NavItem(
+            icon: Icons.map_outlined,
+            label: 'Criador de mapas',
+            active: selectedPage == 'mapEditor',
+            compact: compact,
+            onTap: () => onSelectPage('mapEditor'),
+          ),
         _NavItem(
           icon: Icons.library_music_outlined,
           label: 'Músicas',
@@ -1721,6 +2080,49 @@ class _SyndicateStandalonePage extends StatelessWidget {
       );
 }
 
+class _PdfEditorSessionScreen extends StatelessWidget {
+  const _PdfEditorSessionScreen({required this.access, required this.gameSystem});
+
+  final CampaignAccess access;
+  final String gameSystem;
+
+  @override
+  Widget build(BuildContext context) {
+    final isMaster = access.isMaster;
+    final role = isMaster ? 'master' : 'player';
+    final url = '${Uri.base.origin}/pdf-editor/editar-texto?rpgRole=$role'
+        '&campaignId=${Uri.encodeComponent(access.campaignId)}'
+        '&participantId=${Uri.encodeComponent(access.participantId)}'
+        '&campaignName=${Uri.encodeComponent(access.campaignName)}'
+        '&gameSystem=${Uri.encodeComponent(gameSystem)}';
+    final apiBase = kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
+    final viewKey = '${access.campaignId}-${access.participantId}';
+    return Column(
+      children: [
+        CampaignDocumentsPanel(
+          apiBase: apiBase,
+          access: access,
+          onOpenPdf: (fileName, bytes) =>
+              pdf_editor_frame.sendPdfToEditor(viewKey, fileName, bytes),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: pdf_editor_frame.buildPdfEditorFrame(
+                url,
+                isMaster: isMaster,
+                viewKey: viewKey,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.icon,
@@ -1784,8 +2186,8 @@ class _MusicTrack {
 }
 
 class _MusicScreen extends StatefulWidget {
-  const _MusicScreen({required this.apiBase, required this.isMaster});
-  final String apiBase;
+  const _MusicScreen({required this.apiBase, required this.campaignId, required this.token, required this.isMaster});
+  final String apiBase, campaignId, token;
   final bool isMaster;
 
   @override
@@ -1806,7 +2208,8 @@ class _MusicScreenState extends State<_MusicScreen> {
   bool _polling = false, _audioEnabled = false;
   String? _error;
 
-  String get _musicApi => '${widget.apiBase}/music';
+  String get _musicApi => '${widget.apiBase}/campaigns/${widget.campaignId}/music';
+  Map<String, String> get _authHeaders => {'Authorization': 'Bearer ${widget.token}'};
 
   @override
   void initState() {
@@ -1850,7 +2253,7 @@ class _MusicScreenState extends State<_MusicScreen> {
   Future<void> _loadLibrary({bool quiet = false}) async {
     try {
       final response = await http
-          .get(Uri.parse(_musicApi))
+          .get(Uri.parse(_musicApi), headers: _authHeaders)
           .timeout(const Duration(seconds: 6));
       if (response.statusCode != 200)
         throw Exception('A biblioteca respondeu ${response.statusCode}.');
@@ -1886,7 +2289,7 @@ class _MusicScreenState extends State<_MusicScreen> {
     _polling = true;
     try {
       final response = await http
-          .get(Uri.parse('$_musicApi/state'))
+          .get(Uri.parse('$_musicApi/state'), headers: _authHeaders)
           .timeout(const Duration(seconds: 4));
       if (response.statusCode == 200) {
         await _applyPlayback(
@@ -2022,7 +2425,7 @@ class _MusicScreenState extends State<_MusicScreen> {
       });
       final request =
           http.MultipartRequest('POST', Uri.parse('$_musicApi/upload'))
-            ..fields['role'] = 'Mestre'
+            ..headers['Authorization'] = 'Bearer ${widget.token}'
             ..files.add(
               http.MultipartFile.fromBytes('file', bytes, filename: file.name),
             );
@@ -2072,7 +2475,11 @@ class _MusicScreenState extends State<_MusicScreen> {
     try {
       final response = await http.post(
         Uri.parse('$_musicApi/state'),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          ..._authHeaders,
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${widget.token}',
+        },
         body: jsonEncode({
           'action': action,
           'role': 'Mestre',
@@ -2724,11 +3131,15 @@ class _TopBar extends StatelessWidget {
     required this.roomName,
     required this.gameSystem,
     required this.isMaster,
-    required this.onRoleChanged,
+    required this.displayName,
+    required this.inviteCode,
+    required this.members,
+    required this.onLeave,
   });
-  final String roomName, gameSystem;
+  final String roomName, gameSystem, displayName, inviteCode;
   final bool isMaster;
-  final ValueChanged<bool> onRoleChanged;
+  final int members;
+  final VoidCallback onLeave;
   @override
   Widget build(BuildContext context) => Container(
     height: 72,
@@ -2761,36 +3172,44 @@ class _TopBar extends StatelessWidget {
             ],
           ),
         ),
-        const Icon(Icons.circle, size: 8, color: _accent),
-        const SizedBox(width: 7),
-        const Text(
-          '4 online',
-          style: TextStyle(fontSize: 12, color: Colors.white70),
-        ),
-        const SizedBox(width: 16),
         Container(
-          height: 34,
-          padding: const EdgeInsets.all(3),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: _line),
+            color: const Color(0xFF272D21),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFF46513A)),
           ),
-          child: Row(
-            children: [
-              _RoleButton(
-                label: 'Mestre',
-                active: isMaster,
-                onTap: () => onRoleChanged(true),
-              ),
-              _RoleButton(
-                label: 'Jogador',
-                active: !isMaster,
-                onTap: () => onRoleChanged(false),
-              ),
-            ],
-          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(isMaster ? Icons.shield_outlined : Icons.person_outline, color: _accent, size: 17),
+            const SizedBox(width: 7),
+            Text(isMaster ? 'MESTRE' : 'JOGADOR', style: const TextStyle(fontSize: 10, letterSpacing: .8, color: _accent, fontWeight: FontWeight.bold)),
+          ]),
         ),
+        if (MediaQuery.sizeOf(context).width > 820) ...[
+          const SizedBox(width: 12),
+          Icon(Icons.groups_2_outlined, color: Colors.white54, size: 16),
+          const SizedBox(width: 5),
+          Text('$members na mesa', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+        ],
+        const SizedBox(width: 8),
+        if (isMaster)
+          Tooltip(
+            message: 'Copiar código de convite',
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: inviteCode));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Código da campanha copiado.')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.link, size: 15),
+              label: Text(inviteCode, style: const TextStyle(fontSize: 10, letterSpacing: 1.1)),
+              style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE9D8B2), side: const BorderSide(color: _line)),
+            ),
+          ),
         const SizedBox(width: 10),
         Container(
           width: 34,
@@ -2800,46 +3219,21 @@ class _TopBar extends StatelessWidget {
             color: const Color(0xFF42352A),
             borderRadius: BorderRadius.circular(11),
           ),
-          child: const Text(
-            'K',
-            style: TextStyle(
+          child: Text(
+            displayName.isEmpty ? '?' : displayName.substring(0, 1).toUpperCase(),
+            style: const TextStyle(
               fontWeight: FontWeight.bold,
               color: Color(0xFFE4B47B),
             ),
           ),
         ),
-      ],
-    ),
-  );
-}
-
-class _RoleButton extends StatelessWidget {
-  const _RoleButton({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(7),
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: active ? const Color(0xFF343B2A) : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          color: active ? _accent : Colors.white54,
-          fontWeight: FontWeight.w600,
+        const SizedBox(width: 7),
+        IconButton(
+          tooltip: 'Sair da campanha',
+          onPressed: onLeave,
+          icon: const Icon(Icons.logout_rounded, color: Colors.white54, size: 18),
         ),
-      ),
+      ],
     ),
   );
 }
@@ -2847,6 +3241,7 @@ class _RoleButton extends StatelessWidget {
 class _Board extends StatefulWidget {
   const _Board({
     required this.characters,
+    required this.fogReveals,
     required this.onMove,
     required this.pings,
     required this.onPing,
@@ -2856,9 +3251,13 @@ class _Board extends StatefulWidget {
     required this.onGridSettingsChanged,
     required this.onRefreshSession,
     required this.apiBase,
+    required this.campaignId,
+    required this.token,
     required this.isMaster,
   });
+
   final List<GameCharacter> characters;
+  final List<Offset> fogReveals;
   final Future<void> Function(GameCharacter, double, double) onMove;
   final List<_MapPingInfo> pings;
   final Future<void> Function(double, double, bool) onPing;
@@ -2867,7 +3266,7 @@ class _Board extends StatefulWidget {
   final int gridCellSize;
   final Future<void> Function(bool, int) onGridSettingsChanged;
   final Future<void> Function() onRefreshSession;
-  final String apiBase;
+  final String apiBase, campaignId, token;
   final bool isMaster;
 
   @override
@@ -2876,7 +3275,6 @@ class _Board extends StatefulWidget {
 
 class _BoardState extends State<_Board> {
   Timer? _mapRefreshTimer;
-  _MapImageInfo? _mapImage;
   MapEditorProject? _publishedProject;
   MapScenarioLibrary? _scenarioLibrary;
   String _lastMapFingerprint = '';
@@ -2886,6 +3284,59 @@ class _BoardState extends State<_Board> {
   double _tokenScale = 1;
   Offset _mapOffset = Offset.zero;
   Size _mapSize = Size.zero;
+
+  void _showCharacterSheet(GameCharacter character) {
+    showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: const Color(0xFF191C18),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(character.name, style: const TextStyle(color: Color(0xFFE9D8B2))),
+              const SizedBox(height: 3),
+              Text('${character.system} · ${_kindLabel(character.kind)}', style: const TextStyle(fontSize: 12, color: Colors.white54)),
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!character.canViewSheet)
+                    const Text('O mestre ainda não autorizou você a ver esta ficha completa.', style: TextStyle(color: Colors.white60))
+                  else ...[
+                    Text('${character.className} · Nível ${character.level} · PV ${character.hp}/${character.maxHp}'),
+                    const SizedBox(height: 12),
+                  ],
+                  if (character.canViewSheet && character.sheetFields.isEmpty)
+                    const Text('Esta ficha ainda não tem atributos detalhados.', style: TextStyle(color: Colors.white60))
+                  else if (character.canViewSheet)
+                    ...character.sheetFields.entries.map((field) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Expanded(child: Text(field.key, style: const TextStyle(color: Color(0xFFC8F169), fontWeight: FontWeight.w600))),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(field.value, style: const TextStyle(color: Colors.white70))),
+                          ]),
+                        )),
+                ],
+              ),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
+        ),
+      );
+  }
+
+  String _kindLabel(String kind) => switch (kind) {
+        'npc' => 'NPC',
+        'creature' => 'Criatura',
+        _ => 'Personagem',
+      };
 
   @override
   void initState() {
@@ -2903,18 +3354,22 @@ class _BoardState extends State<_Board> {
   Future<void> _loadMap({bool quiet = false}) async {
     try {
       final responses = await Future.wait([
-        http.get(Uri.parse('${widget.apiBase}/session/demo/map')),
-        http.get(Uri.parse('${widget.apiBase}/map-editor/published')),
-        http.get(Uri.parse('${widget.apiBase}/map-editor/scenarios')),
+        http.get(
+          Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/published'),
+          headers: {'Authorization': 'Bearer ${widget.token}'},
+        ),
+        http.get(
+          Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios'),
+          headers: {'Authorization': 'Bearer ${widget.token}'},
+        ),
       ]);
-      final mapResponse = responses[0];
-      final projectResponse = responses[1];
-      final scenariosResponse = responses[2];
-      final map = mapResponse.statusCode == 200 && mapResponse.body.trim().isNotEmpty
-          ? _MapImageInfo(jsonDecode(mapResponse.body) as Map<String, dynamic>)
+      final projectResponse = responses[0];
+      final scenariosResponse = responses[1];
+      final decodedProject = projectResponse.statusCode == 200 && projectResponse.body.trim().isNotEmpty
+          ? jsonDecode(projectResponse.body)
           : null;
-      final project = projectResponse.statusCode == 200 && projectResponse.body.trim().isNotEmpty
-          ? MapEditorProject.fromJson(jsonDecode(projectResponse.body) as Map<String, dynamic>)
+      final project = decodedProject is Map<String, dynamic>
+          ? MapEditorProject.fromJson(decodedProject)
           : null;
       if (scenariosResponse.statusCode != 200) {
         throw Exception('Não consegui carregar a biblioteca de cenários.');
@@ -2922,8 +3377,7 @@ class _BoardState extends State<_Board> {
       final scenarioLibrary = MapScenarioLibrary.fromJson(
         jsonDecode(scenariosResponse.body) as Map<String, dynamic>,
       );
-      final fingerprint =
-          '${map?.id ?? ''}|${projectResponse.body}|${scenariosResponse.body}';
+      final fingerprint = '${projectResponse.body}|${scenariosResponse.body}';
       if (!mounted || fingerprint == _lastMapFingerprint) return;
       _lastMapFingerprint = fingerprint;
       setState(() {
@@ -2932,7 +3386,6 @@ class _BoardState extends State<_Board> {
           _mapZoom = 1;
           _mapOffset = Offset.zero;
         }
-        _mapImage = map;
         _publishedProject = project;
         _scenarioLibrary = scenarioLibrary;
       });
@@ -2950,8 +3403,8 @@ class _BoardState extends State<_Board> {
     if (action == null) return;
     try {
       final response = await http.post(
-        Uri.parse('${widget.apiBase}/map-editor/published/elements/${element.id}/interact'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/published/elements/${element.id}/interact'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${widget.token}'},
         body: jsonEncode({'role': widget.isMaster ? 'Mestre' : 'Jogador', 'action': action}),
       );
       final body = jsonDecode(response.body);
@@ -2974,7 +3427,8 @@ class _BoardState extends State<_Board> {
     Widget content;
     if (element.kind == 'asset' && element.assetId != null) {
       content = Image.network(
-        '${widget.apiBase}/map-editor/assets/${element.assetId}',
+        '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets/${element.assetId}',
+        headers: {'Authorization': 'Bearer ${widget.token}'},
         fit: BoxFit.contain,
         errorBuilder: (context, error, stackTrace) => const Icon(Icons.broken_image_outlined, color: Colors.white54),
       );
@@ -2986,6 +3440,15 @@ class _BoardState extends State<_Board> {
       );
     } else if (element.kind == 'light') {
       content = Icon(Icons.lightbulb, color: element.isOn ? _accent : Colors.white38, size: 37);
+    } else if (element.kind == 'furniture') {
+      final icon = switch (element.name.toLowerCase()) {
+        'cadeira' => Icons.chair_outlined,
+        'cama' => Icons.bed_outlined,
+        'estante' => Icons.inventory_2_outlined,
+        'baú' => Icons.all_inbox_outlined,
+        _ => Icons.table_restaurant_outlined,
+      };
+      content = Icon(icon, color: const Color(0xFFC7AE86), size: 36);
     } else {
       content = Icon(element.kind == 'tree' ? Icons.park : Icons.house, color: element.kind == 'tree' ? const Color(0xFF83A973) : const Color(0xFFB9A98B), size: 38);
     }
@@ -3008,7 +3471,7 @@ class _BoardState extends State<_Board> {
                 ? [BoxShadow(color: _accent.withValues(alpha: .7), blurRadius: 28, spreadRadius: 7)]
                 : const [],
           ),
-          child: content,
+          child: Transform.rotate(angle: element.rotation * 3.141592653589793 / 180, child: content),
         ),
       ),
     );
@@ -3063,7 +3526,8 @@ class _BoardState extends State<_Board> {
       builder: (_) => _ScenarioLibraryDialog(
         library: _scenarioLibrary ??
             const MapScenarioLibrary(scenarios: [], activeScenarioId: null),
-        assetBase: '${widget.apiBase}/map-editor/assets',
+        assetBase: '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets',
+        assetHeaders: {'Authorization': 'Bearer ${widget.token}'},
         isMaster: widget.isMaster,
         currentCellSize: widget.gridCellSize,
         columns: columns,
@@ -3109,8 +3573,9 @@ class _BoardState extends State<_Board> {
 
       final request = http.MultipartRequest(
         'POST',
-        Uri.parse('${widget.apiBase}/map-editor/scenarios'),
+        Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios'),
       )
+        ..headers['Authorization'] = 'Bearer ${widget.token}'
         ..fields['role'] = 'Mestre'
         ..fields['name'] = details.name
         ..fields['gridCellSize'] = '${details.gridCellSize}'
@@ -3147,8 +3612,8 @@ class _BoardState extends State<_Board> {
     if (!widget.isMaster) return;
     try {
       final response = await http.post(
-        Uri.parse('${widget.apiBase}/map-editor/scenarios/$id/use'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios/$id/use'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${widget.token}'},
         body: jsonEncode({'role': 'Mestre'}),
       );
       final body = jsonDecode(response.body);
@@ -3177,8 +3642,8 @@ class _BoardState extends State<_Board> {
     if (!widget.isMaster) return;
     try {
       final response = await http.delete(
-        Uri.parse('${widget.apiBase}/map-editor/scenarios/$id'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse('${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios/$id'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${widget.token}'},
         body: jsonEncode({'role': 'Mestre'}),
       );
       if (response.statusCode >= 400) {
@@ -3472,9 +3937,7 @@ class _BoardState extends State<_Board> {
                     ? 'MAPA · ${_scenarioLibrary!.activeScenario!.name}'
                     : _publishedProject != null
                     ? 'MAPA · ${_publishedProject!.name}'
-                    : _mapImage == null
-                        ? 'MAPA DA SESSÃO'
-                        : 'MAPA · ${_mapImage!.name}',
+                    : 'MAPA DA CAMPANHA',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.bold),
@@ -3565,36 +4028,37 @@ class _BoardState extends State<_Board> {
                     Positioned.fill(
                       child: ClipRect(
                         child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onPanUpdate: (details) => _panMap(details.delta),
-                            onDoubleTapDown: (details) =>
-                                _doubleTapPosition = details.localPosition,
-                            onDoubleTap: () => _changeMapZoomAt(
-                              1.5,
-                              _doubleTapPosition ??
-                                  Offset(
-                                    _mapSize.width / 2,
-                                    _mapSize.height / 2,
-                                  ),
-                            ),
-                            child: Transform.translate(
-                              offset: _mapOffset,
-                              child: Transform.scale(
-                                scale: _mapZoom,
-                                alignment: Alignment.center,
-                                child: SizedBox(
-                                  width: w,
-                                  height: h,
-                                  child: Stack(children: [
-                                    if (backgroundAssetId != null)
-                                      Positioned.fill(
-                                        child: Image.network(
-                                          '${widget.apiBase}/map-editor/assets/$backgroundAssetId',
-                                          fit: BoxFit.contain,
-                                          errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
-                                        ),
-                                      )
-                                    else if (_mapImage == null)
+                          behavior: HitTestBehavior.opaque,
+                          onPanUpdate: (details) => _panMap(details.delta),
+                          onDoubleTapDown: (details) =>
+                              _doubleTapPosition = details.localPosition,
+                          onDoubleTap: () => _changeMapZoomAt(
+                            1.5,
+                            _doubleTapPosition ??
+                                Offset(
+                                  _mapSize.width / 2,
+                                  _mapSize.height / 2,
+                                ),
+                          ),
+                          child: Transform.translate(
+                            offset: _mapOffset,
+                            child: Transform.scale(
+                              scale: _mapZoom,
+                              alignment: Alignment.center,
+                              child: SizedBox(
+                                width: w,
+                                height: h,
+                                child: Stack(children: [
+                                  if (backgroundAssetId != null)
+                                    Positioned.fill(
+                                      child: Image.network(
+                                        '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets/$backgroundAssetId',
+                                        headers: {'Authorization': 'Bearer ${widget.token}'},
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
+                                      ),
+                                    )
+                                  else
                                     const Positioned.fill(
                                       child: DecoratedBox(
                                         decoration: BoxDecoration(
@@ -3605,22 +4069,13 @@ class _BoardState extends State<_Board> {
                                           ),
                                         ),
                                       ),
-                                    )
-                                  else
-                                    Positioned.fill(
-                                      child: Image.network(
-                                        '${widget.apiBase}/session/demo/map/image?v=${Uri.encodeComponent(_mapImage!.id)}',
-                                        fit: BoxFit.contain,
-                                        errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
-                                      ),
                                     ),
-                                  if (_mapImage != null || backgroundAssetId != null)
+                                  if (backgroundAssetId != null)
                                     Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: .12))),
                                   Positioned.fill(
                                     child: CustomPaint(
                                       painter: _MapPainter(
-                                        showPath: _mapImage == null &&
-                                            _publishedProject == null &&
+                                        showPath: _publishedProject == null &&
                                             activeScenario == null,
                                         showGrid: widget.gridActive,
                                         cellSize: widget.gridCellSize,
@@ -3632,8 +4087,7 @@ class _BoardState extends State<_Board> {
                                   ...?_publishedProject?.elements
                                       .where((element) => element.kind == 'light' && element.isOn)
                                       .map((element) => _sessionLightGlow(element, w, h)),
-                                  if (_mapImage == null &&
-                                      _publishedProject == null &&
+                                  if (_publishedProject == null &&
                                       activeScenario == null) ...[
                                     Positioned(left: w * .07, top: h * .18, child: const _MapDecoration(icon: Icons.account_tree_outlined, text: 'RUÍNAS ANTIGAS')),
                                     Positioned(right: w * .09, bottom: h * .16, child: const _MapDecoration(icon: Icons.local_fire_department_outlined, text: 'FOGO ETERNO')),
@@ -3649,6 +4103,18 @@ class _BoardState extends State<_Board> {
                                     ),
                                   ],
                                   ...?_publishedProject?.elements.map((element) => _sessionMapElement(element, w, h)),
+                                  if (_publishedProject?.fogEnabled == true && !widget.isMaster)
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: CustomPaint(
+                                          painter: _FogPainter(
+                                            revealPoints: widget.fogReveals,
+                                            opacity: _publishedProject!.fogOpacity,
+                                            visionRadius: _publishedProject!.visionRadius,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                 ]),
                                 ),
                               ),
@@ -3661,6 +4127,8 @@ class _BoardState extends State<_Board> {
                         left: _screenMapX(w, character.x) - 32,
                         top: _screenMapY(h, character.y) - 32,
                         child: GestureDetector(
+                          onSecondaryTap: () => _showCharacterSheet(character),
+                          onLongPress: () => _showCharacterSheet(character),
                           onPanUpdate: (details) {
                             final box = context.findRenderObject() as RenderBox;
                             final local = box.globalToLocal(
@@ -3720,9 +4188,7 @@ class _BoardState extends State<_Board> {
                         ),
                       ),
                     ),
-                    if (_mapImage == null &&
-                        _publishedProject == null &&
-                        activeScenario == null)
+                    if (_publishedProject == null && activeScenario == null)
                       const Positioned(left: 12, top: 12, child: _MapDecoration(icon: Icons.map_outlined, text: 'PUBLIQUE UM MAPA NA TELA INICIAL')),
                     Positioned(
                       right: 12,
@@ -4090,6 +4556,7 @@ class _ScenarioLibraryDialog extends StatefulWidget {
   const _ScenarioLibraryDialog({
     required this.library,
     required this.assetBase,
+    required this.assetHeaders,
     required this.isMaster,
     required this.currentCellSize,
     required this.columns,
@@ -4101,6 +4568,7 @@ class _ScenarioLibraryDialog extends StatefulWidget {
 
   final MapScenarioLibrary library;
   final String assetBase;
+  final Map<String, String> assetHeaders;
   final bool isMaster;
   final int currentCellSize;
   final int columns;
@@ -4254,6 +4722,7 @@ class _ScenarioLibraryDialogState extends State<_ScenarioLibraryDialog> {
                         return _ScenarioCard(
                           scenario: scenario,
                           imageUrl: '${widget.assetBase}/${scenario.assetId}',
+                          imageHeaders: widget.assetHeaders,
                           isActive: scenario.id == _activeScenarioId,
                           isMaster: widget.isMaster,
                           onUse: () => _useScenario(scenario),
@@ -4279,6 +4748,7 @@ class _ScenarioCard extends StatefulWidget {
   const _ScenarioCard({
     required this.scenario,
     required this.imageUrl,
+    required this.imageHeaders,
     required this.isActive,
     required this.isMaster,
     required this.onUse,
@@ -4287,6 +4757,7 @@ class _ScenarioCard extends StatefulWidget {
 
   final MapScenario scenario;
   final String imageUrl;
+  final Map<String, String> imageHeaders;
   final bool isActive;
   final bool isMaster;
   final VoidCallback onUse;
@@ -4321,6 +4792,7 @@ class _ScenarioCardState extends State<_ScenarioCard> {
             children: [
               Image.network(
                 widget.imageUrl,
+                headers: widget.imageHeaders,
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) => const Center(
                   child: Icon(Icons.broken_image_outlined, color: Colors.white38),
@@ -4530,6 +5002,30 @@ class _MapPainter extends CustomPainter {
       oldDelegate.roads != roads;
 }
 
+class _FogPainter extends CustomPainter {
+  const _FogPainter({required this.revealPoints, required this.opacity, required this.visionRadius});
+  final List<Offset> revealPoints;
+  final double opacity;
+  final double visionRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    canvas.saveLayer(bounds, Paint());
+    canvas.drawRect(bounds, Paint()..color = Color.fromRGBO(5, 7, 6, opacity));
+    final clear = Paint()..blendMode = BlendMode.clear;
+    final radius = size.shortestSide * visionRadius;
+    for (final point in revealPoints) {
+      canvas.drawCircle(Offset(size.width * point.dx / 100, size.height * point.dy / 100), radius, clear);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _FogPainter oldDelegate) =>
+      oldDelegate.revealPoints != revealPoints || oldDelegate.opacity != opacity || oldDelegate.visionRadius != visionRadius;
+}
+
 class _MapDecoration extends StatelessWidget {
   const _MapDecoration({required this.icon, required this.text});
   final IconData icon;
@@ -4577,15 +5073,25 @@ class _MapToken extends StatelessWidget {
               ),
             ],
           ),
-          child: Icon(
-            character.id == 'aria'
-                ? Icons.visibility
-                : character.id == 'bram'
-                ? Icons.shield_outlined
-                : Icons.auto_awesome,
-            color: const Color(0xFF211F1A),
-            size: 22,
-          ),
+          child: character.tokenImage != null
+              ? ClipOval(
+                  child: Image.memory(
+                    base64Decode(character.tokenImage!),
+                    width: 46,
+                    height: 46,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Icon(Icons.person, color: const Color(0xFF211F1A), size: 22),
+                  ),
+                )
+              : Icon(
+                  character.id == 'aria'
+                      ? Icons.visibility
+                      : character.id == 'bram'
+                          ? Icons.shield_outlined
+                          : Icons.auto_awesome,
+                  color: const Color(0xFF211F1A),
+                  size: 22,
+                ),
         ),
         const SizedBox(height: 4),
         Container(
@@ -4703,7 +5209,9 @@ class _CharacterList extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
     padding: EdgeInsets.fromLTRB(compact ? 9 : 15, 0, compact ? 9 : 15, 10),
     children: characters.map((character) {
-      final ratio = character.hp / character.maxHp;
+      final ratio = character.canViewSheet && character.maxHp > 0
+          ? character.hp / character.maxHp
+          : 0.0;
       return Container(
         margin: const EdgeInsets.only(bottom: 7),
         padding: EdgeInsets.all(compact ? 8 : 10),
@@ -4721,7 +5229,12 @@ class _CharacterList extends StatelessWidget {
                 color: character.color.withValues(alpha: .2),
                 borderRadius: BorderRadius.circular(9),
               ),
-              child: Icon(Icons.person, size: 18, color: character.color),
+              child: character.tokenImage == null
+                  ? Icon(Icons.person, size: 18, color: character.color)
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: Image.memory(base64Decode(character.tokenImage!), fit: BoxFit.cover),
+                    ),
             ),
             const SizedBox(width: 9),
             Expanded(
@@ -4736,27 +5249,32 @@ class _CharacterList extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Nv. ${character.level} · ${character.className}',
+                    character.canViewSheet
+                        ? 'Nv. ${character.level} · ${character.className}'
+                        : 'Ficha privada',
                     style: const TextStyle(fontSize: 10, color: Colors.white54),
                   ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(5),
-                    child: LinearProgressIndicator(
-                      value: ratio,
-                      minHeight: 4,
-                      backgroundColor: const Color(0xFF343832),
-                      color: ratio < .35 ? const Color(0xFFE27D6F) : _accent,
+                  if (character.canViewSheet) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 4,
+                        backgroundColor: const Color(0xFF343832),
+                        color: ratio < .35 ? const Color(0xFFE27D6F) : _accent,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              '${character.hp}/${character.maxHp}',
-              style: const TextStyle(fontSize: 10, color: Colors.white70),
-            ),
+            if (character.canViewSheet)
+              Text(
+                '${character.hp}/${character.maxHp}',
+                style: const TextStyle(fontSize: 10, color: Colors.white70),
+              ),
           ],
         ),
       );

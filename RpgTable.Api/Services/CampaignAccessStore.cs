@@ -1,0 +1,631 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Text.Json;
+using System.Globalization;
+using RpgTable.Api.Models;
+
+namespace RpgTable.Api.Services;
+
+public sealed class CampaignAccessStore
+{
+    private const int PasswordIterations = 210_000;
+    private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(12);
+    private static readonly char[] InviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly object _gate = new();
+    private readonly string _storagePath;
+    private readonly List<CampaignRecord> _campaigns;
+    private readonly Dictionary<string, VoiceTicketRecord> _voiceTickets = new();
+
+    public CampaignAccessStore(IWebHostEnvironment environment, IConfiguration configuration)
+    {
+        var configuredDirectory = configuration["Campaigns:StorageDirectory"];
+        var directory = string.IsNullOrWhiteSpace(configuredDirectory)
+            ? Path.Combine(environment.ContentRootPath, "App_Data", "campaigns")
+            : Path.GetFullPath(configuredDirectory);
+        Directory.CreateDirectory(directory);
+        _storagePath = Path.Combine(directory, "campaigns.json");
+        _campaigns = ReadCampaigns();
+    }
+
+    public (bool Success, string? Error, CampaignAccessDto? Access) Create(CreateCampaignRequest request)
+    {
+        var name = Clean(request.Name, 100);
+        var masterName = Clean(request.MasterName, 60);
+        if (name.Length < 2) return (false, "O nome da campanha precisa ter pelo menos 2 caracteres.", null);
+        if (masterName.Length < 2) return (false, "O nome do mestre precisa ter pelo menos 2 caracteres.", null);
+        if (request.Password is null || request.Password.Length is < 8 or > 128)
+            return (false, "A senha do mestre deve ter entre 8 e 128 caracteres.", null);
+        string? systemDefinition = null;
+        if (!string.IsNullOrWhiteSpace(request.SystemDefinition))
+        {
+            if (request.SystemDefinition.Length > 200_000)
+                return (false, "A definição do Sindicato é grande demais.", null);
+            try
+            {
+                using var definition = JsonDocument.Parse(request.SystemDefinition);
+                if (definition.RootElement.ValueKind != JsonValueKind.Object ||
+                    !definition.RootElement.TryGetProperty("attributes", out var attributes) ||
+                    attributes.ValueKind != JsonValueKind.Array)
+                    return (false, "A definição do sistema do Sindicato não contém atributos válidos.", null);
+                systemDefinition = JsonSerializer.Serialize(definition.RootElement, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                return (false, "A definição do Sindicato não é JSON válido.", null);
+            }
+        }
+
+        lock (_gate)
+        {
+            var salt = RandomNumberGenerator.GetBytes(16);
+            var campaign = new CampaignRecord
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = name,
+                GameSystem = Clean(request.GameSystem, 80) is { Length: > 0 } system ? system : "D&D 5e",
+                SystemDefinition = systemDefinition,
+                InviteCode = CreateInviteCode(),
+                PasswordSalt = Convert.ToBase64String(salt),
+                PasswordHash = HashPassword(request.Password, salt),
+                CreatedAt = DateTimeOffset.UtcNow,
+                Members =
+                [
+                    new MemberRecord
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        DisplayName = masterName,
+                        Role = "Mestre",
+                        JoinedAt = DateTimeOffset.UtcNow,
+                    },
+                ],
+                Activity =
+                [
+                    new ActivityDto(Guid.NewGuid().ToString("N"), "A campanha foi criada", "agora", "spark"),
+                ],
+            };
+
+            var token = IssueToken(campaign, campaign.Members[0]);
+            _campaigns.Add(campaign);
+            Persist();
+            return (true, null, ToAccess(campaign, campaign.Members[0], token));
+        }
+    }
+
+    public (bool Success, string? Error, CampaignAccessDto? Access) Join(JoinCampaignRequest request)
+    {
+        var inviteCode = Clean(request.InviteCode, 12).ToUpperInvariant();
+        var playerName = Clean(request.PlayerName, 60);
+        if (inviteCode.Length < 6) return (false, "Digite o código de convite da campanha.", null);
+        if (playerName.Length < 2) return (false, "O nome do jogador precisa ter pelo menos 2 caracteres.", null);
+
+        lock (_gate)
+        {
+            var campaign = _campaigns.FirstOrDefault(item =>
+                string.Equals(item.InviteCode, inviteCode, StringComparison.OrdinalIgnoreCase));
+            if (campaign is null) return (false, "Não encontrei uma campanha com esse código.", null);
+            if (campaign.Members.Any(member => string.Equals(member.DisplayName, playerName, StringComparison.OrdinalIgnoreCase)))
+                return (false, "Esse nome já está sendo usado nesta campanha. Escolha outro.", null);
+            if (campaign.Members.Count >= 32) return (false, "A campanha já atingiu o limite de 32 participantes.", null);
+
+            var member = new MemberRecord
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                DisplayName = playerName,
+                Role = "Jogador",
+                JoinedAt = DateTimeOffset.UtcNow,
+            };
+            var token = IssueToken(campaign, member);
+            campaign.Members.Add(member);
+            AddActivity(campaign, $"{playerName} entrou na campanha", "person");
+            Persist();
+            return (true, null, ToAccess(campaign, member, token));
+        }
+    }
+
+    public (bool Success, string? Error, CampaignAccessDto? Access) LoginMaster(MasterCampaignLoginRequest request)
+    {
+        var inviteCode = Clean(request.InviteCode, 12).ToUpperInvariant();
+        lock (_gate)
+        {
+            var campaign = _campaigns.FirstOrDefault(item =>
+                string.Equals(item.InviteCode, inviteCode, StringComparison.OrdinalIgnoreCase));
+            if (campaign is null) return (false, "Código ou senha inválidos.", null);
+
+            var master = campaign.Members.FirstOrDefault(member => member.Role == "Mestre");
+            if (master is null || !VerifyPassword(request.Password, campaign.PasswordSalt, campaign.PasswordHash))
+                return (false, "Código ou senha inválidos.", null);
+
+            var token = IssueToken(campaign, master);
+            Persist();
+            return (true, null, ToAccess(campaign, master, token));
+        }
+    }
+
+    public CampaignIdentity? Resolve(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 256) return null;
+        var tokenHash = HashToken(token);
+        lock (_gate)
+        {
+            foreach (var campaign in _campaigns)
+            {
+                var access = campaign.Tokens.FirstOrDefault(item =>
+                    item.ExpiresAt > DateTimeOffset.UtcNow &&
+                    CryptographicOperations.FixedTimeEquals(
+                        Convert.FromHexString(item.TokenHash),
+                        Convert.FromHexString(tokenHash)));
+                if (access is null) continue;
+                var member = campaign.Members.FirstOrDefault(item => item.Id == access.MemberId);
+                if (member is null) return null;
+                return new CampaignIdentity(campaign.Id, campaign.Name, campaign.InviteCode,
+                    member.Id, member.DisplayName, member.Role);
+            }
+            return null;
+        }
+    }
+
+    public bool Revoke(string? token, string campaignId)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 256) return false;
+        var tokenHash = HashToken(token);
+        lock (_gate)
+        {
+            var campaign = _campaigns.FirstOrDefault(item => item.Id == campaignId);
+            if (campaign is null) return false;
+            var removed = campaign.Tokens.RemoveAll(item => string.Equals(item.TokenHash, tokenHash, StringComparison.Ordinal)) > 0;
+            if (removed) Persist();
+            return removed;
+        }
+    }
+
+    public CampaignSummaryDto? GetSummary(string campaignId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = _campaigns.FirstOrDefault(item => item.Id == campaignId && item.Id == identity.CampaignId);
+            if (campaign is null) return null;
+            var member = campaign.Members.FirstOrDefault(item => item.Id == identity.ParticipantId);
+            if (member is null) return null;
+            RemoveExpiredPings(campaign);
+            return new CampaignSummaryDto(campaign.Id, campaign.Name, campaign.InviteCode,
+                member.Id, member.DisplayName, member.Role, campaign.Members.Count);
+        }
+    }
+
+    public IReadOnlyList<CampaignMemberDto>? GetMembers(string campaignId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            return campaign?.Members.Select(member =>
+                new CampaignMemberDto(member.Id, member.DisplayName, member.Role)).ToArray();
+        }
+    }
+
+    public bool IsPlayer(string campaignId, string participantId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            return campaign?.Members.Any(member => member.Id == participantId && member.Role == "Jogador") == true;
+        }
+    }
+
+    public VoiceTicketDto? CreateVoiceTicket(string campaignId, string bearerToken)
+    {
+        var identity = Resolve(bearerToken);
+        if (identity is null || identity.CampaignId != campaignId) return null;
+        var ticket = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        lock (_gate)
+        {
+            _voiceTickets[ticket] = new VoiceTicketRecord(identity, DateTimeOffset.UtcNow.AddMinutes(1));
+        }
+        return new VoiceTicketDto(ticket, identity.CampaignId, identity.DisplayName, identity.Role);
+    }
+
+    public CampaignIdentity? ConsumeVoiceTicket(string ticket)
+    {
+        if (string.IsNullOrWhiteSpace(ticket) || ticket.Length > 128) return null;
+        lock (_gate)
+        {
+            foreach (var expired in _voiceTickets.Where(item => item.Value.ExpiresAt <= DateTimeOffset.UtcNow).Select(item => item.Key).ToArray())
+                _voiceTickets.Remove(expired);
+            if (!_voiceTickets.Remove(ticket, out var record) || record.ExpiresAt <= DateTimeOffset.UtcNow) return null;
+            return record.Identity;
+        }
+    }
+
+    public SessionDto? GetSession(string campaignId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return null;
+            var member = campaign.Members.FirstOrDefault(item => item.Id == identity.ParticipantId);
+            if (member is null) return null;
+
+            var isMaster = member.Role == "Mestre";
+            var visibleCharacters = campaign.Characters.Select(character =>
+            {
+                var canView = isMaster || character.VisibleToPlayers ||
+                    string.Equals(character.Player, member.DisplayName, StringComparison.OrdinalIgnoreCase);
+                return character with
+                {
+                    SheetFields = canView ? character.SheetFields : null,
+                    CanViewSheet = canView,
+                };
+            }).ToArray();
+
+            return new SessionDto(campaign.Id, campaign.Name, campaign.InviteCode, campaign.GameSystem,
+                campaign.Members.Count, visibleCharacters, campaign.Activity.ToArray(),
+                campaign.Pings.ToArray(), campaign.GridActive, campaign.GridCellSize,
+                isMaster ? campaign.FogReveals.ToArray() : campaign.FogReveals
+                    .Where(reveal => reveal.ParticipantId == member.Id).ToArray(),
+                campaign.SystemDefinition);
+        }
+    }
+
+    public (bool Success, string? Error, CharacterDto? Character) ImportCharacter(
+        string campaignId, CampaignIdentity identity, CharacterImportRequest request)
+    {
+        var name = Clean(request.Name, 100);
+        if (name.Length < 1) return (false, "A ficha precisa ter um nome.", null);
+        var kind = NormalizeKind(request.Kind);
+        if (kind is null) return (false, "Escolha personagem, NPC ou criatura.", null);
+        if (identity.Role != "Mestre" && kind != "character")
+            return (false, "Somente o mestre pode criar fichas de NPCs e criaturas.", null);
+        if (!IsValidTokenImage(request.TokenImage))
+            return (false, "A imagem do token deve ser PNG e ter no máximo 2 MB.", null);
+
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            if (campaign.Characters.Any(character => string.Equals(character.Name, name, StringComparison.OrdinalIgnoreCase)))
+                return (false, "Já existe uma ficha com esse nome nesta campanha.", null);
+
+            var fields = (request.SheetFields ?? new Dictionary<string, string>())
+                .Where(field => !string.IsNullOrWhiteSpace(field.Key))
+                .Take(100)
+                .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 2_000));
+            var palette = new[] { "#D6A66A", "#8BA7C7", "#A991D4", "#8FC4A0", "#D78484", "#D6C36A" };
+            var player = identity.Role == "Mestre"
+                ? (Clean(request.Player, 60) is { Length: > 0 } owner ? owner : "Mestre")
+                : identity.DisplayName;
+            var character = new CharacterDto(
+                Guid.NewGuid().ToString("N"), name, player,
+                Clean(request.ClassName, 80) is { Length: > 0 } className ? className : kind switch
+                {
+                    "npc" => "NPC",
+                    "creature" => "Criatura",
+                    _ => "Aventureiro",
+                },
+                Math.Clamp(request.Level, 1, 100), Math.Clamp(request.Hp, 0, 100_000),
+                Math.Clamp(request.MaxHp, 1, 100_000),
+                15 + (campaign.Characters.Count * 17 % 70), 20 + (campaign.Characters.Count * 23 % 60),
+                palette[campaign.Characters.Count % palette.Length], fields,
+                Clean(request.System, 80) is { Length: > 0 } system ? system : campaign.GameSystem,
+                kind, identity.Role == "Mestre" && request.VisibleToPlayers,
+                true, request.TokenImage);
+            campaign.Characters.Add(character);
+            AddRevealForOwner(campaign, character, character.X, character.Y);
+            AddActivity(campaign, $"{name} foi adicionado à campanha", "person");
+            Persist();
+            return (true, null, character);
+        }
+    }
+
+    public (bool Success, string? Error, CharacterDto? Character) UpdateCharacter(
+        string campaignId, string characterId, CampaignIdentity identity, CharacterImportRequest request)
+    {
+        var name = Clean(request.Name, 100);
+        if (name.Length == 0) return (false, "A ficha precisa ter um nome.", null);
+        var kind = NormalizeKind(request.Kind);
+        if (kind is null) return (false, "Escolha personagem, NPC ou criatura.", null);
+        if (identity.Role != "Mestre" && kind != "character")
+            return (false, "Jogadores só podem editar fichas de personagens.", null);
+        if (!IsValidTokenImage(request.TokenImage))
+            return (false, "A imagem do token deve ser PNG e ter no máximo 2 MB.", null);
+
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            var index = campaign.Characters.FindIndex(character => character.Id == characterId);
+            if (index < 0) return (false, "Ficha não encontrada.", null);
+            var current = campaign.Characters[index];
+            if (identity.Role != "Mestre" &&
+                !string.Equals(current.Player, identity.DisplayName, StringComparison.OrdinalIgnoreCase))
+                return (false, "Jogadores só podem editar a ficha do próprio personagem.", null);
+            if (campaign.Characters.Any(character => character.Id != characterId &&
+                string.Equals(character.Name, name, StringComparison.OrdinalIgnoreCase)))
+                return (false, "Já existe uma ficha com esse nome nesta campanha.", null);
+
+            var fields = (request.SheetFields ?? new Dictionary<string, string>())
+                .Where(field => !string.IsNullOrWhiteSpace(field.Key))
+                .Take(100)
+                .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 2_000));
+            var updated = current with
+            {
+                Name = name,
+                Player = identity.Role == "Mestre"
+                    ? (Clean(request.Player, 60) is { Length: > 0 } owner ? owner : current.Player)
+                    : identity.DisplayName,
+                ClassName = Clean(request.ClassName, 80),
+                Level = Math.Clamp(request.Level, 1, 100),
+                Hp = Math.Clamp(request.Hp, 0, 100_000),
+                MaxHp = Math.Clamp(request.MaxHp, 1, 100_000),
+                SheetFields = fields,
+                System = Clean(request.System, 80) is { Length: > 0 } system ? system : campaign.GameSystem,
+                Kind = kind,
+                VisibleToPlayers = identity.Role == "Mestre" ? request.VisibleToPlayers : current.VisibleToPlayers,
+                TokenImage = request.TokenImage ?? current.TokenImage,
+            };
+            campaign.Characters[index] = updated;
+            AddActivity(campaign, $"A ficha de {name} foi atualizada", "person");
+            Persist();
+            return (true, null, updated);
+        }
+    }
+
+    public (bool Success, string? Error, CharacterDto? Character) MoveCharacter(
+        string campaignId, string characterId, CampaignIdentity identity, MoveCharacterRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            var index = campaign.Characters.FindIndex(item => item.Id == characterId);
+            if (index < 0) return (false, "Personagem não encontrado.", null);
+            var character = campaign.Characters[index];
+            if (identity.Role != "Mestre" &&
+                !string.Equals(character.Player, identity.DisplayName, StringComparison.OrdinalIgnoreCase))
+                return (false, "Jogadores só podem mover o próprio token.", null);
+
+            var moved = character with { X = Math.Clamp(request.X, 5, 95), Y = Math.Clamp(request.Y, 8, 92) };
+            campaign.Characters[index] = moved;
+            AddRevealForOwner(campaign, moved, moved.X, moved.Y);
+            AddActivity(campaign, $"{character.Name} se moveu no mapa", "move");
+            Persist();
+            return (true, null, moved);
+        }
+    }
+
+    public (bool Success, string? Error, RollResult? Result) Roll(
+        string campaignId, CampaignIdentity identity, RollRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Notation))
+            return (false, "Digite uma rolagem como d20 ou 2d6.", null);
+        var match = Regex.Match(request.Notation.Trim(),
+            @"^(?<count>\d{0,2})d(?<sides>\d{1,3})(?<mod>[+-]\d+)?$", RegexOptions.IgnoreCase);
+        if (!match.Success) return (false, "Use uma rolagem como d20, 2d6 ou d20+3.", null);
+        var count = string.IsNullOrEmpty(match.Groups["count"].Value) ? 1 : int.Parse(match.Groups["count"].Value, CultureInfo.InvariantCulture);
+        var sides = int.Parse(match.Groups["sides"].Value, CultureInfo.InvariantCulture);
+        var modifier = string.IsNullOrEmpty(match.Groups["mod"].Value) ? 0 : int.Parse(match.Groups["mod"].Value, CultureInfo.InvariantCulture);
+        if (count is < 1 or > 20 || sides is < 2 or > 1000 || Math.Abs(modifier) > 1000)
+            return (false, "A rolagem deve ter até 20 dados, com lados entre 2 e 1000.", null);
+
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            var dice = Enumerable.Range(0, count).Select(_ => Random.Shared.Next(1, sides + 1)).ToArray();
+            var result = new RollResult(request.Notation.Trim(), dice, modifier, dice.Sum() + modifier,
+                identity.DisplayName, DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture));
+            AddActivity(campaign, $"{identity.DisplayName} rolou {result.Notation}: {result.Total}", "dice");
+            Persist();
+            return (true, null, result);
+        }
+    }
+
+    public (bool Success, string? Error, bool GridActive, int GridCellSize) SetGrid(
+        string campaignId, CampaignIdentity identity, SetGridActiveRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", false, 34);
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode alterar a grade.", campaign.GridActive, campaign.GridCellSize);
+            campaign.GridActive = request.Active;
+            campaign.GridCellSize = Math.Clamp(request.GridCellSize, 12, 128);
+            Persist();
+            return (true, null, campaign.GridActive, campaign.GridCellSize);
+        }
+    }
+
+    public (bool Success, string? Error, int GridCellSize) SetGridCellSize(
+        string campaignId, CampaignIdentity identity, int gridCellSize)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", 34);
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode alterar a resolução da grade.", campaign.GridCellSize);
+            campaign.GridCellSize = Math.Clamp(gridCellSize, 12, 128);
+            Persist();
+            return (true, null, campaign.GridCellSize);
+        }
+    }
+
+    public (bool Success, string? Error, MapPingMutationDto? Result) CreatePing(
+        string campaignId, CampaignIdentity identity, CreateMapPingRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            RemoveExpiredPings(campaign);
+            var ping = new MapPingDto(Guid.NewGuid().ToString("N"), identity.DisplayName,
+                Math.Clamp(request.X, 0, 100), Math.Clamp(request.Y, 0, 100),
+                request.Permanent, DateTime.UtcNow,
+                request.Permanent ? null : DateTime.UtcNow.Add(TemporaryPingLifetime));
+            campaign.Pings.Add(ping);
+            AddActivity(campaign, $"{identity.DisplayName} marcou um ponto no mapa", "ping");
+            Persist();
+            return (true, null, new MapPingMutationDto(ping, false));
+        }
+    }
+
+    public (bool Success, string? Error, MapPingMutationDto? Result) RemovePing(
+        string campaignId, string pingId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            RemoveExpiredPings(campaign);
+            var ping = campaign.Pings.FirstOrDefault(item => item.Id == pingId);
+            if (ping is null) return (false, "Ping não encontrado.", null);
+            if (identity.Role != "Mestre" && !string.Equals(ping.CharacterName, identity.DisplayName, StringComparison.OrdinalIgnoreCase))
+                return (false, "Você só pode remover seus próprios pings.", null);
+            campaign.Pings.Remove(ping);
+            AddActivity(campaign, $"{identity.DisplayName} removeu um ping", "ping");
+            Persist();
+            return (true, null, new MapPingMutationDto(ping, true));
+        }
+    }
+
+    private static void RemoveExpiredPings(CampaignRecord campaign)
+    {
+        campaign.Pings.RemoveAll(ping => !ping.IsPermanent &&
+            ping.ExpiresAtUtc is { } expiration && expiration <= DateTime.UtcNow);
+    }
+
+    private CampaignRecord? FindCampaign(string campaignId, CampaignIdentity identity) =>
+        _campaigns.FirstOrDefault(item => item.Id == campaignId && item.Id == identity.CampaignId);
+
+    private static string? NormalizeKind(string? kind) => Clean(kind, 32).Trim().ToLowerInvariant() switch
+    {
+        "character" or "personagem" or "player" => "character",
+        "npc" => "npc",
+        "creature" or "monstro" or "monster" => "creature",
+        _ => null,
+    };
+
+    private static bool IsValidTokenImage(string? image)
+    {
+        if (string.IsNullOrWhiteSpace(image)) return true;
+        if (image.Length > 2_800_000) return false;
+        try
+        {
+            var bytes = Convert.FromBase64String(image);
+            return bytes.Length <= 2 * 1024 * 1024 && bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        }
+        catch (FormatException) { return false; }
+    }
+
+    private static void AddActivity(CampaignRecord campaign, string text, string type)
+    {
+        campaign.Activity.Insert(0, new ActivityDto(Guid.NewGuid().ToString("N"), text, "agora", type));
+        if (campaign.Activity.Count > 20) campaign.Activity.RemoveAt(campaign.Activity.Count - 1);
+    }
+
+    private static void AddRevealForOwner(CampaignRecord campaign, CharacterDto character, double x, double y)
+    {
+        var owner = campaign.Members.FirstOrDefault(member => member.Role == "Jogador" &&
+            string.Equals(member.DisplayName, character.Player, StringComparison.OrdinalIgnoreCase));
+        if (owner is null) return;
+        campaign.FogReveals.Add(new FogRevealDto(owner.Id, x, y));
+        if (campaign.FogReveals.Count > 2_000) campaign.FogReveals.RemoveRange(0, campaign.FogReveals.Count - 2_000);
+    }
+
+    private List<CampaignRecord> ReadCampaigns()
+    {
+        if (!File.Exists(_storagePath)) return [];
+        try { return JsonSerializer.Deserialize<List<CampaignRecord>>(File.ReadAllText(_storagePath), JsonOptions) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    private void Persist()
+    {
+        var temporary = _storagePath + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(_campaigns, JsonOptions));
+        File.Move(temporary, _storagePath, overwrite: true);
+    }
+
+    private static string IssueToken(CampaignRecord campaign, MemberRecord member)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        campaign.Tokens.RemoveAll(item => item.MemberId == member.Id && item.ExpiresAt <= DateTimeOffset.UtcNow);
+        campaign.Tokens.Add(new TokenRecord
+        {
+            TokenHash = HashToken(token),
+            MemberId = member.Id,
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(30),
+        });
+        return token;
+    }
+
+    private static string CreateInviteCode()
+    {
+        Span<char> code = stackalloc char[8];
+        for (var i = 0; i < code.Length; i++)
+            code[i] = InviteAlphabet[RandomNumberGenerator.GetInt32(InviteAlphabet.Length)];
+        return new string(code);
+    }
+
+    private static string HashToken(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+    private static string HashPassword(string password, byte[] salt) =>
+        Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2(password, salt, PasswordIterations,
+            HashAlgorithmName.SHA256, 32));
+
+    private static bool VerifyPassword(string password, string salt, string expectedHash)
+    {
+        try
+        {
+            var actual = Convert.FromBase64String(HashPassword(password, Convert.FromBase64String(salt)));
+            return CryptographicOperations.FixedTimeEquals(actual, Convert.FromBase64String(expectedHash));
+        }
+        catch (FormatException) { return false; }
+    }
+
+    private static CampaignAccessDto ToAccess(CampaignRecord campaign, MemberRecord member, string token) =>
+        new(token, campaign.Id, campaign.Name, campaign.InviteCode, member.Id,
+            member.DisplayName, member.Role, campaign.Members.Count);
+
+    private static string Clean(string? value, int maxLength) =>
+        string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim()[..Math.Min(value.Trim().Length, maxLength)];
+
+    private sealed class CampaignRecord
+    {
+        public string Id { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public string GameSystem { get; init; } = "D&D 5e";
+        public string? SystemDefinition { get; init; }
+        public string InviteCode { get; init; } = string.Empty;
+        public string PasswordSalt { get; init; } = string.Empty;
+        public string PasswordHash { get; init; } = string.Empty;
+        public DateTimeOffset CreatedAt { get; init; }
+        public List<MemberRecord> Members { get; init; } = [];
+        public List<TokenRecord> Tokens { get; init; } = [];
+        public List<CharacterDto> Characters { get; init; } = [];
+        public List<ActivityDto> Activity { get; init; } = [];
+        public List<FogRevealDto> FogReveals { get; init; } = [];
+        public List<MapPingDto> Pings { get; init; } = [];
+        public bool GridActive { get; set; } = true;
+        public int GridCellSize { get; set; } = 34;
+    }
+
+    private sealed class MemberRecord
+    {
+        public string Id { get; init; } = string.Empty;
+        public string DisplayName { get; init; } = string.Empty;
+        public string Role { get; init; } = string.Empty;
+        public DateTimeOffset JoinedAt { get; init; }
+    }
+
+    private sealed class TokenRecord
+    {
+        public string TokenHash { get; init; } = string.Empty;
+        public string MemberId { get; init; } = string.Empty;
+        public DateTimeOffset ExpiresAt { get; init; }
+    }
+
+    private sealed record VoiceTicketRecord(CampaignIdentity Identity, DateTimeOffset ExpiresAt);
+}

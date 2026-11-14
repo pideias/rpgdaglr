@@ -12,8 +12,8 @@ const _editorPanel = Color(0xFF191C18);
 const _editorLine = Color(0xFF2A2E28);
 
 class MapEditorScreen extends StatefulWidget {
-  const MapEditorScreen({super.key, required this.apiBase});
-  final String apiBase;
+  const MapEditorScreen({super.key, required this.apiBase, required this.campaignId, required this.token});
+  final String apiBase, campaignId, token;
 
   @override
   State<MapEditorScreen> createState() => _MapEditorScreenState();
@@ -36,7 +36,8 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
   List<MapEditorPoint> _currentRoad = [];
   Timer? _saveDebounce;
 
-  String get _editorApi => '${widget.apiBase}/map-editor';
+  String get _editorApi => '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor';
+  Map<String, String> get _authHeaders => {'Authorization': 'Bearer ${widget.token}'};
 
   @override
   void initState() {
@@ -55,8 +56,8 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
   Future<void> _loadProjects() async {
     try {
       final responses = await Future.wait([
-        _client.get(Uri.parse('$_editorApi/projects')),
-        _client.get(Uri.parse('$_editorApi/assets')),
+        _client.get(Uri.parse('$_editorApi/projects'), headers: _authHeaders),
+        _client.get(Uri.parse('$_editorApi/assets'), headers: _authHeaders),
       ]);
       if (responses.any((response) => response.statusCode != 200)) {
         throw Exception('A API respondeu ${responses.firstWhere((r) => r.statusCode != 200).statusCode}.');
@@ -94,7 +95,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
 
   Future<void> _selectProject(String id) async {
     try {
-      final response = await _client.get(Uri.parse('$_editorApi/projects/$id'));
+      final response = await _client.get(Uri.parse('$_editorApi/projects/$id'), headers: _authHeaders);
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Não consegui abrir esse mapa.');
       final project = MapEditorProject.fromJson(body);
@@ -126,7 +127,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     try {
       final response = await _client.post(
         Uri.parse('$_editorApi/projects'),
-        headers: {'Content-Type': 'application/json'},
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
         body: jsonEncode(project.toJson()),
       );
       final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -182,6 +183,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     setState(() => _uploading = true);
     try {
       final request = http.MultipartRequest('POST', Uri.parse('$_editorApi/assets'))
+        ..headers.addAll(_authHeaders)
         ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: file.name));
       final response = await http.Response.fromStream(await request.send().timeout(const Duration(minutes: 2)));
       final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -211,6 +213,90 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       _addElement('asset', asset.name, assetId: asset.id);
     } catch (error) {
       _showMessage(error.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _addFurniture() async {
+    const options = <(String, IconData)>[
+      ('Mesa', Icons.table_restaurant_outlined),
+      ('Cadeira', Icons.chair_outlined),
+      ('Cama', Icons.bed_outlined),
+      ('Estante', Icons.inventory_2_outlined),
+      ('Baú', Icons.all_inbox_outlined),
+    ];
+    final name = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _editorPanel,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Adicionar móvel')),
+            ...options.map((option) => ListTile(
+                  leading: Icon(option.$2, color: _editorAccent),
+                  title: Text(option.$1),
+                  onTap: () => Navigator.pop(context, option.$1),
+                )),
+          ],
+        ),
+      ),
+    );
+    if (name != null) _addElement('furniture', name);
+  }
+
+  Future<void> _configureFog() async {
+    final project = _project;
+    if (project == null) return;
+    var enabled = project.fogEnabled;
+    var opacity = project.fogOpacity;
+    var radius = project.visionRadius;
+    final result = await showDialog<(bool, double, double)>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: _editorPanel,
+          title: const Text('Fog of war'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ativar névoa'),
+                value: enabled,
+                onChanged: (value) => setDialogState(() => enabled = value),
+              ),
+              const SizedBox(height: 8),
+              Text('Opacidade ${(opacity * 100).round()}%'),
+              Slider(
+                value: opacity,
+                min: .2,
+                max: .95,
+                activeColor: _editorAccent,
+                onChanged: (value) => setDialogState(() => opacity = value),
+              ),
+              Text('Alcance de visão ${(radius * 100).round()}% do mapa'),
+              Slider(
+                value: radius,
+                min: .05,
+                max: .5,
+                activeColor: _editorAccent,
+                onChanged: (value) => setDialogState(() => radius = value),
+              ),
+              const Text(
+                'A área visível acompanha a posição dos tokens durante a sessão.',
+                style: TextStyle(color: Colors.white54, fontSize: 11),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(context, (enabled, opacity, radius)), child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      _changeProject(project.copyWith(fogEnabled: result.$1, fogOpacity: result.$2, visionRadius: result.$3));
     }
   }
 
@@ -315,7 +401,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     setState(() => _publishing = true);
     try {
       await _saveProject(quiet: true);
-      final response = await _client.post(Uri.parse('$_editorApi/projects/${project.id}/publish'));
+      final response = await _client.post(Uri.parse('$_editorApi/projects/${project.id}/publish'), headers: _authHeaders);
       final body = jsonDecode(response.body);
       if (response.statusCode >= 400) {
         final message = body is Map ? body['error'] : null;
@@ -334,7 +420,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  String _assetUrl(String id) => '${widget.apiBase}/map-editor/assets/$id';
+  String _assetUrl(String id) => '${_editorApi}/assets/$id';
 
   @override
   Widget build(BuildContext context) {
@@ -399,6 +485,17 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
           _toolButton(Icons.house_outlined, 'Construção', () => _addElement('building', 'Construção')),
           _toolButton(Icons.door_front_door_outlined, 'Porta', () => _addElement('door', 'Porta')),
           _toolButton(Icons.lightbulb_outline, 'Luz dinâmica', () => _addElement('light', 'Luz')),
+          _toolButton(Icons.chair_outlined, 'Móveis', _addFurniture),
+          FilterChip(
+            avatar: Icon(Icons.blur_on, size: 16, color: _project!.fogEnabled ? const Color(0xFF1D2414) : _editorAccent),
+            label: Text(_project!.fogEnabled ? 'Fog ativado' : 'Fog desativado'),
+            selected: _project!.fogEnabled,
+            onSelected: (value) => _changeProject(_project!.copyWith(fogEnabled: value)),
+            selectedColor: _editorAccent,
+            checkmarkColor: const Color(0xFF1D2414),
+            labelStyle: TextStyle(fontSize: 10, color: _project!.fogEnabled ? const Color(0xFF1D2414) : Colors.white70),
+          ),
+          IconButton(tooltip: 'Configurar fog of war', onPressed: _configureFog, icon: const Icon(Icons.tune, color: _editorAccent, size: 18)),
           const SizedBox(width: 8),
           FilterChip(avatar: Icon(Icons.gesture, size: 16, color: _drawingRoad ? const Color(0xFF1D2414) : _editorAccent), label: Text(_drawingRoad ? 'Desenhe no mapa…' : 'Desenhar estrada'), selected: _drawingRoad, onSelected: (value) => setState(() { _drawingRoad = value; _currentRoad = []; }), selectedColor: _editorAccent, checkmarkColor: const Color(0xFF1D2414), labelStyle: TextStyle(fontSize: 10, color: _drawingRoad ? const Color(0xFF1D2414) : Colors.white70)),
         ])),
@@ -414,7 +511,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       return Stack(children: [
         Positioned.fill(child: backgroundId == null
             ? const DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(-.25,-.3), radius: 1.2, colors: [Color(0xFF35382D), Color(0xFF20231E), Color(0xFF171A16)])), child: Center(child: Text('Envie um mapa de fundo ou comece com os assets.', style: TextStyle(color: Colors.white54, fontSize: 12))))
-            : Image.network(_assetUrl(backgroundId), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF20231E)))),
+            : Image.network(_assetUrl(backgroundId), headers: _authHeaders, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF20231E)))),
         Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _EditorRoadPainter(project.roads, _currentRoad, drawing: _drawingRoad, size: size)))),
         Positioned.fill(child: GestureDetector(
           behavior: HitTestBehavior.translucent,
@@ -433,11 +530,20 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     final selected = element.id == _selectedElementId;
     Widget content;
     if (element.kind == 'asset' && element.assetId != null) {
-      content = Image.network(_assetUrl(element.assetId!), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54));
+      content = Image.network(_assetUrl(element.assetId!), headers: _authHeaders, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54));
     } else if (element.kind == 'door') {
       content = AnimatedRotation(turns: element.isOpen ? .22 : 0, duration: const Duration(milliseconds: 350), child: const Icon(Icons.door_front_door, size: 42, color: Color(0xFFD2AF76)));
     } else if (element.kind == 'light') {
       content = Icon(Icons.lightbulb, size: 40, color: element.isOn ? _editorAccent : Colors.white38);
+    } else if (element.kind == 'furniture') {
+      final icon = switch (element.name.toLowerCase()) {
+        'cadeira' => Icons.chair_outlined,
+        'cama' => Icons.bed_outlined,
+        'estante' => Icons.inventory_2_outlined,
+        'baú' => Icons.all_inbox_outlined,
+        _ => Icons.table_restaurant_outlined,
+      };
+      content = Icon(icon, size: 42, color: const Color(0xFFC7AE86));
     } else {
       content = Icon(element.kind == 'tree' ? Icons.park : Icons.house, size: 42, color: element.kind == 'tree' ? const Color(0xFF83A973) : const Color(0xFFB9A98B));
     }
@@ -466,7 +572,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
             border: Border.all(color: selected ? _editorAccent : (element.isOn ? _editorAccent : Colors.white24), width: selected ? 2 : 1),
             boxShadow: element.kind == 'light' && element.isOn ? [BoxShadow(color: _editorAccent.withValues(alpha: .55), blurRadius: 28, spreadRadius: 7)] : const [],
           ),
-          child: content,
+          child: Transform.rotate(angle: element.rotation * 3.141592653589793 / 180, child: content),
         ),
       ),
     );
@@ -485,8 +591,10 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(element.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        Text('Escala ${(element.scale * 100).round()}%', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+        Text('Tamanho ${(element.scale * 100).round()}%', style: const TextStyle(fontSize: 10, color: Colors.white60)),
         Slider(value: element.scale.clamp(.4, 3).toDouble(), min: .4, max: 3, onChanged: (value) => _updateElement(element.copyWith(scale: value)), activeColor: _editorAccent),
+        Text('Rotação ${_displayRotation(element.rotation).round()}°', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+        Slider(value: _displayRotation(element.rotation), min: -180, max: 180, onChanged: (value) => _updateElement(element.copyWith(rotation: value)), activeColor: _editorAccent),
         const Spacer(),
         SizedBox(width: double.infinity, child: TextButton.icon(onPressed: _deleteSelected, icon: const Icon(Icons.delete_outline, size: 16), label: const Text('Remover objeto'), style: TextButton.styleFrom(foregroundColor: const Color(0xFFE58C7E)))),
       ]),
@@ -498,11 +606,14 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     if (index < 0) return const SizedBox.shrink();
     final element = _project!.elements[index];
     return Container(color: _editorPanel, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5), child: Row(children: [
-      Expanded(child: Text('${element.name} · escala ${(element.scale * 100).round()}%', style: const TextStyle(fontSize: 10))),
+      Expanded(child: Text('${element.name} · tamanho ${(element.scale * 100).round()}% · ${_displayRotation(element.rotation).round()}°', style: const TextStyle(fontSize: 10))),
       SizedBox(width: 140, child: Slider(value: element.scale.clamp(.4, 3).toDouble(), min: .4, max: 3, onChanged: (value) => _updateElement(element.copyWith(scale: value)), activeColor: _editorAccent)),
+      SizedBox(width: 140, child: Slider(value: _displayRotation(element.rotation), min: -180, max: 180, onChanged: (value) => _updateElement(element.copyWith(rotation: value)), activeColor: _editorAccent)),
       IconButton(onPressed: _deleteSelected, tooltip: 'Remover', icon: const Icon(Icons.delete_outline, color: Color(0xFFE58C7E), size: 18)),
     ]));
   }
+
+  double _displayRotation(double degrees) => ((degrees + 180) % 360) - 180;
 }
 
 class _EditorRoadPainter extends CustomPainter {

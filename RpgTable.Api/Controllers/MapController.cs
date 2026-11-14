@@ -6,7 +6,7 @@ namespace RpgTable.Api.Controllers;
 
 [ApiController]
 [Route("api/session/demo/map")]
-public sealed class MapController(MapImageStore store) : ControllerBase
+public sealed class MapController(MapImageStore store, CampaignAccessStore accessStore) : ControllerBase
 {
     private const long MaxImageBytes = 20 * 1024 * 1024;
     private static readonly HashSet<string> AllowedExtensions = [".png", ".jpg", ".jpeg", ".webp"];
@@ -16,10 +16,11 @@ public sealed class MapController(MapImageStore store) : ControllerBase
 
     [HttpPost("upload")]
     [RequestSizeLimit(MaxImageBytes + 1024 * 1024)]
-    public async Task<IActionResult> Upload([FromForm] IFormFile? file, [FromForm] string role, CancellationToken cancellationToken)
+    public async Task<IActionResult> Upload([FromForm] IFormFile? file, CancellationToken cancellationToken)
     {
-        if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Somente o mestre pode alterar o mapa." });
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para alterar o mapa." });
+        if (identity.Role != "Mestre") return Forbid();
         if (file is null || file.Length == 0) return BadRequest(new { error = "Selecione uma imagem para o mapa." });
         if (file.Length > MaxImageBytes) return BadRequest(new { error = "A imagem deve ter no máximo 20 MB." });
 
@@ -39,5 +40,12 @@ public sealed class MapController(MapImageStore store) : ControllerBase
     {
         var (path, contentType) = store.GetCurrentFile();
         return path is null ? NotFound() : PhysicalFile(path, contentType, enableRangeProcessing: true);
+    }
+
+    private CampaignIdentity? CurrentIdentity()
+    {
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        return accessStore.Resolve(authorization[7..].Trim());
     }
 }

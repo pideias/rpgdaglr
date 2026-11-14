@@ -8,6 +8,9 @@ import 'package:flutter/widgets.dart';
 const _viewType = 'rpgdaglr-sindicato-iframe';
 bool _registered = false;
 
+String? readSavedSyndicateSystemJson() =>
+    html.window.localStorage['sindicato_system'];
+
 Widget buildSyndicateFrame(String url) {
   if (!_registered) {
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (viewId) {
