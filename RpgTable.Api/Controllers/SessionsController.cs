@@ -18,6 +18,15 @@ public sealed class SessionsController(DemoSessionStore store, CrisAgentImportSe
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
     }
 
+    [HttpPost("demo/map/grid")]
+    public IActionResult SetGridActive(SetGridActiveRequest request)
+    {
+        var result = store.SetGridActive(request);
+        return result.Success
+            ? Ok(new { gridActive = result.GridActive })
+            : StatusCode(StatusCodes.Status403Forbidden, new { error = result.Error });
+    }
+
     [HttpPost("demo/map/pings")]
     public IActionResult CreatePing(CreateMapPingRequest request)
     {

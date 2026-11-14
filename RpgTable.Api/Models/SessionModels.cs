@@ -14,10 +14,13 @@ public sealed record ActivityDto(string Id, string Text, string Time, string Typ
 public sealed record SessionDto(
     string Id, string Name, string Code, string GameSystem,
     int Members, IReadOnlyList<CharacterDto> Characters,
-    IReadOnlyList<ActivityDto> Activity, IReadOnlyList<MapPingDto> Pings);
+    IReadOnlyList<ActivityDto> Activity, IReadOnlyList<MapPingDto> Pings,
+    bool GridActive, int GridCellSize);
 
 public sealed record MoveCharacterRequest(
     string Role, string PlayerName, int X, int Y);
+
+public sealed record SetGridActiveRequest(string Role, bool Active, int GridCellSize);
 
 public sealed record MapPingDto(
     string Id, string CharacterName, double X, double Y,

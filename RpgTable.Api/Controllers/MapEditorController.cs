@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using RpgTable.Api;
 using RpgTable.Api.Models;
 using RpgTable.Api.Services;
 
@@ -6,7 +7,7 @@ namespace RpgTable.Api.Controllers;
 
 [ApiController]
 [Route("api/map-editor")]
-public sealed class MapEditorController(MapEditorStore store) : ControllerBase
+public sealed class MapEditorController(MapEditorStore store, DemoSessionStore session) : ControllerBase
 {
     private const long MaxAssetBytes = 20 * 1024 * 1024;
     private static readonly HashSet<string> AllowedExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
@@ -45,6 +46,63 @@ public sealed class MapEditorController(MapEditorStore store) : ControllerBase
 
     [HttpGet("assets")]
     public IReadOnlyList<MapEditorAssetDto> GetAssets() => store.GetAssets();
+
+    [HttpGet("scenarios")]
+    public MapScenarioLibraryDto GetScenarios() => store.GetScenarioLibrary();
+
+    [HttpPost("scenarios")]
+    [RequestSizeLimit(MaxAssetBytes + 1024 * 1024)]
+    public async Task<IActionResult> ImportScenario(
+        [FromForm] IFormFile? file,
+        [FromForm] string name,
+        [FromForm] int gridCellSize,
+        [FromForm] string role,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Somente o mestre pode importar cenários." });
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Selecione uma imagem para o cenário." });
+        if (file.Length > MaxAssetBytes) return BadRequest(new { error = "O cenário deve ter até 20 MB." });
+
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (!AllowedExtensions.Contains(extension)) return BadRequest(new { error = "Use PNG, JPG, WebP ou GIF." });
+        if (string.IsNullOrWhiteSpace(name)) return BadRequest(new { error = "Dê um nome ao cenário." });
+
+        var assetName = Path.GetFileNameWithoutExtension(file.FileName).Trim();
+        if (string.IsNullOrWhiteSpace(assetName)) assetName = "Cenário";
+        await using var stream = file.OpenReadStream();
+        var asset = await store.AddAssetAsync(assetName, extension, file.Length, stream, cancellationToken);
+        try
+        {
+            return Ok(store.AddScenario(name, asset.Id, gridCellSize));
+        }
+        catch (ArgumentException error)
+        {
+            return BadRequest(new { error = error.Message });
+        }
+    }
+
+    [HttpPost("scenarios/{id}/use")]
+    public IActionResult UseScenario(string id, ScenarioCommandRequest request)
+    {
+        if (!string.Equals(request.Role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Somente o mestre pode escolher o cenário." });
+
+        var result = store.UseScenario(id, request.Role);
+        if (!result.Success) return NotFound(new { error = result.Error });
+        var grid = session.SetGridCellSize(request.Role, result.Scenario!.GridCellSize);
+        return Ok(new { scenario = result.Scenario, gridCellSize = grid.GridCellSize });
+    }
+
+    [HttpDelete("scenarios/{id}")]
+    public IActionResult DeleteScenario(string id, ScenarioCommandRequest request)
+    {
+        if (!string.Equals(request.Role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Somente o mestre pode excluir cenários." });
+
+        var result = store.DeleteScenario(id, request.Role);
+        return result.Success ? NoContent() : NotFound(new { error = result.Error });
+    }
 
     [HttpGet("assets/{id}")]
     public IActionResult GetAsset(string id)

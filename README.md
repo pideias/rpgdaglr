@@ -37,10 +37,13 @@ dotnet run --urls http://localhost:5080
 - `GET /api/music/{id}/file` — áudio com suporte a streaming e seek.
 - `GET /api/music/state` / `POST /api/music/state` — estado sincronizado e controles do mestre.
 - `GET /api/session/demo/map` — mapa atual da sessão.
+- `POST /api/session/demo/map/grid` — mestre compartilha a visibilidade e a resolução das linhas da grade.
 - `POST /api/session/demo/map/upload` — mestre envia uma imagem PNG/JPG/WebP (até 20 MB).
 - `GET /api/session/demo/map/image` — imagem compartilhada do mapa.
 - `GET /api/map-editor/projects` / `POST /api/map-editor/projects` — listar e salvar mapas editáveis.
 - `POST /api/map-editor/assets` — enviar assets do mapa (PNG, JPG, WebP ou GIF, até 20 MB).
+- `GET /api/map-editor/scenarios` / `POST /api/map-editor/scenarios` — consultar e importar cenários com resolução de grade.
+- `POST /api/map-editor/scenarios/{id}/use` / `DELETE /api/map-editor/scenarios/{id}` — selecionar ou excluir um cenário (mestre).
 - `POST /api/map-editor/projects/{id}/publish` / `GET /api/map-editor/published` — publicar e obter o mapa da sessão.
 - `POST /api/map-editor/published/elements/{id}/interact` — abrir portas ou controlar luzes durante a sessão.
 - `POST /api/session/demo/map/pings` — cria um ping compartilhado; pings temporários expiram em 12 segundos e os permanentes podem ser alternados no mesmo local com Shift + clique do botão do meio.
@@ -51,6 +54,10 @@ dotnet run --urls http://localhost:5080
 O **Criador de mapas** fica na tela inicial, fora da sessão. Ele salva projetos no servidor, aceita fundos e assets animados (GIF), tem objetos prontos, desenho de estradas e permite publicar um mapa para o grupo. Na sessão, qualquer jogador pode abrir portas; luzes ficam sob controle do mestre.
 
 No tabuleiro, o clique do botão do meio cria um ping temporário compartilhado por 12 segundos; **Shift + botão do meio** fixa/remove um ping permanente no mesmo ponto. O mestre pode remover qualquer ping com o botão direito. Pings fora da área visível aparecem como indicadores direcionais na borda e entram no registro de atividade com o nome de quem os criou.
+
+O mestre também pode alternar **Grade Ativa/Grade Desativada** para todos; isso oculta apenas as linhas visuais, sem alterar a grade usada no tabuleiro.
+
+O cinto de ferramentas no canto do tabuleiro abre as **Configurações de Grid** e a biblioteca de **Cenários**. Cenários importados preservam a imagem inteira, nome e resolução de célula; selecionar um cenário o centraliza no tabuleiro sem mover os tokens.
 
 ## Criador Sindicato
 

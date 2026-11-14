@@ -41,4 +41,18 @@ public sealed record MapEditorAssetDto(
     long SizeBytes,
     DateTime UploadedAt);
 
+public sealed record MapScenarioDto(
+    string Id,
+    string Name,
+    string AssetId,
+    int GridCellSize,
+    long SizeBytes,
+    DateTime ImportedAt);
+
+public sealed record MapScenarioLibraryDto(
+    IReadOnlyList<MapScenarioDto> Scenarios,
+    string? ActiveScenarioId);
+
+public sealed record ScenarioCommandRequest(string Role);
+
 public sealed record MapElementInteractionRequest(string Role, string Action);

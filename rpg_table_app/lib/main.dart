@@ -1192,6 +1192,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
   List<GameCharacter> _characters = [];
   List<ActivityItem> _activity = [];
   List<_MapPingInfo> _pings = [];
+  bool _gridActive = true;
+  int _gridCellSize = 34;
   String _roomName = 'A Cripta das Cinzas';
   String _gameSystem = 'D&D 5e · sessão de demonstração';
   late bool _isMaster;
@@ -1240,6 +1242,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
         _pings = (json['pings'] as List? ?? [])
             .map((item) => _MapPingInfo(item as Map<String, dynamic>))
             .toList();
+        _gridActive = json['gridActive'] as bool? ?? true;
+        _gridCellSize = (json['gridCellSize'] as num?)?.toInt() ?? 34;
         _loading = false;
         _error = null;
       });
@@ -1249,6 +1253,44 @@ class _GameRoomPageState extends State<GameRoomPage> {
         _loading = false;
         _error = 'Não consegui conectar à API local. Confira se ela está rodando em localhost:5080.';
       });
+    }
+  }
+
+  Future<void> _setGridSettings(bool active, int cellSize) async {
+    if (!_isMaster || (active == _gridActive && cellSize == _gridCellSize)) {
+      return;
+    }
+    setState(() {
+      _gridActive = active;
+      _gridCellSize = cellSize;
+    });
+    try {
+      final response = await _client.post(
+        Uri.parse('$_api/session/demo/map/grid'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'role': 'Mestre',
+          'active': active,
+          'gridCellSize': cellSize,
+        }),
+      );
+      if (response.statusCode >= 400) {
+        final message =
+            (jsonDecode(response.body) as Map<String, dynamic>)['error']
+                as String? ??
+            'Não foi possível alterar a grade.';
+        throw Exception(message);
+      }
+      await _loadSession(quiet: true);
+    } catch (error) {
+      await _loadSession(quiet: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
     }
   }
 
@@ -1447,6 +1489,11 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                         pings: _pings,
                                         onPing: _createMapPing,
                                         onRemovePing: _removeMapPing,
+                                        gridActive: _gridActive,
+                                        gridCellSize: _gridCellSize,
+                                        onGridSettingsChanged: _setGridSettings,
+                                        onRefreshSession: () =>
+                                            _loadSession(quiet: true),
                                         apiBase: _api,
                                         isMaster: _isMaster,
                                       ),
@@ -1473,6 +1520,11 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                         pings: _pings,
                                         onPing: _createMapPing,
                                         onRemovePing: _removeMapPing,
+                                        gridActive: _gridActive,
+                                        gridCellSize: _gridCellSize,
+                                        onGridSettingsChanged: _setGridSettings,
+                                        onRefreshSession: () =>
+                                            _loadSession(quiet: true),
                                         apiBase: _api,
                                         isMaster: _isMaster,
                                       ),
@@ -2799,6 +2851,10 @@ class _Board extends StatefulWidget {
     required this.pings,
     required this.onPing,
     required this.onRemovePing,
+    required this.gridActive,
+    required this.gridCellSize,
+    required this.onGridSettingsChanged,
+    required this.onRefreshSession,
     required this.apiBase,
     required this.isMaster,
   });
@@ -2807,6 +2863,10 @@ class _Board extends StatefulWidget {
   final List<_MapPingInfo> pings;
   final Future<void> Function(double, double, bool) onPing;
   final Future<void> Function(String) onRemovePing;
+  final bool gridActive;
+  final int gridCellSize;
+  final Future<void> Function(bool, int) onGridSettingsChanged;
+  final Future<void> Function() onRefreshSession;
   final String apiBase;
   final bool isMaster;
 
@@ -2818,8 +2878,10 @@ class _BoardState extends State<_Board> {
   Timer? _mapRefreshTimer;
   _MapImageInfo? _mapImage;
   MapEditorProject? _publishedProject;
+  MapScenarioLibrary? _scenarioLibrary;
   String _lastMapFingerprint = '';
   Offset? _doubleTapPosition;
+  bool _toolbeltOpen = false;
   double _mapZoom = 1;
   double _tokenScale = 1;
   Offset _mapOffset = Offset.zero;
@@ -2843,21 +2905,36 @@ class _BoardState extends State<_Board> {
       final responses = await Future.wait([
         http.get(Uri.parse('${widget.apiBase}/session/demo/map')),
         http.get(Uri.parse('${widget.apiBase}/map-editor/published')),
+        http.get(Uri.parse('${widget.apiBase}/map-editor/scenarios')),
       ]);
       final mapResponse = responses[0];
       final projectResponse = responses[1];
+      final scenariosResponse = responses[2];
       final map = mapResponse.statusCode == 200 && mapResponse.body.trim().isNotEmpty
           ? _MapImageInfo(jsonDecode(mapResponse.body) as Map<String, dynamic>)
           : null;
       final project = projectResponse.statusCode == 200 && projectResponse.body.trim().isNotEmpty
           ? MapEditorProject.fromJson(jsonDecode(projectResponse.body) as Map<String, dynamic>)
           : null;
-      final fingerprint = '${map?.id ?? ''}|${projectResponse.body}';
+      if (scenariosResponse.statusCode != 200) {
+        throw Exception('Não consegui carregar a biblioteca de cenários.');
+      }
+      final scenarioLibrary = MapScenarioLibrary.fromJson(
+        jsonDecode(scenariosResponse.body) as Map<String, dynamic>,
+      );
+      final fingerprint =
+          '${map?.id ?? ''}|${projectResponse.body}|${scenariosResponse.body}';
       if (!mounted || fingerprint == _lastMapFingerprint) return;
       _lastMapFingerprint = fingerprint;
       setState(() {
+        if (_scenarioLibrary?.activeScenarioId !=
+            scenarioLibrary.activeScenarioId) {
+          _mapZoom = 1;
+          _mapOffset = Offset.zero;
+        }
         _mapImage = map;
         _publishedProject = project;
+        _scenarioLibrary = scenarioLibrary;
       });
     } catch (_) {
       if (!quiet && mounted) {
@@ -2956,6 +3033,170 @@ class _BoardState extends State<_Board> {
         ),
       ),
     );
+  }
+
+  (int columns, int rows) get _currentGridResolution => (
+    math.max(1, (_mapSize.width / widget.gridCellSize).ceil()),
+    math.max(1, (_mapSize.height / widget.gridCellSize).ceil()),
+  );
+
+  Future<void> _openGridSettings() async {
+    if (!widget.isMaster) return;
+    final (columns, rows) = _currentGridResolution;
+    final cellSize = await showDialog<int>(
+      context: context,
+      builder: (_) => _GridResolutionDialog(
+        currentCellSize: widget.gridCellSize,
+        columns: columns,
+        rows: rows,
+      ),
+    );
+    if (cellSize != null) {
+      await widget.onGridSettingsChanged(widget.gridActive, cellSize);
+    }
+  }
+
+  Future<void> _openScenarioLibrary() async {
+    final (columns, rows) = _currentGridResolution;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ScenarioLibraryDialog(
+        library: _scenarioLibrary ??
+            const MapScenarioLibrary(scenarios: [], activeScenarioId: null),
+        assetBase: '${widget.apiBase}/map-editor/assets',
+        isMaster: widget.isMaster,
+        currentCellSize: widget.gridCellSize,
+        columns: columns,
+        rows: rows,
+        onImport: _importScenario,
+        onUse: _useScenario,
+        onDelete: _deleteScenario,
+      ),
+    );
+  }
+
+  Future<MapScenario?> _importScenario() async {
+    if (!widget.isMaster) return null;
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+      );
+      if (file == null) return null;
+      final length = await file.length();
+      if (length == null || length == 0) {
+        throw Exception('A imagem do cenário está vazia.');
+      }
+      if (length > 20 * 1024 * 1024) {
+        throw Exception('O cenário deve ter até 20 MB.');
+      }
+
+      final extensionIndex = file.name.lastIndexOf('.');
+      final defaultName = extensionIndex > 0
+          ? file.name.substring(0, extensionIndex)
+          : file.name;
+      final (columns, rows) = _currentGridResolution;
+      final details = await showDialog<_ScenarioImportDetails>(
+        context: context,
+        builder: (_) => _ScenarioImportDialog(
+          initialName: defaultName,
+          currentCellSize: widget.gridCellSize,
+          columns: columns,
+          rows: rows,
+        ),
+      );
+      if (details == null) return null;
+
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('${widget.apiBase}/map-editor/scenarios'),
+      )
+        ..fields['role'] = 'Mestre'
+        ..fields['name'] = details.name
+        ..fields['gridCellSize'] = '${details.gridCellSize}'
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            await file.readAsBytes(),
+            filename: file.name,
+          ),
+        );
+      final response = await http.Response.fromStream(
+        await request.send().timeout(const Duration(minutes: 2)),
+      );
+      final body = jsonDecode(response.body);
+      if (response.statusCode >= 400) {
+        final message = body is Map ? body['error'] as String? : null;
+        throw Exception(message ?? 'Não consegui importar o cenário.');
+      }
+      await _loadMap(quiet: true);
+      return MapScenario.fromJson(body as Map<String, dynamic>);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+      return null;
+    }
+  }
+
+  Future<void> _useScenario(String id) async {
+    if (!widget.isMaster) return;
+    try {
+      final response = await http.post(
+        Uri.parse('${widget.apiBase}/map-editor/scenarios/$id/use'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'role': 'Mestre'}),
+      );
+      final body = jsonDecode(response.body);
+      if (response.statusCode >= 400) {
+        final message = body is Map ? body['error'] as String? : null;
+        throw Exception(message ?? 'Não consegui selecionar o cenário.');
+      }
+      setState(() {
+        _mapZoom = 1;
+        _mapOffset = Offset.zero;
+      });
+      await _loadMap(quiet: true);
+      await widget.onRefreshSession();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteScenario(String id) async {
+    if (!widget.isMaster) return;
+    try {
+      final response = await http.delete(
+        Uri.parse('${widget.apiBase}/map-editor/scenarios/$id'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'role': 'Mestre'}),
+      );
+      if (response.statusCode >= 400) {
+        final body = jsonDecode(response.body);
+        final message = body is Map ? body['error'] as String? : null;
+        throw Exception(message ?? 'Não consegui excluir o cenário.');
+      }
+      await _loadMap(quiet: true);
+      await widget.onRefreshSession();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+    }
   }
 
   Offset _clampMapOffset(Offset value, Size size, double zoom) {
@@ -3137,6 +3378,84 @@ class _BoardState extends State<_Board> {
         ),
       );
 
+  Widget _gridStatusButton() => Tooltip(
+    message: widget.isMaster
+        ? widget.gridActive
+            ? 'Desativar as linhas visuais da grade'
+            : 'Reativar as linhas visuais da grade'
+        : 'Somente o mestre pode alterar a grade',
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: widget.isMaster
+            ? () => unawaited(
+                widget.onGridSettingsChanged(
+                  !widget.gridActive,
+                  widget.gridCellSize,
+                ),
+              )
+            : null,
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: widget.gridActive
+                ? const Color(0xCC172012)
+                : const Color(0xCC2D1717),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: widget.gridActive
+                  ? const Color(0x886C9149)
+                  : const Color(0x88E06060),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.grid_4x4,
+                size: 13,
+                color: widget.gridActive ? _accent : const Color(0xFFFF7777),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                widget.gridActive ? 'GRADE ATIVA' : 'GRADE DESATIVADA',
+                style: TextStyle(
+                  fontSize: 9,
+                  letterSpacing: .8,
+                  color: widget.gridActive
+                      ? Colors.white70
+                      : const Color(0xFFFFB0B0),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _toolbeltButton(IconData icon, String label, VoidCallback? onPressed) =>
+      SizedBox(
+        width: 226,
+        child: OutlinedButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 17, color: _accent),
+          label: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(label, overflow: TextOverflow.ellipsis),
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white70,
+            backgroundColor: const Color(0xF0191C18),
+            side: const BorderSide(color: _line),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+            textStyle: const TextStyle(fontSize: 11),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(18, 18, 12, 14),
@@ -3149,7 +3468,9 @@ class _BoardState extends State<_Board> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                _publishedProject != null
+                _scenarioLibrary?.activeScenario != null
+                    ? 'MAPA · ${_scenarioLibrary!.activeScenario!.name}'
+                    : _publishedProject != null
                     ? 'MAPA · ${_publishedProject!.name}'
                     : _mapImage == null
                         ? 'MAPA DA SESSÃO'
@@ -3210,7 +3531,9 @@ class _BoardState extends State<_Board> {
             builder: (context, constraints) {
               final w = constraints.maxWidth, h = constraints.maxHeight;
               _mapSize = Size(w, h);
-              final backgroundAssetId = _publishedProject?.backgroundAssetId;
+              final activeScenario = _scenarioLibrary?.activeScenario;
+              final backgroundAssetId = activeScenario?.assetId ??
+                  _publishedProject?.backgroundAssetId;
               return Listener(
                 onPointerSignal: (event) {
                   if (event is! PointerScrollEvent ||
@@ -3267,7 +3590,7 @@ class _BoardState extends State<_Board> {
                                       Positioned.fill(
                                         child: Image.network(
                                           '${widget.apiBase}/map-editor/assets/$backgroundAssetId',
-                                          fit: BoxFit.cover,
+                                          fit: BoxFit.contain,
                                           errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
                                         ),
                                       )
@@ -3287,17 +3610,31 @@ class _BoardState extends State<_Board> {
                                     Positioned.fill(
                                       child: Image.network(
                                         '${widget.apiBase}/session/demo/map/image?v=${Uri.encodeComponent(_mapImage!.id)}',
-                                        fit: BoxFit.cover,
+                                        fit: BoxFit.contain,
                                         errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
                                       ),
                                     ),
                                   if (_mapImage != null || backgroundAssetId != null)
                                     Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: .12))),
-                                  Positioned.fill(child: CustomPaint(painter: _MapPainter(showPath: _mapImage == null && _publishedProject == null, roads: _publishedProject?.roads ?? const []))),
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _MapPainter(
+                                        showPath: _mapImage == null &&
+                                            _publishedProject == null &&
+                                            activeScenario == null,
+                                        showGrid: widget.gridActive,
+                                        cellSize: widget.gridCellSize,
+                                        roads:
+                                            _publishedProject?.roads ?? const [],
+                                      ),
+                                    ),
+                                  ),
                                   ...?_publishedProject?.elements
                                       .where((element) => element.kind == 'light' && element.isOn)
                                       .map((element) => _sessionLightGlow(element, w, h)),
-                                  if (_mapImage == null && _publishedProject == null) ...[
+                                  if (_mapImage == null &&
+                                      _publishedProject == null &&
+                                      activeScenario == null) ...[
                                     Positioned(left: w * .07, top: h * .18, child: const _MapDecoration(icon: Icons.account_tree_outlined, text: 'RUÍNAS ANTIGAS')),
                                     Positioned(right: w * .09, bottom: h * .16, child: const _MapDecoration(icon: Icons.local_fire_department_outlined, text: 'FOGO ETERNO')),
                                     Positioned(
@@ -3383,35 +3720,86 @@ class _BoardState extends State<_Board> {
                         ),
                       ),
                     ),
-                    if (_mapImage == null && _publishedProject == null)
+                    if (_mapImage == null &&
+                        _publishedProject == null &&
+                        activeScenario == null)
                       const Positioned(left: 12, top: 12, child: _MapDecoration(icon: Icons.map_outlined, text: 'PUBLIQUE UM MAPA NA TELA INICIAL')),
                     Positioned(
                       right: 12,
                       top: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xCC171912),
-                          borderRadius: BorderRadius.circular(7),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.grid_4x4, size: 13, color: _accent),
-                            SizedBox(width: 6),
-                            Text(
-                              'GRADE ATIVA',
-                              style: TextStyle(
-                                fontSize: 9,
-                                letterSpacing: .8,
-                                color: Colors.white70,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _gridStatusButton(),
+                              const SizedBox(width: 6),
+                              Tooltip(
+                                message: 'Cinto de ferramentas',
+                                child: Material(
+                                  color: const Color(0xCC191C18),
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: InkWell(
+                                    onTap: () => setState(
+                                      () => _toolbeltOpen = !_toolbeltOpen,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: SizedBox(
+                                      width: 34,
+                                      height: 34,
+                                      child: Center(
+                                        child: AnimatedRotation(
+                                          turns: _toolbeltOpen ? .25 : 0,
+                                          duration: const Duration(
+                                            milliseconds: 240,
+                                          ),
+                                          child: const Icon(
+                                            Icons.settings_rounded,
+                                            size: 19,
+                                            color: Colors.white70,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
+                            ],
+                          ),
+                          ClipRect(
+                            child: AnimatedSize(
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeInOut,
+                              alignment: Alignment.topRight,
+                              child: _toolbeltOpen
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(top: 7),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          _toolbeltButton(
+                                            Icons.public_rounded,
+                                            'Configurações de Grid',
+                                            widget.isMaster
+                                                ? _openGridSettings
+                                                : null,
+                                          ),
+                                          const SizedBox(height: 5),
+                                          _toolbeltButton(
+                                            Icons.image_outlined,
+                                            'Cenário',
+                                            _openScenarioLibrary,
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : const SizedBox(width: 226, height: 0),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -3426,21 +3814,656 @@ class _BoardState extends State<_Board> {
   );
 }
 
+class _GridResolutionDialog extends StatefulWidget {
+  const _GridResolutionDialog({
+    required this.currentCellSize,
+    required this.columns,
+    required this.rows,
+  });
+
+  final int currentCellSize;
+  final int columns;
+  final int rows;
+
+  @override
+  State<_GridResolutionDialog> createState() => _GridResolutionDialogState();
+}
+
+class _GridResolutionDialogState extends State<_GridResolutionDialog> {
+  late final TextEditingController _cellSizeController;
+  bool _customResolution = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cellSizeController = TextEditingController(
+      text: '${widget.currentCellSize}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _cellSizeController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customCellSize = int.tryParse(_cellSizeController.text);
+    final canSave = !_customResolution ||
+        (customCellSize != null && customCellSize >= 12 && customCellSize <= 128);
+    return AlertDialog(
+      backgroundColor: _panel,
+      title: const Row(
+        children: [
+          Icon(Icons.public, color: _accent, size: 21),
+          SizedBox(width: 9),
+          Text('Configurações de Grid'),
+        ],
+      ),
+      content: SizedBox(
+        width: 390,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RadioListTile<bool>(
+              contentPadding: EdgeInsets.zero,
+              value: false,
+              groupValue: _customResolution,
+              activeColor: _accent,
+              onChanged: (_) => setState(() => _customResolution = false),
+              title: const Text('Resolução atual', style: TextStyle(fontSize: 13)),
+              subtitle: Text(
+                '${widget.columns} × ${widget.rows} células · ${widget.currentCellSize} px por célula',
+                style: const TextStyle(fontSize: 11, color: Colors.white54),
+              ),
+            ),
+            RadioListTile<bool>(
+              contentPadding: EdgeInsets.zero,
+              value: true,
+              groupValue: _customResolution,
+              activeColor: _accent,
+              onChanged: (_) => setState(() => _customResolution = true),
+              title: const Text('Resolução personalizada', style: TextStyle(fontSize: 13)),
+            ),
+            if (_customResolution)
+              Padding(
+                padding: const EdgeInsets.only(left: 48, right: 12),
+                child: TextField(
+                  controller: _cellSizeController,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Tamanho da célula em pixels',
+                    hintText: '12 a 128',
+                    suffixText: 'px',
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+            const Text(
+              'As linhas cobrem todo o tabuleiro. A grade continua ativa para a mesa; esta opção controla apenas a resolução visual.',
+              style: TextStyle(fontSize: 11, color: Colors.white54, height: 1.4),
+            ),
+            if (_customResolution && !canSave)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Informe um valor entre 12 e 128 pixels.',
+                  style: TextStyle(color: Color(0xFFE58C7E), fontSize: 11),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: canSave
+              ? () => Navigator.pop(
+                  context,
+                  _customResolution
+                      ? customCellSize
+                      : widget.currentCellSize,
+                )
+              : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: _accent,
+            foregroundColor: const Color(0xFF1D2414),
+          ),
+          child: const Text('Aplicar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ScenarioImportDetails {
+  const _ScenarioImportDetails(this.name, this.gridCellSize);
+  final String name;
+  final int gridCellSize;
+}
+
+class _ScenarioImportDialog extends StatefulWidget {
+  const _ScenarioImportDialog({
+    required this.initialName,
+    required this.currentCellSize,
+    required this.columns,
+    required this.rows,
+  });
+
+  final String initialName;
+  final int currentCellSize;
+  final int columns;
+  final int rows;
+
+  @override
+  State<_ScenarioImportDialog> createState() => _ScenarioImportDialogState();
+}
+
+class _ScenarioImportDialogState extends State<_ScenarioImportDialog> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _cellSizeController;
+  bool _customResolution = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+    _cellSizeController = TextEditingController(
+      text: '${widget.currentCellSize}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _cellSizeController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final customCellSize = int.tryParse(_cellSizeController.text);
+    final canSave = _nameController.text.trim().isNotEmpty &&
+        (!_customResolution ||
+            (customCellSize != null &&
+                customCellSize >= 12 &&
+                customCellSize <= 128));
+    return AlertDialog(
+      backgroundColor: _panel,
+      title: const Text('Importar Cenário'),
+      content: SizedBox(
+        width: 390,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameController,
+              maxLength: 100,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Nome do cenário'),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Resolução do cenário',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+            RadioListTile<bool>(
+              contentPadding: EdgeInsets.zero,
+              value: false,
+              groupValue: _customResolution,
+              activeColor: _accent,
+              onChanged: (_) => setState(() => _customResolution = false),
+              title: const Text('Usar resolução atual', style: TextStyle(fontSize: 12)),
+              subtitle: Text(
+                '${widget.columns} × ${widget.rows} células · ${widget.currentCellSize} px por célula',
+                style: const TextStyle(fontSize: 10, color: Colors.white54),
+              ),
+            ),
+            RadioListTile<bool>(
+              contentPadding: EdgeInsets.zero,
+              value: true,
+              groupValue: _customResolution,
+              activeColor: _accent,
+              onChanged: (_) => setState(() => _customResolution = true),
+              title: const Text('Resolução personalizada', style: TextStyle(fontSize: 12)),
+            ),
+            if (_customResolution)
+              Padding(
+                padding: const EdgeInsets.only(left: 48, right: 12),
+                child: TextField(
+                  controller: _cellSizeController,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Tamanho da célula',
+                    suffixText: 'px',
+                  ),
+                ),
+              ),
+            if (!canSave)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Use um nome e uma resolução entre 12 e 128 pixels.',
+                  style: TextStyle(color: Color(0xFFE58C7E), fontSize: 11),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: canSave
+              ? () => Navigator.pop(
+                  context,
+                  _ScenarioImportDetails(
+                    _nameController.text.trim(),
+                    _customResolution
+                        ? customCellSize!
+                        : widget.currentCellSize,
+                  ),
+                )
+              : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: _accent,
+            foregroundColor: const Color(0xFF1D2414),
+          ),
+          child: const Text('Importar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ScenarioLibraryDialog extends StatefulWidget {
+  const _ScenarioLibraryDialog({
+    required this.library,
+    required this.assetBase,
+    required this.isMaster,
+    required this.currentCellSize,
+    required this.columns,
+    required this.rows,
+    required this.onImport,
+    required this.onUse,
+    required this.onDelete,
+  });
+
+  final MapScenarioLibrary library;
+  final String assetBase;
+  final bool isMaster;
+  final int currentCellSize;
+  final int columns;
+  final int rows;
+  final Future<MapScenario?> Function() onImport;
+  final Future<void> Function(String) onUse;
+  final Future<void> Function(String) onDelete;
+
+  @override
+  State<_ScenarioLibraryDialog> createState() =>
+      _ScenarioLibraryDialogState();
+}
+
+class _ScenarioLibraryDialogState extends State<_ScenarioLibraryDialog> {
+  late List<MapScenario> _scenarios;
+  late String? _activeScenarioId;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scenarios = [...widget.library.scenarios];
+    _activeScenarioId = widget.library.activeScenarioId;
+  }
+
+  Future<void> _importScenario() async {
+    if (_busy || !widget.isMaster) return;
+    setState(() => _busy = true);
+    try {
+      final scenario = await widget.onImport();
+      if (scenario != null && mounted) {
+        setState(() => _scenarios = [scenario, ..._scenarios]);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _useScenario(MapScenario scenario) async {
+    if (_busy || !widget.isMaster) return;
+    setState(() => _busy = true);
+    try {
+      await widget.onUse(scenario.id);
+      if (mounted) setState(() => _activeScenarioId = scenario.id);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteScenario(MapScenario scenario) async {
+    if (_busy || !widget.isMaster) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text('Excluir cenário?'),
+        content: Text('“${scenario.name}” será removido da biblioteca.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFE57373),
+              foregroundColor: const Color(0xFF2A1111),
+            ),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      await widget.onDelete(scenario.id);
+      if (mounted) {
+        setState(() {
+          _scenarios.removeWhere((item) => item.id == scenario.id);
+          if (_activeScenarioId == scenario.id) _activeScenarioId = null;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.sizeOf(context);
+    final width = math.min(media.width - 32, 760.0);
+    final height = math.min(media.height - 48, 620.0);
+    final columns = width >= 620 ? 3 : 2;
+    return Dialog(
+      backgroundColor: _panel,
+      insetPadding: const EdgeInsets.all(16),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.image_outlined, color: _accent, size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Cenários',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: widget.isMaster && !_busy
+                        ? _importScenario
+                        : null,
+                    tooltip: 'Importar Cenário',
+                    icon: const Icon(Icons.add_circle_outline, color: _accent),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    tooltip: 'Fechar',
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: _line),
+            Expanded(
+              child: _scenarios.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'Sem cenários importados',
+                        style: TextStyle(color: Colors.white54, fontSize: 13),
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(14),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: 1.25,
+                      ),
+                      itemCount: _scenarios.length,
+                      itemBuilder: (context, index) {
+                        final scenario = _scenarios[index];
+                        return _ScenarioCard(
+                          scenario: scenario,
+                          imageUrl: '${widget.assetBase}/${scenario.assetId}',
+                          isActive: scenario.id == _activeScenarioId,
+                          isMaster: widget.isMaster,
+                          onUse: () => _useScenario(scenario),
+                          onDelete: () => _deleteScenario(scenario),
+                        );
+                      },
+                    ),
+            ),
+            if (_busy)
+              const LinearProgressIndicator(
+                minHeight: 2,
+                color: _accent,
+                backgroundColor: _panel,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScenarioCard extends StatefulWidget {
+  const _ScenarioCard({
+    required this.scenario,
+    required this.imageUrl,
+    required this.isActive,
+    required this.isMaster,
+    required this.onUse,
+    required this.onDelete,
+  });
+
+  final MapScenario scenario;
+  final String imageUrl;
+  final bool isActive;
+  final bool isMaster;
+  final VoidCallback onUse;
+  final VoidCallback onDelete;
+
+  @override
+  State<_ScenarioCard> createState() => _ScenarioCardState();
+}
+
+class _ScenarioCardState extends State<_ScenarioCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final showActions = _hovered || !kIsWeb;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF10120F),
+            border: Border.all(
+              color: widget.isActive ? _accent : _line,
+              width: widget.isActive ? 2 : 1,
+            ),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.network(
+                widget.imageUrl,
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stackTrace) => const Center(
+                  child: Icon(Icons.broken_image_outlined, color: Colors.white38),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(9, 20, 9, 8),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xEE10120F)],
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.scenario.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${widget.scenario.gridCellSize} px por célula',
+                        style: const TextStyle(
+                          fontSize: 9,
+                          color: Colors.white54,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (widget.isMaster)
+                Positioned(
+                  left: 4,
+                  top: 4,
+                  child: IgnorePointer(
+                    ignoring: !showActions,
+                    child: AnimatedOpacity(
+                      opacity: showActions ? 1 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      child: Tooltip(
+                        message: 'Usar',
+                        child: Material(
+                          color: const Color(0xDD191C18),
+                          shape: const CircleBorder(),
+                          child: IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: widget.onUse,
+                            icon: const Icon(
+                              Icons.arrow_upward_rounded,
+                              size: 18,
+                              color: _accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (widget.isActive)
+                const Positioned(
+                  right: 7,
+                  bottom: 47,
+                  child: Icon(Icons.check_circle, color: _accent, size: 17),
+                ),
+              if (widget.isMaster)
+                Positioned(
+                  right: 4,
+                  top: 4,
+                  child: IgnorePointer(
+                    ignoring: !showActions,
+                    child: AnimatedOpacity(
+                      opacity: showActions ? 1 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      child: Tooltip(
+                        message: 'Excluir',
+                        child: Material(
+                          color: const Color(0xDD321A1A),
+                          shape: const CircleBorder(),
+                          child: IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: widget.onDelete,
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              size: 17,
+                              color: Color(0xFFFF8D8D),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MapPainter extends CustomPainter {
-  const _MapPainter({this.showPath = true, this.roads = const []});
+  const _MapPainter({
+    this.showPath = true,
+    this.showGrid = true,
+    this.cellSize = 34,
+    this.roads = const [],
+  });
   final bool showPath;
+  final bool showGrid;
+  final int cellSize;
   final List<MapEditorRoad> roads;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = const Color(0x16D2D4B2)
-      ..strokeWidth = 1;
-    for (var x = 0.0; x < size.width; x += 34) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    for (var y = 0.0; y < size.height; y += 34) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    if (showGrid) {
+      final grid = Paint()
+        ..color = const Color(0x16D2D4B2)
+        ..strokeWidth = 1;
+      for (var x = 0.0; x < size.width; x += cellSize) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
+      }
+      if (size.width % cellSize != 0) {
+        canvas.drawLine(Offset(size.width, 0), Offset(size.width, size.height), grid);
+      }
+      for (var y = 0.0; y < size.height; y += cellSize) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+      }
+      if (size.height % cellSize != 0) {
+        canvas.drawLine(Offset(0, size.height), Offset(size.width, size.height), grid);
+      }
     }
     if (showPath) {
       final border = Paint()
@@ -3500,7 +4523,11 @@ class _MapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) =>
-      oldDelegate is! _MapPainter || oldDelegate.showPath != showPath || oldDelegate.roads != roads;
+      oldDelegate is! _MapPainter ||
+      oldDelegate.showPath != showPath ||
+      oldDelegate.showGrid != showGrid ||
+      oldDelegate.cellSize != cellSize ||
+      oldDelegate.roads != roads;
 }
 
 class _MapDecoration extends StatelessWidget {

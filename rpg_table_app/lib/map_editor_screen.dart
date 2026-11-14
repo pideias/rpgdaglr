@@ -414,7 +414,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       return Stack(children: [
         Positioned.fill(child: backgroundId == null
             ? const DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(-.25,-.3), radius: 1.2, colors: [Color(0xFF35382D), Color(0xFF20231E), Color(0xFF171A16)])), child: Center(child: Text('Envie um mapa de fundo ou comece com os assets.', style: TextStyle(color: Colors.white54, fontSize: 12))))
-            : Image.network(_assetUrl(backgroundId), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF20231E)))),
+            : Image.network(_assetUrl(backgroundId), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF20231E)))),
         Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _EditorRoadPainter(project.roads, _currentRoad, drawing: _drawingRoad, size: size)))),
         Positioned.fill(child: GestureDetector(
           behavior: HitTestBehavior.translucent,

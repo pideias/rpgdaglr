@@ -157,5 +157,57 @@ class MapEditorAsset {
         name: json['name'] as String? ?? 'Asset do mapa',
         extension: json['extension'] as String? ?? '.png',
         sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+  );
+}
+
+class MapScenario {
+  const MapScenario({
+    required this.id,
+    required this.name,
+    required this.assetId,
+    required this.gridCellSize,
+    required this.sizeBytes,
+  });
+
+  final String id;
+  final String name;
+  final String assetId;
+  final int gridCellSize;
+  final int sizeBytes;
+
+  factory MapScenario.fromJson(Map<String, dynamic> json) => MapScenario(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    assetId: json['assetId'] as String,
+    gridCellSize: (json['gridCellSize'] as num).toInt(),
+    sizeBytes: (json['sizeBytes'] as num).toInt(),
+  );
+}
+
+class MapScenarioLibrary {
+  const MapScenarioLibrary({
+    required this.scenarios,
+    required this.activeScenarioId,
+  });
+
+  final List<MapScenario> scenarios;
+  final String? activeScenarioId;
+
+  MapScenario? get activeScenario {
+    for (final scenario in scenarios) {
+      if (scenario.id == activeScenarioId) return scenario;
+    }
+    return null;
+  }
+
+  factory MapScenarioLibrary.fromJson(Map<String, dynamic> json) =>
+      MapScenarioLibrary(
+        scenarios: (json['scenarios'] as List? ?? const [])
+            .map(
+              (item) =>
+                  MapScenario.fromJson(Map<String, dynamic>.from(item as Map)),
+            )
+            .toList(),
+        activeScenarioId: json['activeScenarioId'] as String?,
       );
 }

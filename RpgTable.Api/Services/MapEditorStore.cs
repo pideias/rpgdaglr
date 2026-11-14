@@ -12,9 +12,12 @@ public sealed class MapEditorStore
     private readonly string _projectsFile;
     private readonly string _assetsFile;
     private readonly string _publishedFile;
+    private readonly string _scenariosFile;
     private readonly List<MapEditorProjectDto> _projects;
     private readonly List<MapEditorAssetDto> _assets;
+    private readonly List<MapScenarioDto> _scenarios;
     private string? _publishedProjectId;
+    private string? _activeScenarioId;
 
     public MapEditorStore(IWebHostEnvironment environment)
     {
@@ -23,10 +26,16 @@ public sealed class MapEditorStore
         _projectsFile = Path.Combine(_directory, "projects.json");
         _assetsFile = Path.Combine(_directory, "assets.json");
         _publishedFile = Path.Combine(_directory, "published.json");
+        _scenariosFile = Path.Combine(_directory, "scenarios.json");
         Directory.CreateDirectory(_assetDirectory);
         _projects = Read<List<MapEditorProjectDto>>(_projectsFile) ?? [];
         _assets = Read<List<MapEditorAssetDto>>(_assetsFile) ?? [];
         _publishedProjectId = Read<PublishedProject>(_publishedFile)?.ProjectId;
+        var scenarioLibrary = Read<StoredScenarioLibrary>(_scenariosFile);
+        _scenarios = scenarioLibrary?.Scenarios.ToList() ?? [];
+        _activeScenarioId = _scenarios.Any(scenario => scenario.Id == scenarioLibrary?.ActiveScenarioId)
+            ? scenarioLibrary?.ActiveScenarioId
+            : null;
     }
 
     public IReadOnlyList<MapEditorProjectDto> GetProjects()
@@ -48,6 +57,92 @@ public sealed class MapEditorStore
     {
         lock (_gate) return _assets.OrderByDescending(asset => asset.UploadedAt).ToArray();
     }
+
+    public MapScenarioLibraryDto GetScenarioLibrary()
+    {
+        lock (_gate)
+            return new MapScenarioLibraryDto(
+                _scenarios.OrderByDescending(scenario => scenario.ImportedAt).ToArray(),
+                _activeScenarioId);
+    }
+
+    public MapScenarioDto AddScenario(string name, string assetId, int gridCellSize)
+    {
+        var cleanName = name.Trim();
+        if (string.IsNullOrWhiteSpace(cleanName)) throw new ArgumentException("Dê um nome ao cenário.");
+
+        lock (_gate)
+        {
+            var asset = _assets.FirstOrDefault(item => item.Id == assetId);
+            if (asset is null) throw new ArgumentException("A imagem do cenário não foi encontrada.");
+
+            var scenario = new MapScenarioDto(
+                Guid.NewGuid().ToString("N"), cleanName[..Math.Min(cleanName.Length, 100)],
+                asset.Id, Math.Clamp(gridCellSize, 12, 128), asset.SizeBytes, DateTime.UtcNow);
+            _scenarios.Add(scenario);
+            PersistScenarioLibrary();
+            return scenario;
+        }
+    }
+
+    public (bool Success, string? Error, MapScenarioDto? Scenario) UseScenario(string id, string role)
+    {
+        if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return (false, "Somente o mestre pode escolher o cenário da sessão.", null);
+
+        lock (_gate)
+        {
+            var scenario = _scenarios.FirstOrDefault(item => item.Id == id);
+            if (scenario is null) return (false, "Cenário não encontrado.", null);
+            _activeScenarioId = scenario.Id;
+            PersistScenarioLibrary();
+            return (true, null, scenario);
+        }
+    }
+
+    public (bool Success, string? Error, bool WasActive) DeleteScenario(string id, string role)
+    {
+        if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return (false, "Somente o mestre pode excluir cenários.", false);
+
+        lock (_gate)
+        {
+            var scenario = _scenarios.FirstOrDefault(item => item.Id == id);
+            if (scenario is null) return (false, "Cenário não encontrado.", false);
+
+            var wasActive = _activeScenarioId == scenario.Id;
+            _scenarios.Remove(scenario);
+            if (wasActive) _activeScenarioId = null;
+            PersistScenarioLibrary();
+            RemoveUnusedAsset(scenario.AssetId);
+            return (true, null, wasActive);
+        }
+    }
+
+    private void RemoveUnusedAsset(string assetId)
+    {
+        var referencedByProject = _projects.Any(project =>
+            project.BackgroundAssetId == assetId ||
+            project.Elements.Any(element => element.AssetId == assetId));
+        if (referencedByProject || _scenarios.Any(scenario => scenario.AssetId == assetId)) return;
+
+        var asset = _assets.FirstOrDefault(item => item.Id == assetId);
+        if (asset is null) return;
+        try
+        {
+            var path = AssetPath(asset);
+            if (File.Exists(path)) File.Delete(path);
+            _assets.Remove(asset);
+            Persist(_assetsFile, _assets);
+        }
+        catch (IOException)
+        {
+            // The scenario is removed from the library even if the asset is temporarily locked.
+        }
+    }
+
+    private void PersistScenarioLibrary() =>
+        Persist(_scenariosFile, new StoredScenarioLibrary(_scenarios.ToArray(), _activeScenarioId));
 
     public MapEditorProjectDto SaveProject(SaveMapEditorProjectRequest request)
     {
@@ -158,4 +253,5 @@ public sealed class MapEditorStore
     }
 
     private sealed record PublishedProject(string ProjectId);
+    private sealed record StoredScenarioLibrary(MapScenarioDto[] Scenarios, string? ActiveScenarioId);
 }

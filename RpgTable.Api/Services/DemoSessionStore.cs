@@ -20,6 +20,8 @@ public sealed class DemoSessionStore
         new("a1", "A sessão começou. Boa aventura!", "há 2 min", "spark"),
     ];
     private readonly List<MapPingDto> _pings = [];
+    private bool _gridActive = true;
+    private int _gridCellSize = 34;
 
     public SessionDto GetSession()
     {
@@ -27,7 +29,32 @@ public sealed class DemoSessionStore
         {
             RemoveExpiredPings();
             return new SessionDto("demo", "A Cripta das Cinzas", "CINZAS", "D&D 5e · sessão de demonstração",
-                4, _characters.ToArray(), _activity.ToArray(), _pings.ToArray());
+                4, _characters.ToArray(), _activity.ToArray(), _pings.ToArray(), _gridActive, _gridCellSize);
+        }
+    }
+
+    public (bool Success, string? Error, bool GridActive) SetGridActive(SetGridActiveRequest request)
+    {
+        if (!string.Equals(request.Role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return (false, "Somente o mestre pode alterar a grade.", false);
+
+        lock (_gate)
+        {
+            _gridActive = request.Active;
+            _gridCellSize = Math.Clamp(request.GridCellSize, 12, 128);
+            return (true, null, _gridActive);
+        }
+    }
+
+    public (bool Success, string? Error, int GridCellSize) SetGridCellSize(string role, int gridCellSize)
+    {
+        if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return (false, "Somente o mestre pode alterar a resolução da grade.", 34);
+
+        lock (_gate)
+        {
+            _gridCellSize = Math.Clamp(gridCellSize, 12, 128);
+            return (true, null, _gridCellSize);
         }
     }
 
