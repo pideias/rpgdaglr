@@ -14,10 +14,21 @@ public sealed record ActivityDto(string Id, string Text, string Time, string Typ
 public sealed record SessionDto(
     string Id, string Name, string Code, string GameSystem,
     int Members, IReadOnlyList<CharacterDto> Characters,
-    IReadOnlyList<ActivityDto> Activity);
+    IReadOnlyList<ActivityDto> Activity, IReadOnlyList<MapPingDto> Pings);
 
 public sealed record MoveCharacterRequest(
     string Role, string PlayerName, int X, int Y);
+
+public sealed record MapPingDto(
+    string Id, string CharacterName, double X, double Y,
+    bool IsPermanent, DateTime CreatedAtUtc, DateTime? ExpiresAtUtc);
+
+public sealed record CreateMapPingRequest(
+    string Role, string CharacterName, double X, double Y, bool Permanent);
+
+public sealed record RemoveMapPingRequest(string Role, string CharacterName);
+
+public sealed record MapPingMutationDto(MapPingDto? Ping, bool Removed);
 
 public sealed record RollRequest(string Notation, string PlayerName);
 

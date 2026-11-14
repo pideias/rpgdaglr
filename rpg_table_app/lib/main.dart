@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart'
+    show PointerScrollEvent, kMiddleMouseButton, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:http/http.dart' as http;
 
 import 'sheet_import.dart';
@@ -482,6 +486,19 @@ class ActivityItem {
       time = json['time'] as String,
       type = json['type'] as String;
   final String text, time, type;
+}
+
+class _MapPingInfo {
+  _MapPingInfo(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      characterName = json['characterName'] as String,
+      x = (json['x'] as num).toDouble(),
+      y = (json['y'] as num).toDouble(),
+      isPermanent = json['isPermanent'] as bool;
+
+  final String id, characterName;
+  final double x, y;
+  final bool isPermanent;
 }
 
 class _MapImageInfo {
@@ -1174,6 +1191,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
   Timer? _refreshTimer;
   List<GameCharacter> _characters = [];
   List<ActivityItem> _activity = [];
+  List<_MapPingInfo> _pings = [];
   String _roomName = 'A Cripta das Cinzas';
   String _gameSystem = 'D&D 5e · sessão de demonstração';
   late bool _isMaster;
@@ -1218,6 +1236,9 @@ class _GameRoomPageState extends State<GameRoomPage> {
             .toList();
         _activity = (json['activity'] as List)
             .map((item) => ActivityItem(item as Map<String, dynamic>))
+            .toList();
+        _pings = (json['pings'] as List? ?? [])
+            .map((item) => _MapPingInfo(item as Map<String, dynamic>))
             .toList();
         _loading = false;
         _error = null;
@@ -1266,6 +1287,75 @@ class _GameRoomPageState extends State<GameRoomPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Falha ao atualizar o mapa.')),
         );
+    }
+  }
+
+  String get _pingCharacterName {
+    if (_isMaster) return 'Mestre';
+    for (final character in _characters) {
+      if (character.player == 'Você') return character.name;
+    }
+    return _characters.isEmpty ? 'Jogador' : _characters.first.name;
+  }
+
+  Future<void> _createMapPing(double x, double y, bool permanent) async {
+    try {
+      final response = await _client.post(
+        Uri.parse('$_api/session/demo/map/pings'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'role': _isMaster ? 'Mestre' : 'Jogador',
+          'characterName': _pingCharacterName,
+          'x': x,
+          'y': y,
+          'permanent': permanent,
+        }),
+      );
+      if (response.statusCode >= 400) {
+        final message =
+            (jsonDecode(response.body) as Map<String, dynamic>)['error']
+                as String? ??
+            'Não foi possível marcar o ping.';
+        throw Exception(message);
+      }
+      await _loadSession(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeMapPing(String id) async {
+    try {
+      final response = await _client.delete(
+        Uri.parse('$_api/session/demo/map/pings/$id'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'role': _isMaster ? 'Mestre' : 'Jogador',
+          'characterName': _pingCharacterName,
+        }),
+      );
+      if (response.statusCode >= 400) {
+        final message =
+            (jsonDecode(response.body) as Map<String, dynamic>)['error']
+                as String? ??
+            'Não foi possível remover o ping.';
+        throw Exception(message);
+      }
+      await _loadSession(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
     }
   }
 
@@ -1354,6 +1444,9 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                       child: _Board(
                                         characters: _characters,
                                         onMove: _moveCharacter,
+                                        pings: _pings,
+                                        onPing: _createMapPing,
+                                        onRemovePing: _removeMapPing,
                                         apiBase: _api,
                                         isMaster: _isMaster,
                                       ),
@@ -1377,6 +1470,9 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                       child: _Board(
                                         characters: _characters,
                                         onMove: _moveCharacter,
+                                        pings: _pings,
+                                        onPing: _createMapPing,
+                                        onRemovePing: _removeMapPing,
                                         apiBase: _api,
                                         isMaster: _isMaster,
                                       ),
@@ -2697,9 +2793,20 @@ class _RoleButton extends StatelessWidget {
 }
 
 class _Board extends StatefulWidget {
-  const _Board({required this.characters, required this.onMove, required this.apiBase, required this.isMaster});
+  const _Board({
+    required this.characters,
+    required this.onMove,
+    required this.pings,
+    required this.onPing,
+    required this.onRemovePing,
+    required this.apiBase,
+    required this.isMaster,
+  });
   final List<GameCharacter> characters;
   final Future<void> Function(GameCharacter, double, double) onMove;
+  final List<_MapPingInfo> pings;
+  final Future<void> Function(double, double, bool) onPing;
+  final Future<void> Function(String) onRemovePing;
   final String apiBase;
   final bool isMaster;
 
@@ -2712,6 +2819,7 @@ class _BoardState extends State<_Board> {
   _MapImageInfo? _mapImage;
   MapEditorProject? _publishedProject;
   String _lastMapFingerprint = '';
+  Offset? _doubleTapPosition;
   double _mapZoom = 1;
   double _tokenScale = 1;
   Offset _mapOffset = Offset.zero;
@@ -2851,8 +2959,8 @@ class _BoardState extends State<_Board> {
   }
 
   Offset _clampMapOffset(Offset value, Size size, double zoom) {
-    final maxX = zoom > 1 ? size.width * (zoom - 1) / 2 : 0.0;
-    final maxY = zoom > 1 ? size.height * (zoom - 1) / 2 : 0.0;
+    final maxX = size.width * (zoom - 1).abs() / 2;
+    final maxY = size.height * (zoom - 1).abs() / 2;
     return Offset(
       value.dx.clamp(-maxX, maxX).toDouble(),
       value.dy.clamp(-maxY, maxY).toDouble(),
@@ -2866,11 +2974,134 @@ class _BoardState extends State<_Board> {
     });
   }
 
+  void _changeMapZoomAt(double value, Offset focalPoint) {
+    final nextZoom = value.clamp(.5, 2).toDouble();
+    if (nextZoom == _mapZoom) return;
+
+    final center = Offset(_mapSize.width / 2, _mapSize.height / 2);
+    final focalOffset = focalPoint - center;
+    final mapOffsetAtFocalPoint = (focalOffset - _mapOffset) / _mapZoom;
+
+    setState(() {
+      _mapZoom = nextZoom;
+      _mapOffset = _clampMapOffset(
+        focalOffset - mapOffsetAtFocalPoint * nextZoom,
+        _mapSize,
+        nextZoom,
+      );
+    });
+  }
+
   void _panMap(Offset delta) {
     setState(() {
-      if (_mapZoom <= 1) _mapZoom = 1.2;
       _mapOffset = _clampMapOffset(_mapOffset + delta, _mapSize, _mapZoom);
     });
+  }
+
+  void _placeMapPing(Offset position) {
+    if (_mapSize.width == 0 || _mapSize.height == 0) return;
+
+    final mapX = (_mapSize.width / 2 +
+            (position.dx - _mapOffset.dx - _mapSize.width / 2) / _mapZoom) /
+        _mapSize.width;
+    final mapY = (_mapSize.height / 2 +
+            (position.dy - _mapOffset.dy - _mapSize.height / 2) / _mapZoom) /
+        _mapSize.height;
+    unawaited(
+      widget.onPing(
+        mapX.clamp(0, 1).toDouble() * 100,
+        mapY.clamp(0, 1).toDouble() * 100,
+        HardwareKeyboard.instance.isShiftPressed,
+      ),
+    );
+  }
+
+  Offset _pingScreenPosition(_MapPingInfo ping, double width, double height) =>
+      Offset(_screenMapX(width, ping.x), _screenMapY(height, ping.y));
+
+  bool _isPingVisible(Offset position, double width, double height) =>
+      position.dx >= 0 &&
+      position.dx <= width &&
+      position.dy >= 0 &&
+      position.dy <= height;
+
+  Offset _pingEdgePosition(Offset target, double width, double height) {
+    final center = Offset(width / 2, height / 2);
+    final direction = target - center;
+    final halfWidth = math.max(0.0, width / 2 - 30);
+    final halfHeight = math.max(0.0, height / 2 - 30);
+    final scaleX = direction.dx.abs() < .001
+        ? double.infinity
+        : halfWidth / direction.dx.abs();
+    final scaleY = direction.dy.abs() < .001
+        ? double.infinity
+        : halfHeight / direction.dy.abs();
+    final scale = math.min(math.min(scaleX, scaleY), 1.0)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    return center + direction * scale;
+  }
+
+  double _edgePingSize(Offset target, double width, double height) {
+    final center = Offset(width / 2, height / 2);
+    final diagonal = Offset(width, height).distance;
+    final distanceScale = ((target - center).distance / math.max(diagonal, 1))
+        .clamp(0.0, 1.0)
+        .toDouble();
+    return 38 + distanceScale * 20;
+  }
+
+  _MapPingInfo? _pingAt(Offset position, double width, double height) {
+    for (final ping in widget.pings.reversed) {
+      final target = _pingScreenPosition(ping, width, height);
+      final isVisible = _isPingVisible(target, width, height);
+      final displayPosition = isVisible
+          ? target
+          : _pingEdgePosition(target, width, height);
+      final markerSize = isVisible
+          ? 34.0
+          : _edgePingSize(target, width, height);
+      if ((displayPosition - position).distance <= markerSize / 2 + 8) {
+        return ping;
+      }
+    }
+    return null;
+  }
+
+  Widget _buildPingMarker(_MapPingInfo ping, double width, double height) {
+    final target = _pingScreenPosition(ping, width, height);
+    final isVisible = _isPingVisible(target, width, height);
+    final color = ping.isPermanent ? const Color(0xFFFFC857) : _accent;
+    final description = ping.isPermanent
+        ? '${ping.characterName} · ping permanente'
+        : '${ping.characterName} · ping';
+
+    if (isVisible) {
+      const size = 34.0;
+      return Positioned(
+        left: target.dx - size / 2,
+        top: target.dy - size + 3,
+        child: Tooltip(
+          message: description,
+          child: Icon(Icons.location_on_rounded, size: size, color: color),
+        ),
+      );
+    }
+
+    final edgePosition = _pingEdgePosition(target, width, height);
+    final size = _edgePingSize(target, width, height);
+    final direction = target - Offset(width / 2, height / 2);
+    return Positioned(
+      left: edgePosition.dx - size / 2,
+      top: edgePosition.dy - size / 2,
+      child: Tooltip(
+        message: '$description · fora da área visível',
+        child: Transform.rotate(
+          angle: math.atan2(direction.dy, direction.dx) + math.pi / 2,
+          child: Icon(Icons.navigation_rounded, size: size, color: color),
+        ),
+      ),
+    );
   }
 
   double _screenMapX(double width, double percent) =>
@@ -2980,34 +3211,67 @@ class _BoardState extends State<_Board> {
               final w = constraints.maxWidth, h = constraints.maxHeight;
               _mapSize = Size(w, h);
               final backgroundAssetId = _publishedProject?.backgroundAssetId;
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Stack(
+              return Listener(
+                onPointerSignal: (event) {
+                  if (event is! PointerScrollEvent ||
+                      event.scrollDelta.dy == 0) {
+                    return;
+                  }
+                  final zoomFactor = event.scrollDelta.dy < 0 ? 1.1 : 1 / 1.1;
+                  _changeMapZoomAt(
+                    _mapZoom * zoomFactor,
+                    event.localPosition,
+                  );
+                },
+                onPointerDown: (event) {
+                  if ((event.buttons & kMiddleMouseButton) != 0) {
+                    _placeMapPing(event.localPosition);
+                  } else if (widget.isMaster &&
+                      (event.buttons & kSecondaryMouseButton) != 0) {
+                    final ping = _pingAt(event.localPosition, w, h);
+                    if (ping != null) {
+                      unawaited(widget.onRemovePing(ping.id));
+                    }
+                  }
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Stack(
                   children: [
                     const Positioned.fill(child: ColoredBox(color: Color(0xFF171A16))),
                     Positioned.fill(
                       child: ClipRect(
                         child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onPanUpdate: (details) => _panMap(details.delta),
-                          child: Transform.translate(
-                            offset: _mapOffset,
-                            child: Transform.scale(
-                              scale: _mapZoom,
-                              alignment: Alignment.center,
-                              child: SizedBox(
-                                width: w,
-                                height: h,
-                                child: Stack(children: [
-                                  if (backgroundAssetId != null)
-                                    Positioned.fill(
-                                      child: Image.network(
-                                        '${widget.apiBase}/map-editor/assets/$backgroundAssetId',
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
-                                      ),
-                                    )
-                                  else if (_mapImage == null)
+                            behavior: HitTestBehavior.opaque,
+                            onPanUpdate: (details) => _panMap(details.delta),
+                            onDoubleTapDown: (details) =>
+                                _doubleTapPosition = details.localPosition,
+                            onDoubleTap: () => _changeMapZoomAt(
+                              1.5,
+                              _doubleTapPosition ??
+                                  Offset(
+                                    _mapSize.width / 2,
+                                    _mapSize.height / 2,
+                                  ),
+                            ),
+                            child: Transform.translate(
+                              offset: _mapOffset,
+                              child: Transform.scale(
+                                scale: _mapZoom,
+                                alignment: Alignment.center,
+                                child: SizedBox(
+                                  width: w,
+                                  height: h,
+                                  child: Stack(children: [
+                                    if (backgroundAssetId != null)
+                                      Positioned.fill(
+                                        child: Image.network(
+                                          '${widget.apiBase}/map-editor/assets/$backgroundAssetId',
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
+                                        ),
+                                      )
+                                    else if (_mapImage == null)
                                     const Positioned.fill(
                                       child: DecoratedBox(
                                         decoration: BoxDecoration(
@@ -3049,9 +3313,9 @@ class _BoardState extends State<_Board> {
                                   ],
                                   ...?_publishedProject?.elements.map((element) => _sessionMapElement(element, w, h)),
                                 ]),
+                                ),
                               ),
                             ),
-                          ),
                         ),
                       ),
                     ),
@@ -3084,6 +3348,9 @@ class _BoardState extends State<_Board> {
                         ),
                       ),
                     ),
+                    ...widget.pings.map(
+                      (ping) => _buildPingMarker(ping, w, h),
+                    ),
                     Positioned(
                       left: 12,
                       bottom: 12,
@@ -3106,7 +3373,7 @@ class _BoardState extends State<_Board> {
                             ),
                             SizedBox(width: 6),
                             Text(
-                              'Arraste o mapa para navegar · tokens para mover',
+                              'Scroll: zoom · 2 cliques: 150% · ping: botão do meio · Shift fixa',
                               style: TextStyle(
                                 fontSize: 10,
                                 color: Colors.white70,
@@ -3148,6 +3415,7 @@ class _BoardState extends State<_Board> {
                       ),
                     ),
                   ],
+                  ),
                 ),
               );
             },
@@ -3664,6 +3932,8 @@ class _ActivityList extends StatelessWidget {
           ? Icons.person_add_alt
           : item.type == 'move'
           ? Icons.open_with
+          : item.type == 'ping'
+          ? Icons.location_on_rounded
           : Icons.auto_awesome;
       return Padding(
         padding: const EdgeInsets.only(bottom: 11),
@@ -3673,7 +3943,9 @@ class _ActivityList extends StatelessWidget {
             Icon(
               icon,
               size: 15,
-              color: item.type == 'dice' ? _accent : Colors.white38,
+              color: item.type == 'dice' || item.type == 'ping'
+                  ? _accent
+                  : Colors.white38,
             ),
             const SizedBox(width: 9),
             Expanded(

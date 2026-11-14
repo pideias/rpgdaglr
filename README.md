@@ -43,10 +43,14 @@ dotnet run --urls http://localhost:5080
 - `POST /api/map-editor/assets` — enviar assets do mapa (PNG, JPG, WebP ou GIF, até 20 MB).
 - `POST /api/map-editor/projects/{id}/publish` / `GET /api/map-editor/published` — publicar e obter o mapa da sessão.
 - `POST /api/map-editor/published/elements/{id}/interact` — abrir portas ou controlar luzes durante a sessão.
+- `POST /api/session/demo/map/pings` — cria um ping compartilhado; pings temporários expiram em 12 segundos e os permanentes podem ser alternados no mesmo local com Shift + clique do botão do meio.
+- `DELETE /api/session/demo/map/pings/{id}` — remove um ping próprio ou, como mestre, qualquer ping.
 - `WS /ws/voice` — sinalização WebSocket para a chamada P2P da sessão de demonstração.
 - `GET /openapi/v1.json` — descrição OpenAPI no ambiente de desenvolvimento.
 
 O **Criador de mapas** fica na tela inicial, fora da sessão. Ele salva projetos no servidor, aceita fundos e assets animados (GIF), tem objetos prontos, desenho de estradas e permite publicar um mapa para o grupo. Na sessão, qualquer jogador pode abrir portas; luzes ficam sob controle do mestre.
+
+No tabuleiro, o clique do botão do meio cria um ping temporário compartilhado por 12 segundos; **Shift + botão do meio** fixa/remove um ping permanente no mesmo ponto. O mestre pode remover qualquer ping com o botão direito. Pings fora da área visível aparecem como indicadores direcionais na borda e entram no registro de atividade com o nome de quem os criou.
 
 ## Criador Sindicato
 

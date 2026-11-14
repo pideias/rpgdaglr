@@ -5,6 +5,7 @@ namespace RpgTable.Api;
 
 public sealed class DemoSessionStore
 {
+    private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(12);
     private readonly object _gate = new();
     private readonly List<CharacterDto> _characters =
     [
@@ -18,12 +19,16 @@ public sealed class DemoSessionStore
         new("a2", "Bram se moveu para uma nova posição", "há 5 min", "move"),
         new("a1", "A sessão começou. Boa aventura!", "há 2 min", "spark"),
     ];
+    private readonly List<MapPingDto> _pings = [];
 
     public SessionDto GetSession()
     {
         lock (_gate)
+        {
+            RemoveExpiredPings();
             return new SessionDto("demo", "A Cripta das Cinzas", "CINZAS", "D&D 5e · sessão de demonstração",
-                4, _characters.ToArray(), _activity.ToArray());
+                4, _characters.ToArray(), _activity.ToArray(), _pings.ToArray());
+        }
     }
 
     public (bool Success, string? Error, CharacterDto? Character) ImportCharacter(CharacterImportRequest request)
@@ -72,6 +77,82 @@ public sealed class DemoSessionStore
             if (_activity.Count > 8) _activity.RemoveAt(_activity.Count - 1);
             return (true, null, moved);
         }
+    }
+
+    public (bool Success, string? Error, MapPingMutationDto? Result) CreatePing(CreateMapPingRequest request)
+    {
+        var characterName = string.IsNullOrWhiteSpace(request.CharacterName)
+            ? "Aventureiro"
+            : request.CharacterName.Trim();
+        var x = Math.Clamp(request.X, 0, 100);
+        var y = Math.Clamp(request.Y, 0, 100);
+
+        lock (_gate)
+        {
+            RemoveExpiredPings();
+
+            if (request.Permanent)
+            {
+                var existingIndex = _pings.FindLastIndex(ping =>
+                    ping.IsPermanent &&
+                    string.Equals(ping.CharacterName, characterName, StringComparison.OrdinalIgnoreCase) &&
+                    Math.Abs(ping.X - x) <= 2 &&
+                    Math.Abs(ping.Y - y) <= 2);
+                if (existingIndex >= 0)
+                {
+                    _pings.RemoveAt(existingIndex);
+                    AddActivity($"{characterName} removeu um ping permanente", "ping");
+                    return (true, null, new MapPingMutationDto(null, true));
+                }
+            }
+
+            var now = DateTime.UtcNow;
+            var ping = new MapPingDto(
+                Guid.NewGuid().ToString("N"), characterName, x, y,
+                request.Permanent, now,
+                request.Permanent ? null : now.Add(TemporaryPingLifetime));
+            _pings.Add(ping);
+            AddActivity(
+                request.Permanent
+                    ? $"{characterName} marcou um ping permanente no mapa"
+                    : $"{characterName} sinalizou um ponto no mapa",
+                "ping");
+            return (true, null, new MapPingMutationDto(ping, false));
+        }
+    }
+
+    public (bool Success, string? Error) RemovePing(string id, RemoveMapPingRequest request)
+    {
+        lock (_gate)
+        {
+            var index = _pings.FindIndex(ping => ping.Id == id);
+            if (index < 0) return (false, "Esse ping não existe ou já expirou.");
+
+            var ping = _pings[index];
+            var isMaster = string.Equals(request.Role, "Mestre", StringComparison.OrdinalIgnoreCase);
+            if (!isMaster && !string.Equals(ping.CharacterName, request.CharacterName, StringComparison.OrdinalIgnoreCase))
+                return (false, "Você só pode remover seus próprios pings.");
+
+            _pings.RemoveAt(index);
+            AddActivity(
+                isMaster && !string.Equals(ping.CharacterName, request.CharacterName, StringComparison.OrdinalIgnoreCase)
+                    ? $"Mestre removeu o ping de {ping.CharacterName}"
+                    : $"{ping.CharacterName} removeu um ping do mapa",
+                "ping");
+            return (true, null);
+        }
+    }
+
+    private void RemoveExpiredPings()
+    {
+        var now = DateTime.UtcNow;
+        _pings.RemoveAll(ping => ping.ExpiresAtUtc is { } expiresAt && expiresAt <= now);
+    }
+
+    private void AddActivity(string text, string type)
+    {
+        _activity.Insert(0, new ActivityDto(Guid.NewGuid().ToString("N"), text, "agora", type));
+        if (_activity.Count > 8) _activity.RemoveAt(_activity.Count - 1);
     }
 
     public (bool Success, string? Error, RollResult? Result) Roll(RollRequest request)

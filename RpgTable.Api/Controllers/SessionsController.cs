@@ -18,6 +18,23 @@ public sealed class SessionsController(DemoSessionStore store, CrisAgentImportSe
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
     }
 
+    [HttpPost("demo/map/pings")]
+    public IActionResult CreatePing(CreateMapPingRequest request)
+    {
+        var result = store.CreatePing(request);
+        return result.Success ? Ok(result.Result) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpDelete("demo/map/pings/{id}")]
+    public IActionResult RemovePing(string id, RemoveMapPingRequest request)
+    {
+        var result = store.RemovePing(id, request);
+        if (result.Success) return NoContent();
+        if (result.Error == "Você só pode remover seus próprios pings.")
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = result.Error });
+        return NotFound(new { error = result.Error });
+    }
+
     [HttpPost("demo/characters/import")]
     public IActionResult ImportCharacter(CharacterImportRequest request)
     {
