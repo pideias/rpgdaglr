@@ -38,9 +38,12 @@ public sealed class CampaignDocumentsController(
         var members = accessStore.GetMembers(campaignId, identity);
         if (members is null) return NotFound(new { error = "Campanha não encontrada." });
         var recipientId = assignedTo?.Trim() ?? string.Empty;
-        var recipient = recipientId == "all"
-            ? new CampaignMemberDto("all", "Todos os jogadores", "Jogador")
-            : members.FirstOrDefault(member => member.Id == recipientId && member.Role == "Jogador");
+        var recipient = recipientId switch
+        {
+            "all" => new CampaignMemberDto("all", "Todos os jogadores", "Jogador"),
+            "master" => new CampaignMemberDto("master", "Rascunho do mestre", "Mestre"),
+            _ => members.FirstOrDefault(member => member.Id == recipientId && member.Role == "Jogador"),
+        };
         if (recipient is null) return BadRequest(new { error = "Escolha um jogador desta campanha para receber o PDF." });
 
         await using var upload = new MemoryStream();

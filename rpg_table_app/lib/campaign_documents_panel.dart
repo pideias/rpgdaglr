@@ -24,13 +24,13 @@ class CampaignDocumentsPanel extends StatefulWidget {
   final Future<void> Function(String fileName, Uint8List bytes) onOpenPdf;
 
   @override
-  State<CampaignDocumentsPanel> createState() => _CampaignDocumentsPanelState();
+  State<CampaignDocumentsPanel> createState() => CampaignDocumentsPanelState();
 }
 
-class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
+class CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
   List<Map<String, dynamic>> _documents = [];
   List<Map<String, dynamic>> _players = [];
-  String _recipient = 'all';
+  String _recipient = 'master';
   bool _loading = true;
   bool _uploading = false;
   String? _error;
@@ -132,13 +132,60 @@ class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
       await _load();
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('PDF entregue na campanha.')),
+          SnackBar(
+            content: Text(_recipient == 'master'
+                ? 'Rascunho privado salvo. Os jogadores não podem vê-lo.'
+                : 'PDF entregue na campanha.'),
+          ),
         );
     } catch (error) {
       if (mounted)
         setState(
           () => _error = error.toString().replaceFirst('Exception: ', ''),
         );
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> deliverEditedPdf(String fileName, Uint8List bytes) async {
+    if (!widget.access.isMaster) throw StateError('Apenas o mestre pode entregar documentos.');
+    if (bytes.isEmpty || bytes.length > 25 * 1024 * 1024) {
+      throw StateError('O PDF final precisa ter até 25 MB.');
+    }
+    if (_uploading) throw StateError('Já existe um envio em andamento.');
+
+    setState(() {
+      _uploading = true;
+      _error = null;
+    });
+    try {
+      final request = http.MultipartRequest('POST', Uri.parse(_route))
+        ..headers.addAll(_headers)
+        ..fields['title'] = fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+        ..fields['assignedTo'] = _recipient
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: fileName));
+      final response = await http.Response.fromStream(await request.send());
+      dynamic body;
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {
+        body = null;
+      }
+      if (response.statusCode >= 400) {
+        throw StateError(body is Map ? body['error'] ?? 'A entrega do PDF falhou.' : 'A entrega do PDF falhou.');
+      }
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_recipient == 'master'
+              ? 'Versão salva como rascunho privado do mestre.'
+              : '“${fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')}” enviada ao jogador.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString().replaceFirst('Bad state: ', ''));
+      rethrow;
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -176,6 +223,9 @@ class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
       );
       if (response.statusCode >= 400)
         throw Exception('Não foi possível abrir este PDF.');
+      if (widget.access.isMaster && document['assignedTo'] is String && mounted) {
+        setState(() => _recipient = document['assignedTo'] as String);
+      }
       await widget.onOpenPdf(
         document['fileName'] as String? ?? '${document['title']}.pdf',
         response.bodyBytes,
@@ -247,7 +297,8 @@ class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
                   isExpanded: true,
                   value:
                       _players.any((player) => player['id'] == _recipient) ||
-                          _recipient == 'all'
+                          _recipient == 'all' ||
+                          _recipient == 'master'
                       ? _recipient
                       : 'all',
                   dropdownColor: _documentPanel,
@@ -256,6 +307,10 @@ class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
                     const DropdownMenuItem(
                       value: 'all',
                       child: Text('Todos os jogadores'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'master',
+                      child: Text('Rascunho privado do mestre'),
                     ),
                     ..._players.map(
                       (player) => DropdownMenuItem(
@@ -267,8 +322,9 @@ class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
                       ),
                     ),
                   ],
-                  onChanged: (value) =>
-                      setState(() => _recipient = value ?? 'all'),
+                  onChanged: _uploading
+                      ? null
+                      : (value) => setState(() => _recipient = value ?? 'master'),
                 ),
               ),
               const SizedBox(width: 7),
@@ -281,7 +337,7 @@ class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.upload_file_outlined, size: 15),
-                label: Text(_uploading ? 'Enviando…' : 'Entregar PDF'),
+                label: Text(_uploading ? 'Enviando…' : _recipient == 'master' ? 'Guardar rascunho' : 'Entregar PDF'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: _documentAccent,
                   side: const BorderSide(color: _documentLine),
@@ -323,7 +379,7 @@ class _CampaignDocumentsPanelState extends State<CampaignDocumentsPanel> {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     widget.access.isMaster
-                        ? 'Nenhum PDF entregue ainda. Selecione um arquivo para compartilhar.'
+                        ? 'Nenhum PDF na biblioteca. Envie um arquivo para guardar como rascunho ou compartilhar.'
                         : 'Nenhum documento foi entregue a você ainda.',
                     style: const TextStyle(color: Colors.white38, fontSize: 11),
                   ),

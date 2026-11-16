@@ -11,10 +11,17 @@ final Set<String> _registeredViewTypes = {};
 final Map<String, html.IFrameElement> _editorFrames = {};
 final Set<String> _readyViewKeys = {};
 final Map<String, Map<String, String>> _pendingPdfs = {};
+final Map<String, Future<void> Function(String, Uint8List)> _pdfDeliveryHandlers = {};
 bool _messageListenerRegistered = false;
 
-Widget buildPdfEditorFrame(String url, {required bool isMaster, required String viewKey}) {
+Widget buildPdfEditorFrame(
+  String url, {
+  required bool isMaster,
+  required String viewKey,
+  required Future<void> Function(String, Uint8List) onDeliverPdf,
+}) {
   _registerReadyListener();
+  _pdfDeliveryHandlers[viewKey] = onDeliverPdf;
   final viewType = 'rpg-table-pdf-${isMaster ? 'master' : 'player'}-${viewKey.hashCode.toRadixString(16)}';
   if (_registeredViewTypes.add(viewType)) {
     ui_web.platformViewRegistry.registerViewFactory(
@@ -48,7 +55,12 @@ void _registerReadyListener() {
   if (_messageListenerRegistered) return;
   _messageListenerRegistered = true;
   html.window.onMessage.listen((event) {
-    if (event.origin != Uri.base.origin || event.data is! Map || event.data['type'] != 'rpg-pdf-editor-ready') return;
+    if (event.origin != Uri.base.origin || event.data is! Map) return;
+    if (event.data['type'] == 'rpg-deliver-pdf') {
+      _handleDelivery(event);
+      return;
+    }
+    if (event.data['type'] != 'rpg-pdf-editor-ready') return;
     for (final entry in _editorFrames.entries) {
       if (entry.value.contentWindow != event.source) continue;
       _readyViewKeys.add(entry.key);
@@ -57,6 +69,46 @@ void _registerReadyListener() {
       break;
     }
   });
+}
+
+Future<void> _handleDelivery(html.MessageEvent event) async {
+  String? viewKey;
+  html.IFrameElement? frame;
+  for (final entry in _editorFrames.entries) {
+    if (entry.value.contentWindow != event.source) continue;
+    viewKey = entry.key;
+    frame = entry.value;
+    break;
+  }
+  if (viewKey == null || frame == null) return;
+
+  var success = false;
+  var errorMessage = 'Não foi possível entregar o PDF.';
+  try {
+    final payload = event.data as Map;
+    final fileName = payload['fileName'];
+    final encoded = payload['base64'];
+    if (fileName is! String || !fileName.toLowerCase().endsWith('.pdf') || encoded is! String || encoded.length > 36_000_000) {
+      throw StateError('O arquivo enviado é inválido ou excede o limite de 25 MB.');
+    }
+    final bytes = Uint8List.fromList(base64Decode(encoded));
+    if (bytes.length > 25 * 1024 * 1024) throw StateError('O PDF pode ter até 25 MB.');
+    final handler = _pdfDeliveryHandlers[viewKey];
+    if (handler == null) throw StateError('A tela da campanha não está pronta para receber o documento.');
+    await handler(fileName, bytes);
+    success = true;
+  } catch (error) {
+    errorMessage = error.toString().replaceFirst('Bad state: ', '');
+  }
+
+  frame.contentWindow?.postMessage(
+    <String, Object>{
+      'type': 'rpg-pdf-delivery-result',
+      'success': success,
+      'error': errorMessage,
+    },
+    Uri.base.origin,
+  );
 }
 
 void _postPdf(html.IFrameElement frame, Map<String, String> payload) {

@@ -1,4 +1,4 @@
-import { Component, ViewChild, ViewChildren, ElementRef, QueryList, ChangeDetectorRef, HostListener, inject } from '@angular/core';
+import { AfterViewInit, Component, OnDestroy, ViewChild, ViewChildren, ElementRef, QueryList, ChangeDetectorRef, HostListener, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -62,17 +62,19 @@ type HandlePosition = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
   templateUrl: './editar-texto.html',
   styleUrl: './editar-texto.css'
 })
-export class EditarTextoComponent {
+export class EditarTextoComponent implements AfterViewInit, OnDestroy {
   @ViewChild('pdfCanvas') canvasRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('canvasArea') canvasAreaRef!: ElementRef<HTMLDivElement>;
   @ViewChildren('thumbnailCanvas') thumbnailCanvases!: QueryList<ElementRef<HTMLCanvasElement>>;
 
   arquivoSelecionado: File | null = null;
+  mostrarFluxoEntrega = true;
   pdfCarregado: boolean = false;
   mostrarEstadoVazio: boolean = true;
   paginaAtual: number = 1;
   totalPaginas: number = 0;
   pdfDoc: any = null;
-  escala: number = typeof window !== 'undefined' && window.innerWidth <= 620 ? 0.9 : 1.5;
+  escala = 1;
 
   spansDaPagina: SpanItem[] = [];
   private spansPorPagina = new Map<number, SpanItem[]>();
@@ -96,6 +98,8 @@ export class EditarTextoComponent {
   larguraCaneta = 3;
   tracosDaPagina: TracoCaneta[] = [];
   exportandoPdf = false;
+  entregandoPdf = false;
+  statusEntrega = '';
   mensagemExportacao = 'Preparando seu PDF...';
 
   private cdr = inject(ChangeDetectorRef);
@@ -129,6 +133,32 @@ export class EditarTextoComponent {
     startTop: number;
   } | null = null;
   private tracoEmAndamento: TracoCaneta | null = null;
+  private zoomAutomatico = true;
+  private resizeObserver?: ResizeObserver;
+  private ultimoTamanhoArea = '';
+  private reajusteEmAndamento = false;
+  private respostaEntregaPendente?: {
+    concluir: () => void;
+    falhar: (motivo: string) => void;
+    timeout: number;
+  };
+
+  ngAfterViewInit(): void {
+    if (typeof ResizeObserver === 'undefined' || !this.canvasAreaRef) return;
+    this.resizeObserver = new ResizeObserver(([entry]) => {
+      const largura = Math.round(entry.contentRect.width);
+      const altura = Math.round(entry.contentRect.height);
+      const chave = `${largura}x${altura}`;
+      if (!largura || !altura || chave === this.ultimoTamanhoArea) return;
+      this.ultimoTamanhoArea = chave;
+      void this.reajustarZoomAutomatico();
+    });
+    this.resizeObserver.observe(this.canvasAreaRef.nativeElement);
+  }
+
+  ngOnDestroy(): void {
+    this.resizeObserver?.disconnect();
+  }
 
   readonly fontesDisponiveis = [
     'Arial',
@@ -162,13 +192,16 @@ export class EditarTextoComponent {
     { nome: 'Rosa', valor: '#ff9ec4' },
     { nome: 'Laranja', valor: '#ffb86b' },
   ];
-
   get zoomPercent(): number {
     return Math.round(this.escala * 100);
   }
 
   get pdfDisponivel(): boolean {
     return this.pdfCarregado && this.pdfDoc !== null;
+  }
+
+  get isMestre(): boolean {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('pdfmaster_rpg_role') === 'master';
   }
 
   get spanAtivo(): SpanItem | undefined {
@@ -250,9 +283,20 @@ export class EditarTextoComponent {
     await this.loadPdfFile(new File([blob], `Diário - ${campaign}.pdf`, {type: 'application/pdf'}));
   }
 
+  abrirFluxoEntrega(): void {
+    this.mostrarFluxoEntrega = true;
+  }
+
+  voltarParaEdicao(): void {
+    this.mostrarFluxoEntrega = false;
+  }
+
   async loadPdfFile(file: File): Promise<void> {
 
     this.arquivoSelecionado = file;
+    this.mostrarFluxoEntrega = false;
+    this.zoomAutomatico = true;
+    this.escala = 1;
     this.pdfDoc = null;
     this.pdfCarregado = false;
     this.mostrarEstadoVazio = true;
@@ -298,6 +342,8 @@ export class EditarTextoComponent {
 
   private async carregarOuRenderizarPagina(numPagina: number) {
     if (!this.pdfDoc) return;
+
+    await this.calcularZoomAjustado(numPagina);
 
     const paginaIndex = numPagina - 1;
 
@@ -1153,8 +1199,48 @@ export class EditarTextoComponent {
     };
   }
 
-  async exportarPdf() {
+  @HostListener('window:message', ['$event'])
+  receberResultadoEntrega(event: MessageEvent): void {
+    if (event.origin !== window.location.origin || !event.data || event.data.type !== 'rpg-pdf-delivery-result') return;
+    const pendente = this.respostaEntregaPendente;
+    if (!pendente) return;
+    window.clearTimeout(pendente.timeout);
+    this.respostaEntregaPendente = undefined;
+    if (event.data.success === true) pendente.concluir();
+    else pendente.falhar(typeof event.data.error === 'string' ? event.data.error : 'Não foi possível entregar o documento.');
+  }
+
+  private aguardarConfirmacaoDeEntrega(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        this.respostaEntregaPendente = undefined;
+        reject(new Error('A mesa não confirmou a entrega. Tente novamente.'));
+      }, 30_000);
+      this.respostaEntregaPendente = {
+        concluir: () => resolve(),
+        falhar: (motivo) => reject(new Error(motivo)),
+        timeout,
+      };
+    });
+  }
+
+  private async entregarParaCampanha(blob: Blob, fileName: string): Promise<void> {
+    if (window.parent === window) throw new Error('Abra este documento pela tela Documentos PDF da campanha para entregá-lo.');
+    if (blob.size > 25 * 1024 * 1024) throw new Error('O PDF final precisa ter até 25 MB para ser entregue.');
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    const confirmacao = this.aguardarConfirmacaoDeEntrega();
+    window.parent.postMessage({ type: 'rpg-deliver-pdf', fileName, base64: btoa(binary) }, window.location.origin);
+    await confirmacao;
+  }
+
+  async exportarPdf(entregar = false) {
     if (!this.arquivoSelecionado || this.exportandoPdf) return;
+    if (entregar && !this.isMestre) return;
 
     this.salvarEstadoDaPaginaAtual();
     const spansModificados = Array.from(this.spansPorPagina.entries()).flatMap(
@@ -1210,30 +1296,39 @@ export class EditarTextoComponent {
     }
     const modificacoes = [...spansModificados, ...imagensModificadas, ...rabiscosModificados];
 
-    if (modificacoes.length === 0) {
-      alert('Nenhuma alteração foi feita.');
-      return;
-    }
-
     this.exportandoPdf = true;
-    this.mensagemExportacao = 'Enviando alterações...';
+    this.entregandoPdf = entregar;
+    this.statusEntrega = '';
+    this.mensagemExportacao = entregar ? 'Preparando documento para entrega...' : 'Preparando seu PDF...';
     this.cdr.detectChanges();
 
     try {
-      this.mensagemExportacao = 'Processando no seu dispositivo...';
-      const blob = await this.gerarPdfLocal(modificacoes);
-      await this.localPdfStorage.savePdf(blob, 'pdf_editado_master.pdf');
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'pdf_editado_master.pdf';
-      link.click();
-      URL.revokeObjectURL(url);
+      const blob = modificacoes.length > 0
+        ? await this.gerarPdfLocal(modificacoes)
+        : new Blob([await this.arquivoSelecionado!.arrayBuffer()], { type: 'application/pdf' });
+      const nomeOriginal = this.arquivoSelecionado?.name.replace(/\.pdf$/i, '') || 'Documento de RPG';
+      const nomeArquivo = `${nomeOriginal}${modificacoes.length > 0 ? ' - revisado' : entregar ? ' - cópia' : ''}.pdf`;
+      await this.localPdfStorage.savePdf(blob, nomeArquivo);
+      if (entregar) {
+        this.mensagemExportacao = 'Entregando para a campanha...';
+        await this.entregarParaCampanha(blob, nomeArquivo);
+        this.statusEntrega = 'Documento entregue à campanha com sucesso.';
+      } else {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = nomeArquivo;
+        link.click();
+        URL.revokeObjectURL(url);
+      }
     } catch (error) {
       console.error('Erro ao gerar PDF localmente:', error);
-      alert('Não foi possível gerar o PDF no navegador. Tente novamente com um arquivo menor.');
+      const mensagem = error instanceof Error ? error.message : 'Não foi possível gerar o PDF.';
+      this.statusEntrega = entregar ? mensagem : '';
+      alert(mensagem);
     } finally {
       this.exportandoPdf = false;
+      this.entregandoPdf = false;
       this.cdr.detectChanges();
     }
   }
@@ -1299,13 +1394,56 @@ export class EditarTextoComponent {
   }
 
   alterarZoom(delta: number) {
-    const novaEscala = Math.min(2.5, Math.max(0.7, this.escala + delta));
+    const novaEscala = Math.min(2.5, Math.max(0.4, this.escala + delta));
     if (novaEscala === this.escala) return;
+    this.zoomAutomatico = false;
     this.escala = Number(novaEscala.toFixed(1));
     this.removerTextoNovoVazio();
     this.salvarEstadoDaPaginaAtual();
     this.spanAtivoId = null;
     this.carregarOuRenderizarPagina(this.paginaAtual);
+  }
+
+  async ajustarZoomAoConteiner(): Promise<void> {
+    this.zoomAutomatico = true;
+    await this.reajustarZoomAutomatico();
+  }
+
+  private async calcularZoomAjustado(numPagina: number): Promise<boolean> {
+    if (!this.zoomAutomatico || !this.pdfDoc || !this.canvasAreaRef) return false;
+    const area = this.canvasAreaRef.nativeElement;
+    const estilos = getComputedStyle(area);
+    const paddingHorizontal = Number.parseFloat(estilos.paddingLeft) + Number.parseFloat(estilos.paddingRight);
+    const paddingVertical = Number.parseFloat(estilos.paddingTop) + Number.parseFloat(estilos.paddingBottom);
+    const larguraDisponivel = Math.max(200, area.clientWidth - paddingHorizontal - 24);
+    const alturaDisponivel = Math.max(200, area.clientHeight - paddingVertical - 24);
+    const dimensoes = await this.obterDimensoesPagina(numPagina - 1);
+    const escalaLargura = larguraDisponivel / dimensoes.width;
+    const escalaAltura = alturaDisponivel / dimensoes.height;
+    const escala = Math.min(escalaLargura, escalaAltura);
+    if (Math.abs(escala - this.escala) < 0.025) return false;
+    // Arredonda para baixo para garantir que a página inteira apareça sem rolagem.
+    this.escala = Math.max(0.2, Math.floor(escala * 100) / 100);
+    return true;
+  }
+
+  private async reajustarZoomAutomatico(): Promise<void> {
+    if (!this.zoomAutomatico || !this.pdfDisponivel || this.reajusteEmAndamento) return;
+    this.reajusteEmAndamento = true;
+    try {
+      const mudou = await this.calcularZoomAjustado(this.paginaAtual);
+      if (!mudou) return;
+      this.salvarEstadoDaPaginaAtual();
+      if (this.spansPorPagina.has(this.paginaAtual - 1)) {
+        this.reposicionarSpansDaPagina();
+        await this.renderizarApenasCanvas(this.paginaAtual);
+      } else {
+        await this.renderizarPagina(this.paginaAtual);
+      }
+      this.cdr.detectChanges();
+    } finally {
+      this.reajusteEmAndamento = false;
+    }
   }
 
   private salvarEstadoDaPaginaAtual() {

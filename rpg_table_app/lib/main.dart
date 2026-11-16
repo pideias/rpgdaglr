@@ -20,6 +20,7 @@ import 'sheet_import.dart';
 import 'voice_screen.dart';
 import 'map_editor_screen.dart';
 import 'map_editor_models.dart';
+import 'dice_roller.dart';
 import 'pdf_editor_frame_stub.dart'
     if (dart.library.js_interop) 'pdf_editor_frame_web.dart' as pdf_editor_frame;
 import 'syndicate_frame_stub.dart'
@@ -1706,8 +1707,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
     }
   }
 
-  Future<void> _rollDice(String notation) async {
-    if (_rolling) return;
+  Future<Map<String, dynamic>?> _rollDice(String notation) async {
+    if (_rolling) return null;
     setState(() => _rolling = true);
     try {
       final response = await _client.post(
@@ -1721,9 +1722,10 @@ class _GameRoomPageState extends State<GameRoomPage> {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode >= 400)
         throw Exception(body['error'] ?? 'Não foi possível rolar os dados.');
-      if (!mounted) return;
+      if (!mounted) return body;
       setState(() => _lastRoll = body);
       await _loadSession(quiet: true);
+      return body;
     } catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1776,9 +1778,12 @@ class _GameRoomPageState extends State<GameRoomPage> {
                           child: const Text('Tentar novamente'),
                         ),
                       ],
-                    ),
+                  ),
                   Expanded(
-                    child: IndexedStack(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        IndexedStack(
                        index: _selectedPage == 'music'
                            ? 1
                            : _selectedPage == 'characters'
@@ -1904,6 +1909,14 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                 )
                               : const SizedBox.shrink(),
                         ),
+                        ],
+                        ),
+                        if (_selectedPage == 'board')
+                          DiceRollerDock(
+                            lastRoll: _lastRoll,
+                            rolling: _rolling,
+                            onRoll: _rollDice,
+                          ),
                       ],
                     ),
                   ),
@@ -2080,26 +2093,35 @@ class _SyndicateStandalonePage extends StatelessWidget {
       );
 }
 
-class _PdfEditorSessionScreen extends StatelessWidget {
+class _PdfEditorSessionScreen extends StatefulWidget {
   const _PdfEditorSessionScreen({required this.access, required this.gameSystem});
 
   final CampaignAccess access;
   final String gameSystem;
 
   @override
+  State<_PdfEditorSessionScreen> createState() => _PdfEditorSessionScreenState();
+}
+
+class _PdfEditorSessionScreenState extends State<_PdfEditorSessionScreen> {
+  final _documentsKey = GlobalKey<CampaignDocumentsPanelState>();
+
+  @override
   Widget build(BuildContext context) {
+    final access = widget.access;
     final isMaster = access.isMaster;
     final role = isMaster ? 'master' : 'player';
     final url = '${Uri.base.origin}/pdf-editor/editar-texto?rpgRole=$role'
         '&campaignId=${Uri.encodeComponent(access.campaignId)}'
         '&participantId=${Uri.encodeComponent(access.participantId)}'
         '&campaignName=${Uri.encodeComponent(access.campaignName)}'
-        '&gameSystem=${Uri.encodeComponent(gameSystem)}';
+        '&gameSystem=${Uri.encodeComponent(widget.gameSystem)}';
     final apiBase = kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
     final viewKey = '${access.campaignId}-${access.participantId}';
     return Column(
       children: [
         CampaignDocumentsPanel(
+          key: _documentsKey,
           apiBase: apiBase,
           access: access,
           onOpenPdf: (fileName, bytes) =>
@@ -2114,6 +2136,13 @@ class _PdfEditorSessionScreen extends StatelessWidget {
                 url,
                 isMaster: isMaster,
                 viewKey: viewKey,
+                onDeliverPdf: (fileName, bytes) async {
+                  final documents = _documentsKey.currentState;
+                  if (documents == null) {
+                    throw StateError('A tela de documentos ainda não está pronta.');
+                  }
+                  await documents.deliverEditedPdf(fileName, bytes);
+                },
               ),
             ),
           ),

@@ -1,5 +1,5 @@
 <div class="editor-shell">
-  <aside class="tool-sidebar">
+  <aside class="tool-sidebar" *ngIf="pdfDisponivel && !mostrarFluxoEntrega">
     <button class="tool-item" [class.selected]="!modoAdicionarTexto && !modoCaneta && !modoMarcaTexto" (click)="ativarModoEditarTexto()" title="Editar texto"><span class="tool-icon">T</span><span>Editar</span></button>
     <button class="tool-item" [class.selected]="modoAdicionarTexto" (click)="ativarModoAdicionarTexto()" title="Adicionar texto"><span class="tool-icon">＋</span><span>Texto</span></button>
     <button class="tool-item" [class.selected]="modoAdicionarImagem" (click)="fileInputImagem.click()" title="Adicionar imagem"><span class="tool-icon">▧</span><span>Imagem</span></button>
@@ -8,7 +8,7 @@
     <button class="tool-item" [class.selected]="modoBorracha" (click)="ativarBorracha()" title="Apagar desenhos"><span class="tool-icon">⌫</span><span>Borracha</span></button>
   </aside>
 
-  <aside class="thumbnail-panel" *ngIf="pdfDisponivel">
+  <aside class="thumbnail-panel" *ngIf="pdfDisponivel && !mostrarFluxoEntrega">
     <button class="thumbnail-heading" type="button" (click)="alternarMiniaturas()">
       <span class="thumbnail-heading-icon">▣</span>
       <span>Miniaturas</span>
@@ -25,22 +25,50 @@
   </aside>
 
   <section class="editor-main">
+    @if (mostrarFluxoEntrega || !pdfDisponivel) {
+      <section class="rpg-studio-home delivery-home">
+        <header class="studio-intro">
+          <div class="studio-kicker"><span>✦ DOCUMENTOS DA CAMPANHA</span><span>{{ gameSystem }}</span></div>
+          <h1>{{ isMestre ? 'Revise e entregue um documento' : 'Seus documentos da campanha' }}</h1>
+          <p>{{ isMestre ? 'Abra uma carta ou pista da campanha, faça os ajustes necessários e envie a versão revisada para o destinatário selecionado.' : 'Abra um PDF que o mestre compartilhou com você. Os documentos entregues ficam disponíveis na biblioteca acima.' }}</p>
+        </header>
+        @if (isMestre) {
+        <div class="delivery-steps">
+          <article class="delivery-step"><span>01</span><div><strong>Guarde como rascunho</strong><p>Selecione “Rascunho privado do mestre” antes de enviar uma carta que ainda não pode ser vista.</p></div></article>
+          <article class="delivery-step"><span>02</span><div><strong>Revise o documento</strong><p>Abra o PDF pela biblioteca da campanha e ajuste texto, nomes ou imagens.</p></div></article>
+          <article class="delivery-step"><span>03</span><div><strong>Envie ao destinatário</strong><p>Escolha um jogador no seletor acima e clique em “Enviar versão”.</p></div></article>
+        </div>
+        }
+        <div class="delivery-empty-state">
+          <span class="delivery-empty-icon">▤</span>
+          <div><strong>Nenhum documento aberto</strong><p>Os PDFs da campanha aparecem na faixa acima. Abra um deles para começar a revisão.</p></div>
+          <button *ngIf="pdfDisponivel" type="button" class="button secondary" (click)="voltarParaEdicao()">Continuar editando</button>
+        </div>
+        <div class="studio-footer">
+          <span>A versão entregue fica disponível na biblioteca da campanha para o jogador escolhido.</span>
+        </div>
+      </section>
+    } @else {
     <div class="editor-toolbar">
       <div class="toolbar-heading">
         <span class="file-badge">PDF</span>
-        <div><strong>{{ arquivoSelecionado?.name || 'Novo documento' }}</strong><small>{{ pdfDisponivel ? totalPaginas + ' páginas' : 'Comece enviando um arquivo' }}</small></div>
+        <div><strong>{{ arquivoSelecionado?.name || 'Documento da campanha' }}</strong><small>{{ statusEntrega || (pdfDisponivel ? totalPaginas + ' páginas · revisão local' : 'Abra um arquivo da campanha') }}</small></div>
       </div>
       <div class="toolbar-actions">
-        <button class="button secondary" (click)="criarDiario()">✦ Novo diário</button>
+        <button class="button secondary" (click)="abrirFluxoEntrega()">Fluxo de entrega</button>
         <button class="button secondary" (click)="fileInputWord.click()">＋ Abrir PDF</button>
         <button class="button quick-tool" [class.active]="modoCaneta" [disabled]="!pdfDisponivel" (click)="ativarModoCaneta()">✎ Caneta</button>
         <button class="button quick-tool marker" [class.active]="modoMarcaTexto" [disabled]="!pdfDisponivel" (click)="ativarModoMarcaTexto()">▰ Marca-texto</button>
         <button class="button quick-tool eraser" [class.active]="modoBorracha" [disabled]="!pdfDisponivel" (click)="ativarBorracha()">⌫ Borracha</button>
         <button class="button quick-tool" [disabled]="!pdfDisponivel" (click)="adicionarPagina()">＋ Página nova</button>
-        <button class="button primary" [disabled]="!pdfDisponivel || exportandoPdf" (click)="exportarPdf()">
-           <span class="button-spinner" *ngIf="exportandoPdf"></span>
-           {{ exportandoPdf ? 'Processando...' : 'Baixar PDF' }}
-         </button>
+        <button class="button secondary" [disabled]="!pdfDisponivel || exportandoPdf" (click)="exportarPdf()">
+           <span class="button-spinner" *ngIf="exportandoPdf && !entregandoPdf"></span>
+           {{ exportandoPdf && !entregandoPdf ? 'Preparando...' : 'Baixar cópia' }}
+          </button>
+        <button *ngIf="isMestre" class="button primary delivery-button" [disabled]="!pdfDisponivel || exportandoPdf" (click)="exportarPdf(true)">
+          <span class="button-spinner" *ngIf="exportandoPdf && entregandoPdf"></span>
+          {{ exportandoPdf && entregandoPdf ? 'Enviando...' : 'Enviar versão' }}
+        </button>
       </div>
     </div>
 
@@ -135,12 +163,12 @@
     <div class="editor-body" (click)="deselecionarSpan($event)">
       <div class="page-stage">
         <div class="stage-topbar">
-           <span>{{ modoBorracha ? 'Clique sobre um desenho para apagá-lo' : modoCaneta || modoMarcaTexto ? 'Passe o marca-texto ou desenhe livremente na página' : modoAdicionarTexto ? 'Clique na página para inserir um texto' : pdfDisponivel ? spansDaPagina.length + ' blocos de texto · clique para editar' : 'Seu arquivo fica no seu dispositivo' }}</span>
-          <div class="zoom-controls">
-            <button (click)="alterarZoom(-0.1)" [disabled]="!pdfDisponivel">−</button><span>{{ zoomPercent }}%</span><button (click)="alterarZoom(0.1)" [disabled]="!pdfDisponivel">＋</button>
+           <span>{{ modoBorracha ? 'Clique sobre um desenho para apagá-lo' : modoCaneta || modoMarcaTexto ? 'Passe o marca-texto ou desenhe livremente na página' : modoAdicionarTexto ? 'Clique na página para inserir um campo de texto' : spansDaPagina.length + ' elementos · clique para personalizar' }}</span>
+        <div class="zoom-controls">
+             <button type="button" class="zoom-fit" (click)="ajustarZoomAoConteiner()" [disabled]="!pdfDisponivel" title="Ajustar à largura" aria-label="Ajustar à largura">↔</button><button type="button" (click)="alterarZoom(-0.1)" [disabled]="!pdfDisponivel" aria-label="Diminuir zoom">−</button><span>{{ zoomPercent }}%</span><button type="button" (click)="alterarZoom(0.1)" [disabled]="!pdfDisponivel" aria-label="Aumentar zoom">＋</button>
           </div>
         </div>
-        <div class="word-canvas-area" [class.add-mode]="modoAdicionarTexto || modoAdicionarImagem" [class.pen-mode]="modoCaneta || modoMarcaTexto || modoBorracha" [class.marker-mode]="modoMarcaTexto" (click)="interagirComPagina($event)">
+        <div #canvasArea class="word-canvas-area" [class.add-mode]="modoAdicionarTexto || modoAdicionarImagem" [class.pen-mode]="modoCaneta || modoMarcaTexto || modoBorracha" [class.marker-mode]="modoMarcaTexto" (click)="interagirComPagina($event)">
           <div class="word-page" [class.has-pdf]="pdfDisponivel">
              <canvas #pdfCanvas class="pdf-canvas"></canvas>
 
@@ -216,14 +244,6 @@
               }
             </div>
 
-            <div *ngIf="mostrarEstadoVazio" class="empty-state">
-              <div class="upload-icon">↑</div>
-              <p class="empty-title">Edite seu PDF em segundos</p>
-              <p class="empty-hint">Comece um diário estilizado da campanha ou continue editando um arquivo PDF.</p>
-              <button class="button secondary upload-button" (click)="criarDiario()">✦ Criar diário da aventura</button>
-              <button class="button primary upload-button" (click)="fileInputWord.click()">Escolher arquivo PDF</button>
-              <span class="privacy-note">Processamento local · seus arquivos não saem do dispositivo</span>
-            </div>
           </div>
         </div>
         <div class="page-controls">
@@ -233,16 +253,17 @@
           <button class="new-page-button" (click)="adicionarPagina()" [disabled]="!pdfDisponivel" title="Adicionar uma quebra de página">＋ Página nova</button>
         </div>
       </div>
-      <aside class="help-panel" *ngIf="pdfDisponivel">
-        <div class="panel-title">Ferramentas</div>
-        <div class="help-step"><span>＋</span><p>Ative <strong>Texto</strong> e clique em qualquer ponto livre da página para adicionar conteúdo.</p></div>
-        <div class="help-step"><span>1</span><p>Clique sobre um texto para editar.</p></div>
-        <div class="help-step"><span>2</span><p>Use a barra de formatação para ajustar fonte, tamanho e estilo.</p></div>
-        <div class="help-step"><span>3</span><p>Enter ou clique fora para confirmar.</p></div>
-        <div class="help-step"><span>4</span><p>Baixe o PDF quando terminar.</p></div>
+      <aside class="help-panel" *ngIf="pdfDisponivel && !mostrarFluxoEntrega">
+        <div class="panel-title">Revisão para a mesa</div>
+        <div class="help-step"><span>1</span><p>Clique em um texto do documento para corrigir nomes, pistas ou detalhes da carta.</p></div>
+        <div class="help-step"><span>＋</span><p>Use <strong>Texto</strong> para incluir uma anotação ou informação que faltou.</p></div>
+        <div class="help-step"><span>▧</span><p>Adicione um selo, retrato ou ilustração com a ferramenta de imagem.</p></div>
+        <div class="help-step"><span>2</span><p>Escolha o jogador no seletor de destinatário da campanha e entregue a versão revisada.</p></div>
+        <div class="delivery-note">Escolha o destino no seletor acima. Cada envio cria uma nova versão; o original e os rascunhos privados do mestre são preservados.</div>
         <div class="edit-summary"><strong>{{ spansModificadosCount }}</strong><span>blocos alterados</span></div>
       </aside>
     </div>
+    }
   </section>
 
   <input type="file" #fileInputWord style="display: none" accept=".pdf" (change)="onFileSelected($event)"/>

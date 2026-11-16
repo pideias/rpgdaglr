@@ -1,10 +1,11 @@
 .pdf-app {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
-  color: #202438;
-  background: #f5f7fb;
+  color: #e8eae4;
+  background: #151713;
 }
 
 .editor-context {
@@ -13,20 +14,21 @@
   justify-content: space-between;
   min-height: 34px;
   padding: 0 14px;
-  color: #697085;
-  background: #fff;
-  border-bottom: 1px solid #e8ebf2;
+  color: rgba(255, 255, 255, .55);
+  background: #191c18;
+  border-bottom: 1px solid #343a2d;
   font: 12px 'Segoe UI', Arial, sans-serif;
 }
 
-.editor-context strong { color: #34384c; }
-.editor-context span { color: #6556d9; font-weight: 700; }
+.editor-context strong { color: #e8eae4; }
+.editor-context span { color: #c8f169; font-weight: 700; }
 .editor-context-actions { display: flex; align-items: center; gap: 12px; }
-.editor-context button, .local-pdf-row button { border: 1px solid #ddd9c9; border-radius: 7px; background: #fffdf7; color: #5a4c37; padding: 6px 9px; cursor: pointer; font: 600 11px 'Segoe UI', Arial, sans-serif; }
-.local-pdfs { position: absolute; z-index: 20; top: 42px; right: 12px; width: min(500px, calc(100vw - 24px)); max-height: 280px; overflow: auto; padding: 14px; border: 1px solid #cfc3a4; border-radius: 12px; background: #faf7ed; box-shadow: 0 14px 36px #0003; color: #303128; font: 12px 'Segoe UI', Arial, sans-serif; }
+.editor-context button, .local-pdf-row button { border: 1px solid #343a2d; border-radius: 7px; background: #20241c; color: #c8f169; padding: 6px 9px; cursor: pointer; font: 600 11px 'Segoe UI', Arial, sans-serif; }
+.editor-context button:hover, .local-pdf-row button:hover { background: #2a3024; }
+.local-pdfs { position: absolute; z-index: 20; top: 42px; right: 12px; width: min(500px, calc(100vw - 24px)); max-height: 280px; overflow: auto; padding: 14px; border: 1px solid #343a2d; border-radius: 12px; background: #191c18; box-shadow: 0 14px 36px rgba(0, 0, 0, .5); color: #e8eae4; font: 12px 'Segoe UI', Arial, sans-serif; }
 .local-pdfs > strong { display: block; margin-bottom: 8px; }
-.local-pdfs > p { color: #777363; }
-.local-pdf-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid #e3ddce; padding: 7px 0; }
+.local-pdfs > p { color: rgba(255, 255, 255, .45); }
+.local-pdf-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid #2a3024; padding: 7px 0; }
 .local-pdf-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .document-workspace {

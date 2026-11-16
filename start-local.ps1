@@ -7,10 +7,11 @@ Set-Location $app
 flutter build web
 if ($LASTEXITCODE -ne 0) { throw 'A compilação do aplicativo Flutter falhou.' }
 
-Start-Process dotnet -ArgumentList @('run', '--project', (Join-Path $api 'RpgTable.Api.csproj'), '--urls', 'http://0.0.0.0:5080') -WorkingDirectory $api
+$project = Join-Path $api 'RpgTable.Api.csproj'
+Start-Process dotnet -ArgumentList @('run', '--project', "`"$project`"", '--urls', 'http://0.0.0.0:5080') -WorkingDirectory $api
 
 $ready = $false
-for ($attempt = 0; $attempt -lt 30; $attempt++) {
+for ($attempt = 0; $attempt -lt 60; $attempt++) {
     try {
         Invoke-RestMethod 'http://localhost:5080/health' -TimeoutSec 2 | Out-Null
         $ready = $true
