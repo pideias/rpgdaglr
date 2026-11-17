@@ -68,6 +68,9 @@ export class EditarTextoComponent implements AfterViewInit, OnDestroy {
   @ViewChildren('thumbnailCanvas') thumbnailCanvases!: QueryList<ElementRef<HTMLCanvasElement>>;
 
   arquivoSelecionado: File | null = null;
+  gameSystem = typeof localStorage === 'undefined'
+    ? 'Sistema da campanha'
+    : localStorage.getItem('pdfmaster_rpg_system') ?? 'Sistema da campanha';
   mostrarFluxoEntrega = true;
   pdfCarregado: boolean = false;
   mostrarEstadoVazio: boolean = true;

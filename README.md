@@ -26,8 +26,9 @@ O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, 
 - Token com recorte manual e remoção simples de fundo branco/preto.
 - Criador de mapas do mestre com móveis, rotação, tamanho, publicação e fog of war. A visão revelada acompanha e persiste por jogador.
 - Música por campanha, com controles exclusivos do mestre, e voz P2P autenticada com ticket temporário.
-- O mestre entrega PDFs a um jogador ou a toda a mesa; cada pessoa baixa, edita e exporta arquivos no Editor PDF. Há também um modelo inicial de diário da aventura.
-- Addam é um assistente de texto opcional para ideias de personagens, NPCs, criaturas e descrições visuais.
+- Cada jogador tem um caderno privado com autosave, tags e temas de fantasia, investigação e sci-fi. O Mestre cria handouts em rascunho, entrega para jogadores específicos ou para toda a mesa e escolhe se serão somente leitura ou editáveis.
+- O Editor PDF continua disponível para o Mestre preparar e entregar PDFs estilizados; os jogadores podem baixar as cópias recebidas. A gaveta de documentos inclui notificações ao vivo por WebSocket.
+- Addam é um assistente opcional: pedidos para criar personagens geram fichas no sistema da campanha; se também pedir para colocar no mapa, gera um retrato, cria o token e o posiciona no centro do tabuleiro.
 
 ### Tabuleiro, grade e pings
 
@@ -64,16 +65,23 @@ As rotas por campanha usam `/api/campaigns/{id}/...` e exigem o token da campanh
 - `POST /api/map-editor/published/elements/{id}/interact` — abrir portas ou controlar luzes durante a sessão.
 - `POST /api/session/demo/map/pings` — cria um ping compartilhado; pings temporários expiram em 12 segundos e os permanentes podem ser alternados no mesmo local com Shift + clique do botão do meio.
 - `DELETE /api/session/demo/map/pings/{id}` — remove um ping próprio ou, como mestre, qualquer ping.
+- `GET /api/campaigns/{id}/documents/notes?folder=mine|received|drafts` — listar notas e handouts visíveis ao participante.
+- `POST /api/campaigns/{id}/documents/notes` — criar página do caderno. Exemplo: `{"title":"Pista","content":"...","themeTemplate":"parchment","tags":["NPC","Pista"]}`.
+- `PUT /api/campaigns/{id}/documents/notes/{documentId}` — autosave de conteúdo, tema e tags; respeita as permissões do documento.
+- `POST /api/campaigns/{id}/documents/notes/{documentId}/deliver` — Mestre entrega com `{"recipients":["all"],"isReadOnly":true}` ou IDs de jogadores.
+- `POST /api/campaigns/{id}/documents/notes/{documentId}/comments` — comentários privados à margem de um handout somente leitura.
+- `POST /api/campaigns/{id}/documents/notifications-ticket` — emitir ticket WebSocket de uso único, válido por 2 minutos.
+- `WS /ws/documents?ticket={ticket}` — notifica handouts novos com `type: handout-delivered`.
 - `WS /ws/voice` — sinalização WebSocket para a chamada P2P da sessão de demonstração.
 - `GET /openapi/v1.json` — descrição OpenAPI no ambiente de desenvolvimento.
 
 ## Editor PDF e Addam
 
-`pdf_editor` contém somente a ferramenta de edição de PDF reaproveitada de `Kaiofreire4/editor-de-pdf-`; login próprio, Word, conversor, organizador, visualizador e API extra foram deixados de fora. O editor abre em **Documentos PDF**, processa arquivos no navegador e separa os PDFs locais por campanha e participante.
+O **Caderno & Handouts** é o editor Markdown leve dos jogadores e do Mestre, com autosave, checklist de missões, imagens, tags e temas de papel. O Mestre pode entregar páginas como somente leitura ou editáveis e receber confirmações/notificações em tempo real. O **Editor PDF** permanece como ferramenta separada para revisar e entregar PDFs da campanha.
 
 O Addam enviado usa um modelo de texto local via Ollama. Para iniciá-lo, instale Python 3.10+ e Ollama, baixe `qwen2.5:0.5b` e execute `start-addam.ps1`. O serviço pode ficar desligado sem afetar o restante do app.
 
-O Addam atual escreve descrições e prompts, mas ainda não gera imagens. Não exponha as portas 8091 ou 11434 à internet.
+O modelo de texto do Addam roda localmente via Ollama. Retratos são gerados pelo serviço de imagens configurado (Pollinations por padrão), exigindo internet e sujeitos ao limite do provedor. Não exponha as portas 8091 ou 11434 à internet.
 
 ## Observações
 

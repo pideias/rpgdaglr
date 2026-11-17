@@ -163,7 +163,7 @@
     mesh.position.set(0, REST_Y, 0);
     game.scene.add(mesh);
     const label = document.createElement('div');
-    label.style.cssText = 'position:absolute;display:none;transform:translate(-50%,-100%);padding:4px 12px;border-radius:12px;background:#0b0c10e8;border:1px solid #c8f169;color:#c8f169;font:900 34px Arial;text-shadow:0 2px 8px #000;pointer-events:none;z-index:4;white-space:nowrap;';
+    label.style.cssText = 'position:absolute;display:none;transform:translate(-50%,-100%);padding:3px 9px;border-radius:9px;background:#0b0c10e8;border:1px solid #737780;color:#f4f5f7;font:700 22px Arial;text-shadow:0 1px 4px #000;pointer-events:none;z-index:4;white-space:nowrap;';
     game.host.appendChild(label);
     return {
       mesh, label, sides, faces, state: 'idle', pending: null, total: null, inFlight: false,

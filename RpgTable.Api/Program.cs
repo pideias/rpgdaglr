@@ -10,6 +10,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DemoSessionStore>();
 builder.Services.AddSingleton<CampaignAccessStore>();
 builder.Services.AddSingleton<CampaignDocumentsStore>();
+builder.Services.AddSingleton<CampaignNotebookStore>();
+builder.Services.AddSingleton<CampaignDocumentsRealtimeHub>();
 builder.Services.AddSingleton<AddamImagesStore>();
 builder.Services.AddSingleton<CampaignMusicStore>();
 builder.Services.AddSingleton<MusicLibraryStore>();
@@ -78,6 +80,8 @@ app.MapGet("/sindicato", (IWebHostEnvironment environment) =>
     Results.File(Path.Combine(environment.ContentRootPath, "wwwroot", "sindicato.html"), "text/html; charset=utf-8"));
 app.Map("/ws/voice", async context =>
     await context.RequestServices.GetRequiredService<VoiceSignalingHub>().HandleAsync(context));
+app.Map("/ws/documents", async context =>
+    await context.RequestServices.GetRequiredService<CampaignDocumentsRealtimeHub>().HandleAsync(context));
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", app = "RPG Table API" }));
 

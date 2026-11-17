@@ -8,7 +8,8 @@ namespace RpgTable.Api.Controllers;
 [Route("api/campaigns/{campaignId}/documents")]
 public sealed class CampaignDocumentsController(
     CampaignAccessStore accessStore,
-    CampaignDocumentsStore documentsStore) : ControllerBase
+    CampaignDocumentsStore documentsStore,
+    CampaignDocumentsRealtimeHub realtimeHub) : ControllerBase
 {
     [HttpGet]
     public IActionResult List(string campaignId)
@@ -56,6 +57,22 @@ public sealed class CampaignDocumentsController(
         var result = documentsStore.Add(campaignId, identity, recipient,
             title ?? string.Empty, file.FileName, bytes.LongLength, content);
         if (!result.Success) return BadRequest(new { error = result.Error });
+        IEnumerable<string> recipients = recipientId switch
+        {
+            "all" => members.Where(member => member.Role == "Jogador").Select(member => member.Id),
+            "master" => Array.Empty<string>(),
+            _ => [recipientId],
+        };
+        await realtimeHub.NotifyAsync(campaignId, recipients, new
+        {
+            type = "handout-delivered",
+            documentId = result.Document!.Id,
+            title = result.Document.Title,
+            themeTemplate = "archive",
+            createdBy = identity.DisplayName,
+            isReadOnly = true,
+            isPdf = true,
+        }, cancellationToken);
         return Created($"/api/campaigns/{campaignId}/documents/{result.Document!.Id}/file", result.Document);
     }
 

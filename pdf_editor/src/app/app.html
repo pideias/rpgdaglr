@@ -1,9 +1,15 @@
 <div class="pdf-app">
   <header class="editor-context">
-    <strong>{{ campaignName }} · {{ gameSystem }}</strong>
+    <div class="editor-brand">
+      <span class="editor-brand-mark" aria-hidden="true">✦</span>
+      <div class="editor-brand-copy">
+        <strong>{{ campaignName }}</strong>
+        <small>{{ gameSystem }} · Documentos da campanha</small>
+      </div>
+    </div>
     <div class="editor-context-actions">
-      <span>{{ rpgRole === 'master' ? 'Mestre' : 'Jogador' }}</span>
-      <button type="button" (click)="toggleLocalPdfs()">Meus PDFs · {{ savedPdfs.length }}</button>
+      <span class="editor-role-chip">{{ rpgRole === 'master' ? 'MESTRE' : 'JOGADOR' }}</span>
+      <button type="button" (click)="toggleLocalPdfs()"><span aria-hidden="true">▤</span> Meus PDFs <b>{{ savedPdfs.length }}</b></button>
     </div>
   </header>
   <section class="local-pdfs" *ngIf="localPdfsOpen">

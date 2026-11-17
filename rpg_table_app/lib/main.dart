@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'campaign_access_screen.dart';
 import 'campaign_documents_panel.dart';
+import 'campaign_notebook_screen.dart';
 import 'addam_chat_dialog.dart';
 import 'token_crop_dialog.dart';
 import 'sheet_import.dart';
@@ -986,9 +987,10 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
               apiBase: widget.apiBase,
               access: widget.access,
               gameSystem: widget.gameSystem,
+              onCharacterCreated: widget.onImported,
             ),
             icon: const Icon(Icons.auto_awesome, size: 16),
-            label: const Text('Pedir uma ideia ao Addam'),
+            label: const Text('Falar com o Addam'),
             style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF485339)), padding: const EdgeInsets.symmetric(vertical: 11)),
           ),
         ),
@@ -2105,6 +2107,7 @@ class _PdfEditorSessionScreen extends StatefulWidget {
 
 class _PdfEditorSessionScreenState extends State<_PdfEditorSessionScreen> {
   final _documentsKey = GlobalKey<CampaignDocumentsPanelState>();
+  bool _showPdfEditor = false;
 
   @override
   Widget build(BuildContext context) {
@@ -2120,31 +2123,74 @@ class _PdfEditorSessionScreenState extends State<_PdfEditorSessionScreen> {
     final viewKey = '${access.campaignId}-${access.participantId}';
     return Column(
       children: [
-        CampaignDocumentsPanel(
-          key: _documentsKey,
-          apiBase: apiBase,
-          access: access,
-          onOpenPdf: (fileName, bytes) =>
-              pdf_editor_frame.sendPdfToEditor(viewKey, fileName, bytes),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+          decoration: const BoxDecoration(
+            color: Color(0xFF151713),
+            border: Border(bottom: BorderSide(color: _line)),
+          ),
+          child: Row(
+            children: [
+              _NavItem(
+                icon: Icons.auto_stories_outlined,
+                label: 'Caderno & Handouts',
+                active: !_showPdfEditor,
+                compact: false,
+                onTap: () => setState(() => _showPdfEditor = false),
+              ),
+              const SizedBox(width: 8),
+              _NavItem(
+                icon: Icons.picture_as_pdf_outlined,
+                label: 'Editor PDF',
+                active: _showPdfEditor,
+                compact: false,
+                onTap: () => setState(() => _showPdfEditor = true),
+              ),
+            ],
+          ),
         ),
         Expanded(
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: pdf_editor_frame.buildPdfEditorFrame(
-                url,
-                isMaster: isMaster,
-                viewKey: viewKey,
-                onDeliverPdf: (fileName, bytes) async {
-                  final documents = _documentsKey.currentState;
-                  if (documents == null) {
-                    throw StateError('A tela de documentos ainda não está pronta.');
-                  }
-                  await documents.deliverEditedPdf(fileName, bytes);
-                },
+          child: IndexedStack(
+            index: _showPdfEditor ? 1 : 0,
+            children: [
+              CampaignNotebookScreen(
+                apiBase: apiBase,
+                access: access,
+                gameSystem: widget.gameSystem,
+                onOpenPdfHandout: () => setState(() => _showPdfEditor = true),
               ),
-            ),
+              Column(
+                children: [
+                  CampaignDocumentsPanel(
+                    key: _documentsKey,
+                    apiBase: apiBase,
+                    access: access,
+                    onOpenPdf: (fileName, bytes) =>
+                        pdf_editor_frame.sendPdfToEditor(viewKey, fileName, bytes),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: pdf_editor_frame.buildPdfEditorFrame(
+                          url,
+                          isMaster: isMaster,
+                          viewKey: viewKey,
+                          onDeliverPdf: (fileName, bytes) async {
+                            final documents = _documentsKey.currentState;
+                            if (documents == null) {
+                              throw StateError('A tela de documentos ainda não está pronta.');
+                            }
+                            await documents.deliverEditedPdf(fileName, bytes);
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ],
