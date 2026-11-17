@@ -103,6 +103,15 @@ public sealed class CampaignsController(CampaignAccessStore store) : ControllerB
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
     }
 
+    [HttpPut("{id}/characters/{characterId}/appearance")]
+    public IActionResult UpdateCharacterAppearance(string id, string characterId, CharacterAppearanceRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para atualizar o token." });
+        var result = store.UpdateCharacterAppearance(id, characterId, identity, request);
+        return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+    }
+
     [HttpPost("{id}/roll")]
     public IActionResult Roll(string id, RollRequest request)
     {

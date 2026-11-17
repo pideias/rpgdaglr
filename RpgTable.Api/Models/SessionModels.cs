@@ -5,13 +5,16 @@ public sealed record CharacterDto(
     int Hp, int MaxHp, int X, int Y, string Color,
     IReadOnlyDictionary<string, string>? SheetFields = null,
     string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
-    bool CanViewSheet = true, string? TokenImage = null);
+    bool CanViewSheet = true, string? TokenImage = null,
+    double TokenScale = 1, double TokenRotation = 0);
 
 public sealed record CharacterImportRequest(
     string Name, string Player, string ClassName, int Level, int Hp, int MaxHp,
     IReadOnlyDictionary<string, string>? SheetFields = null,
     string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
     string? TokenImage = null);
+
+public sealed record CharacterAppearanceRequest(double TokenScale, double TokenRotation);
 
 public sealed record ActivityDto(string Id, string Text, string Time, string Type);
 
@@ -23,7 +26,8 @@ public sealed record SessionDto(
     bool GridActive,
     int GridCellSize,
     IReadOnlyList<FogRevealDto>? FogReveals = null,
-    string? SystemDefinition = null);
+    string? SystemDefinition = null,
+    DateTime? ServerTimeUtc = null);
 
 public sealed record FogRevealDto(string ParticipantId, double X, double Y);
 

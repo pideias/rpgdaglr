@@ -29,5 +29,23 @@ void main() {
       expect(result.maxHp, 20);
       expect(result.fields['Força'], '16');
     });
+
+    test('preserva itens e estruturas aninhadas de inventário do JSON', () {
+      final result = SheetImporter.parse('''
+        {
+          "personagem": {
+            "nome": "Mara",
+            "inventario": [
+              {"nome": "Poção de cura", "quantidade": 2},
+              {"nome": "Adaga", "equipado": true}
+            ]
+          }
+        }
+      ''');
+
+      expect(result.fields['inventario'], contains('Poção de cura'));
+      expect(result.fields['inventario'], contains('"quantidade":2'));
+      expect(result.fields['inventario'], contains('"equipado":true'));
+    });
   });
 }

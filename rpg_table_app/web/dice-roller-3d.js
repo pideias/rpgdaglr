@@ -163,10 +163,15 @@
     mesh.position.set(0, REST_Y, 0);
     game.scene.add(mesh);
     const label = document.createElement('div');
-    label.style.cssText = 'position:absolute;display:none;transform:translate(-50%,-100%);padding:3px 9px;border-radius:9px;background:#0b0c10e8;border:1px solid #737780;color:#f4f5f7;font:700 22px Arial;text-shadow:0 1px 4px #000;pointer-events:none;z-index:4;white-space:nowrap;';
+    label.style.cssText = 'position:absolute;display:none;box-sizing:border-box;transform:translate(-50%,-100%);min-width:62px;min-height:50px;padding:11px 8px 4px;border-radius:3px;background:linear-gradient(155deg,rgba(35,33,33,.96),rgba(12,12,13,.88));box-shadow:0 3px 10px rgba(0,0,0,.55);color:#f4f5f7;pointer-events:none;z-index:4;white-space:nowrap;align-items:center;justify-content:center;';
+    const resultDetail = document.createElement('span');
+    resultDetail.style.cssText = 'position:absolute;top:3px;left:5px;display:none;color:#f4f5f7;font:600 10px Arial,sans-serif;line-height:1;';
+    const resultValue = document.createElement('span');
+    resultValue.style.cssText = 'color:#f4f5f7;font:400 36px/1 Arial,sans-serif;text-align:center;';
+    label.append(resultDetail, resultValue);
     game.host.appendChild(label);
     return {
-      mesh, label, sides, faces, state: 'idle', pending: null, total: null, inFlight: false,
+      mesh, label, resultDetail, resultValue, sides, faces, state: 'idle', pending: null, total: null, modifier: 0, inFlight: false,
       dragging: false, quiet: 0, flight: 0, snap: null, lastClient: null, lastTime: 0,
       vel: new THREE.Vector3(), spin: new THREE.Vector3(),
       throwVel: new THREE.Vector3(), throwSpin: new THREE.Vector3(),
@@ -297,8 +302,16 @@
     const box = new THREE.Box3().setFromObject(die.mesh);
     die.mesh.position.y -= box.min.y;
     if (die.total != null) {
-      die.label.textContent = String(die.raw);
-      die.label.style.display = 'block';
+      die.resultValue.textContent = String(die.total);
+      if (die.modifier !== 0) {
+        const operator = die.modifier > 0 ? '+' : '−';
+        die.resultDetail.textContent = `${die.raw} ${operator} ${Math.abs(die.modifier)}`;
+        die.resultDetail.style.display = 'block';
+      } else {
+        die.resultDetail.textContent = '';
+        die.resultDetail.style.display = 'none';
+      }
+      die.label.style.display = 'flex';
     }
     game.hint.textContent = 'Arraste um dado para rolar de novo';
   }
@@ -514,6 +527,7 @@
     }
     die.raw = raw;
     die.total = total;
+    die.modifier = total - raw;
     die.pending = die.sides === 100 ? Math.floor((raw - 1) / 10) : raw;
     if (die.sides === 100) {
       const face = die.faces.find((item) => item.value === die.pending);

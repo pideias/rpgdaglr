@@ -5,7 +5,7 @@ namespace RpgTable.Api;
 
 public sealed class DemoSessionStore
 {
-    private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(5);
     private readonly object _gate = new();
     private readonly List<CharacterDto> _characters =
     [
@@ -29,7 +29,8 @@ public sealed class DemoSessionStore
         {
             RemoveExpiredPings();
             return new SessionDto("demo", "A Cripta das Cinzas", "CINZAS", "D&D 5e · sessão de demonstração",
-                4, _characters.ToArray(), _activity.ToArray(), _pings.ToArray(), _gridActive, _gridCellSize);
+                4, _characters.ToArray(), _activity.ToArray(), _pings.ToArray(), _gridActive, _gridCellSize,
+                ServerTimeUtc: DateTime.UtcNow);
         }
     }
 
@@ -176,7 +177,8 @@ public sealed class DemoSessionStore
     private void RemoveExpiredPings()
     {
         var now = DateTime.UtcNow;
-        _pings.RemoveAll(ping => ping.ExpiresAtUtc is { } expiresAt && expiresAt <= now);
+        _pings.RemoveAll(ping => !ping.IsPermanent &&
+            ping.CreatedAtUtc.Add(TemporaryPingLifetime) <= now);
     }
 
     private void AddActivity(string text, string type)

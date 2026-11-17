@@ -16,12 +16,15 @@ import 'campaign_access_screen.dart';
 import 'campaign_documents_panel.dart';
 import 'campaign_notebook_screen.dart';
 import 'addam_chat_dialog.dart';
+import 'board_viewport.dart';
 import 'token_crop_dialog.dart';
 import 'sheet_import.dart';
 import 'voice_screen.dart';
 import 'map_editor_screen.dart';
 import 'map_editor_models.dart';
 import 'dice_roller.dart';
+import 'browser_context_menu_stub.dart'
+    if (dart.library.js_interop) 'browser_context_menu_web.dart' as browser_context_menu;
 import 'pdf_editor_frame_stub.dart'
     if (dart.library.js_interop) 'pdf_editor_frame_web.dart' as pdf_editor_frame;
 import 'syndicate_frame_stub.dart'
@@ -474,6 +477,8 @@ class GameCharacter {
       maxHp = json['maxHp'] as int,
       x = (json['x'] as num).toDouble(),
       y = (json['y'] as num).toDouble(),
+      tokenScale = (json['tokenScale'] as num?)?.toDouble() ?? 1,
+      tokenRotation = (json['tokenRotation'] as num?)?.toDouble() ?? 0,
       color = Color(
         int.parse((json['color'] as String).replaceFirst('#', '0xFF')),
       ),
@@ -485,7 +490,7 @@ class GameCharacter {
   final String? tokenImage;
   final bool canViewSheet, visibleToPlayers;
   final int level, hp, maxHp;
-  double x, y;
+  double x, y, tokenScale, tokenRotation;
   final Color color;
   final Map<String, String> sheetFields;
 }
@@ -504,11 +509,20 @@ class _MapPingInfo {
       characterName = json['characterName'] as String,
       x = (json['x'] as num).toDouble(),
       y = (json['y'] as num).toDouble(),
-      isPermanent = json['isPermanent'] as bool;
+      isPermanent = json['isPermanent'] as bool,
+      createdAtUtc = DateTime.parse(json['createdAtUtc'] as String).toUtc(),
+      expiresAtUtc = json['expiresAtUtc'] == null
+          ? null
+          : DateTime.parse(json['expiresAtUtc'] as String).toUtc();
 
   final String id, characterName;
   final double x, y;
   final bool isPermanent;
+  final DateTime createdAtUtc;
+  final DateTime? expiresAtUtc;
+
+  DateTime? get effectiveExpirationUtc =>
+      isPermanent ? null : expiresAtUtc ?? createdAtUtc.add(const Duration(seconds: 5));
 }
 class _CharacterManagerScreen extends StatefulWidget {
   const _CharacterManagerScreen({
@@ -987,7 +1001,6 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
               apiBase: widget.apiBase,
               access: widget.access,
               gameSystem: widget.gameSystem,
-              onCharacterCreated: widget.onImported,
             ),
             icon: const Icon(Icons.auto_awesome, size: 16),
             label: const Text('Falar com o Addam'),
@@ -1495,6 +1508,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
   String get _campaignApi => '$_api/campaigns/${widget.access.campaignId}';
   bool get _isMaster => widget.access.isMaster;
   Map<String, String> get _authHeaders => {'Authorization': 'Bearer ${widget.access.token}'};
+  Duration _serverClockOffset = Duration.zero;
+  DateTime _serverNowUtc() => DateTime.now().toUtc().add(_serverClockOffset);
   final _client = http.Client();
   Timer? _refreshTimer;
   List<GameCharacter> _characters = [];
@@ -1532,12 +1547,21 @@ class _GameRoomPageState extends State<GameRoomPage> {
 
   Future<void> _loadSession({bool quiet = false}) async {
     try {
+      final requestStartedAt = DateTime.now().toUtc();
       final response = await _client
           .get(Uri.parse('$_campaignApi/session'), headers: _authHeaders)
           .timeout(const Duration(seconds: 4));
+      final responseReceivedAt = DateTime.now().toUtc();
       if (response.statusCode != 200)
         throw Exception('A API respondeu ${response.statusCode}.');
       final json = jsonDecode(response.body) as Map<String, dynamic>;
+      final serverTime = json['serverTimeUtc'];
+      if (serverTime is String) {
+        final midpoint = requestStartedAt.add(Duration(
+          microseconds: responseReceivedAt.difference(requestStartedAt).inMicroseconds ~/ 2,
+        ));
+        _serverClockOffset = DateTime.parse(serverTime).toUtc().difference(midpoint);
+      }
       if (!mounted) return;
       setState(() {
         _roomName = json['name'] as String;
@@ -1709,6 +1733,36 @@ class _GameRoomPageState extends State<GameRoomPage> {
     }
   }
 
+  Future<void> _updateCharacterAppearance(
+    GameCharacter character,
+    double tokenScale,
+    double tokenRotation,
+  ) async {
+    character.tokenScale = tokenScale;
+    character.tokenRotation = tokenRotation;
+    setState(() {});
+    try {
+      final response = await _client.put(
+        Uri.parse('$_campaignApi/characters/${character.id}/appearance'),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
+        body: jsonEncode({'tokenScale': tokenScale, 'tokenRotation': tokenRotation}),
+      );
+      if (response.statusCode >= 400) {
+        final message =
+            (jsonDecode(response.body) as Map<String, dynamic>)['error'] as String? ??
+                'Não foi possível salvar o tamanho e a rotação do token.';
+        throw Exception(message);
+      }
+    } catch (error) {
+      await _loadSession(quiet: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
+  }
+
   Future<Map<String, dynamic>?> _rollDice(String notation) async {
     if (_rolling) return null;
     setState(() => _rolling = true);
@@ -1807,6 +1861,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                         characters: _characters,
                                         fogReveals: _fogReveals,
                                         onMove: _moveCharacter,
+                                        onAppearanceChanged: _updateCharacterAppearance,
+                                        nowUtc: _serverNowUtc,
                                         pings: _pings,
                                         onPing: _createMapPing,
                                         onRemovePing: _removeMapPing,
@@ -1841,6 +1897,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                         characters: _characters,
                                         fogReveals: _fogReveals,
                                         onMove: _moveCharacter,
+                                        onAppearanceChanged: _updateCharacterAppearance,
+                                        nowUtc: _serverNowUtc,
                                         pings: _pings,
                                         onPing: _createMapPing,
                                         onRemovePing: _removeMapPing,
@@ -3318,6 +3376,8 @@ class _Board extends StatefulWidget {
     required this.characters,
     required this.fogReveals,
     required this.onMove,
+    required this.onAppearanceChanged,
+    required this.nowUtc,
     required this.pings,
     required this.onPing,
     required this.onRemovePing,
@@ -3334,6 +3394,8 @@ class _Board extends StatefulWidget {
   final List<GameCharacter> characters;
   final List<Offset> fogReveals;
   final Future<void> Function(GameCharacter, double, double) onMove;
+  final Future<void> Function(GameCharacter, double, double) onAppearanceChanged;
+  final DateTime Function() nowUtc;
   final List<_MapPingInfo> pings;
   final Future<void> Function(double, double, bool) onPing;
   final Future<void> Function(String) onRemovePing;
@@ -3348,17 +3410,57 @@ class _Board extends StatefulWidget {
   State<_Board> createState() => _BoardState();
 }
 
+enum _TokenAdjustmentMode { scale, rotation }
+
+class _TokenAdjustment {
+  _TokenAdjustment({
+    required this.characterId,
+    required this.mode,
+    required this.centerGlobal,
+    required this.startGlobal,
+    required this.initialScale,
+    required this.initialRotation,
+    required this.currentScale,
+    required this.currentRotation,
+    required this.screenDiameter,
+    required this.lastPointerAngle,
+  });
+
+  final String characterId;
+  final _TokenAdjustmentMode mode;
+  final Offset centerGlobal;
+  final Offset startGlobal;
+  final double initialScale;
+  final double initialRotation;
+  double currentScale;
+  double currentRotation;
+  final double screenDiameter;
+  double lastPointerAngle;
+  double rotationDelta = 0;
+}
+
 class _BoardState extends State<_Board> {
   Timer? _mapRefreshTimer;
+  Timer? _contextMenuResetTimer;
+  Timer? _pingExpiryTimer;
+  Timer? _pingHoverTimer;
   MapEditorProject? _publishedProject;
   MapScenarioLibrary? _scenarioLibrary;
   String _lastMapFingerprint = '';
   Offset? _doubleTapPosition;
   bool _toolbeltOpen = false;
+  String? _orbitalCharacterId;
+  String? _hoveredCharacterId;
+  _TokenAdjustment? _tokenAdjustment;
+  bool _suppressNextBrowserContextMenu = false;
+  bool _tokenAppearanceNeedsSave = false;
+  String? _hoveredPingId;
+  int? _hoveredPingSeconds;
   double _mapZoom = 1;
   double _tokenScale = 1;
   Offset _mapOffset = Offset.zero;
   Size _mapSize = Size.zero;
+  final GlobalKey _mapViewportKey = GlobalKey();
 
   void _showCharacterSheet(GameCharacter character) {
     showDialog<void>(
@@ -3407,6 +3509,61 @@ class _BoardState extends State<_Board> {
       );
   }
 
+  void _showCharacterData(GameCharacter character, {required bool inventory}) {
+    final keywords = inventory
+        ? const ['inventario', 'inventory', 'item', 'equipamento', 'equipment', 'equip', 'habilidade', 'skill', 'ability', 'pericia', 'ritual', 'rituals', 'magia', 'spell', 'ataque', 'arma', 'weapon', 'poder', 'power', 'recurso']
+        : const ['hp', 'pv', 'vida', 'health', 'mana', 'energia', 'energy', 'sanidade', 'sanity', 'pe', 'nex', 'status', 'condicao', 'condition', 'efeito', 'effect', 'atributo', 'attribute', 'forca', 'strength', 'destreza', 'agilidade', 'agility', 'constituicao', 'vigor', 'intelecto', 'inteligencia', 'intellect', 'sabedoria', 'wisdom', 'carisma', 'charisma', 'presenca', 'presence', 'defesa', 'defense', 'resistencia', 'resistance', 'iniciativa', 'initiative', 'deslocamento', 'proficiencia'];
+    final fields = character.canViewSheet
+        ? character.sheetFields.entries.where((field) {
+            final key = field.key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9À-ÿ]'), '');
+            return keywords.any(key.contains);
+          }).toList()
+        : <MapEntry<String, String>>[];
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF191C18),
+        title: Row(children: [
+          Icon(inventory ? Icons.backpack_outlined : Icons.accessibility_new, color: _accent),
+          const SizedBox(width: 9),
+          Expanded(child: Text(inventory ? 'Inventário · ${character.name}' : 'Status · ${character.name}')),
+        ]),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!inventory) ...[
+                  Text('Pontos de vida: ${character.hp}/${character.maxHp}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 9),
+                ],
+                if (!character.canViewSheet)
+                  const Text('O mestre ainda não autorizou você a ver os dados detalhados desta ficha.', style: TextStyle(color: Colors.white60))
+                else if (fields.isEmpty)
+                  Text(inventory
+                      ? 'Ainda não há itens, equipamentos ou habilidades cadastrados nesta ficha.'
+                      : 'Ainda não há atributos, recursos ou condições detalhados nesta ficha.',
+                      style: const TextStyle(color: Colors.white60))
+                else
+                  ...fields.map((field) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: Text(field.key, style: const TextStyle(color: _accent, fontWeight: FontWeight.w600))),
+                      const SizedBox(width: 12),
+                      Expanded(child: SelectableText(field.value, style: const TextStyle(color: Colors.white70))),
+                    ]),
+                  )),
+              ],
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
+      ),
+    );
+  }
+
   String _kindLabel(String kind) => switch (kind) {
         'npc' => 'NPC',
         'creature' => 'Criatura',
@@ -3416,14 +3573,236 @@ class _BoardState extends State<_Board> {
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) browser_context_menu.registerTokenContextMenuHandler(_consumeTokenContextMenu);
     _loadMap();
+    _schedulePingExpiry();
     _mapRefreshTimer = Timer.periodic(const Duration(seconds: 4), (_) => _loadMap(quiet: true));
   }
 
   @override
+  void didUpdateWidget(covariant _Board oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final adjustment = _tokenAdjustment;
+    if (adjustment != null && _tokenAppearanceNeedsSave) {
+      for (final character in widget.characters) {
+        if (character.id == adjustment.characterId) {
+          character.tokenScale = adjustment.currentScale;
+          character.tokenRotation = adjustment.currentRotation;
+          break;
+        }
+      }
+    }
+    if (!identical(oldWidget.pings, widget.pings)) {
+      if (_hoveredPingId != null && !widget.pings.any((ping) => ping.id == _hoveredPingId)) {
+        _cancelPingHover(rebuild: false);
+      }
+      _schedulePingExpiry();
+    }
+  }
+
+  @override
   void dispose() {
+    _stopTokenAdjustment(persist: true);
+    _contextMenuResetTimer?.cancel();
+    _pingExpiryTimer?.cancel();
+    _pingHoverTimer?.cancel();
+    if (kIsWeb) browser_context_menu.unregisterTokenContextMenuHandler();
     _mapRefreshTimer?.cancel();
     super.dispose();
+  }
+
+  bool _consumeTokenContextMenu() {
+    final shouldSuppress = _suppressNextBrowserContextMenu;
+    _suppressNextBrowserContextMenu = false;
+    _contextMenuResetTimer?.cancel();
+    _contextMenuResetTimer = null;
+    return shouldSuppress;
+  }
+
+  void _armTokenContextMenuSuppression() {
+    _suppressNextBrowserContextMenu = true;
+    _contextMenuResetTimer?.cancel();
+    _contextMenuResetTimer = Timer(const Duration(seconds: 2), () {
+      _suppressNextBrowserContextMenu = false;
+      _contextMenuResetTimer = null;
+    });
+  }
+
+  bool _isPingActive(_MapPingInfo ping, [DateTime? now]) {
+    if (ping.isPermanent) return true;
+    final expiresAt = ping.effectiveExpirationUtc;
+    return expiresAt == null || expiresAt.isAfter(now ?? widget.nowUtc());
+  }
+
+  int _pingRemainingSeconds(_MapPingInfo ping) {
+    final expiresAt = ping.effectiveExpirationUtc;
+    if (expiresAt == null) return 0;
+    final milliseconds = expiresAt.difference(widget.nowUtc()).inMilliseconds;
+    return (milliseconds / 1000).ceil().clamp(0, 5).toInt();
+  }
+
+  void _schedulePingExpiry() {
+    _pingExpiryTimer?.cancel();
+    final now = widget.nowUtc();
+    DateTime? nextExpiration;
+    for (final ping in widget.pings) {
+      final expiration = ping.effectiveExpirationUtc;
+      if (ping.isPermanent || expiration == null || !expiration.isAfter(now)) continue;
+      if (nextExpiration == null || expiration.isBefore(nextExpiration)) nextExpiration = expiration;
+    }
+    if (nextExpiration == null) return;
+    _pingExpiryTimer = Timer(nextExpiration.difference(now), () {
+      if (!mounted) return;
+      if (_hoveredPingId != null) {
+        final hovered = widget.pings.where((ping) => ping.id == _hoveredPingId);
+        if (hovered.isEmpty || !_isPingActive(hovered.first)) {
+          _cancelPingHover(rebuild: false);
+        }
+      }
+      setState(() {});
+      _schedulePingExpiry();
+    });
+  }
+
+  void _startPingHover(_MapPingInfo ping) {
+    if (ping.isPermanent || !_isPingActive(ping)) return;
+    _pingHoverTimer?.cancel();
+    setState(() {
+      _hoveredPingId = ping.id;
+      _hoveredPingSeconds = _pingRemainingSeconds(ping);
+    });
+    _pingHoverTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!mounted || _hoveredPingId != ping.id) return;
+      final current = widget.pings.where((item) => item.id == ping.id);
+      if (current.isEmpty || !_isPingActive(current.first)) {
+        _cancelPingHover();
+        return;
+      }
+      final seconds = _pingRemainingSeconds(current.first);
+      if (seconds != _hoveredPingSeconds) {
+        setState(() => _hoveredPingSeconds = seconds);
+      }
+    });
+  }
+
+  void _cancelPingHover({String? pingId, bool rebuild = true}) {
+    if (pingId != null && _hoveredPingId != pingId) return;
+    void clear() {
+      _pingHoverTimer?.cancel();
+      _pingHoverTimer = null;
+      _hoveredPingId = null;
+      _hoveredPingSeconds = null;
+    }
+    if (rebuild && mounted && _hoveredPingId != null) {
+      setState(clear);
+    } else {
+      clear();
+    }
+  }
+
+  void _startTokenAdjustment(
+    GameCharacter character,
+    _TokenAdjustmentMode mode,
+    Offset globalPosition,
+  ) {
+    _stopTokenAdjustment();
+    final mapContext = _mapViewportKey.currentContext;
+    final mapBox = mapContext?.findRenderObject();
+    if (mapBox is! RenderBox || !mapBox.hasSize) return;
+    final centerLocal = Offset(
+      _screenMapX(_mapSize.width, character.x),
+      _screenMapY(_mapSize.height, character.y),
+    );
+    final centerGlobal = mapBox.localToGlobal(centerLocal);
+    final pointerAngle = math.atan2(
+      globalPosition.dy - centerGlobal.dy,
+      globalPosition.dx - centerGlobal.dx,
+    );
+    _tokenAdjustment = _TokenAdjustment(
+      characterId: character.id,
+      mode: mode,
+      centerGlobal: centerGlobal,
+      startGlobal: globalPosition,
+      initialScale: character.tokenScale,
+      initialRotation: character.tokenRotation,
+      currentScale: character.tokenScale,
+      currentRotation: character.tokenRotation,
+      screenDiameter: math.max(46 * _tokenScale * character.tokenScale * _mapZoom, 28.0),
+      lastPointerAngle: pointerAngle,
+    );
+    _tokenAppearanceNeedsSave = false;
+  }
+
+  void _updateTokenAdjustment(Offset globalPosition) {
+    final adjustment = _tokenAdjustment;
+    if (adjustment == null || !mounted) return;
+    GameCharacter? character;
+    for (final candidate in widget.characters) {
+      if (candidate.id == adjustment.characterId) {
+        character = candidate;
+        break;
+      }
+    }
+    if (character == null) return;
+
+    double? scale;
+    double? rotation;
+    if (adjustment.mode == _TokenAdjustmentMode.scale) {
+      scale = BoardViewport.scaleFromHorizontalDrag(
+        initialScale: adjustment.initialScale,
+        startX: adjustment.startGlobal.dx,
+        currentX: globalPosition.dx,
+        centerX: adjustment.centerGlobal.dx,
+        screenDiameter: adjustment.screenDiameter,
+      );
+    } else {
+      final pointerAngle = math.atan2(
+        globalPosition.dy - adjustment.centerGlobal.dy,
+        globalPosition.dx - adjustment.centerGlobal.dx,
+      );
+      final deltaAngle = BoardViewport.shortestAngularDelta(
+        adjustment.lastPointerAngle,
+        pointerAngle,
+      );
+      adjustment.rotationDelta += deltaAngle;
+      adjustment.lastPointerAngle = pointerAngle;
+      rotation = BoardViewport.rotationDegreesFromDrag(
+        adjustment.initialRotation,
+        adjustment.rotationDelta,
+      );
+    }
+
+    if ((scale == null || scale == character.tokenScale) &&
+        (rotation == null || rotation == character.tokenRotation)) return;
+    setState(() {
+      if (scale != null) character!.tokenScale = scale;
+      if (rotation != null) character!.tokenRotation = rotation;
+    });
+    adjustment.currentScale = scale ?? character.tokenScale;
+    adjustment.currentRotation = rotation ?? character.tokenRotation;
+    _tokenAppearanceNeedsSave = true;
+  }
+
+  void _stopTokenAdjustment({bool persist = true}) {
+    final adjustment = _tokenAdjustment;
+    _tokenAdjustment = null;
+    if (!persist || adjustment == null || !_tokenAppearanceNeedsSave) {
+      _tokenAppearanceNeedsSave = false;
+      return;
+    }
+    for (final character in widget.characters) {
+      if (character.id == adjustment.characterId) {
+        character.tokenScale = adjustment.currentScale;
+        character.tokenRotation = adjustment.currentRotation;
+        unawaited(widget.onAppearanceChanged(
+          character,
+          character.tokenScale,
+          character.tokenRotation,
+        ));
+        break;
+      }
+    }
+    _tokenAppearanceNeedsSave = false;
   }
 
   Future<void> _loadMap({bool quiet = false}) async {
@@ -3740,23 +4119,18 @@ class _BoardState extends State<_Board> {
   }
 
   Offset _clampMapOffset(Offset value, Size size, double zoom) {
-    final maxX = size.width * (zoom - 1).abs() / 2;
-    final maxY = size.height * (zoom - 1).abs() / 2;
-    return Offset(
-      value.dx.clamp(-maxX, maxX).toDouble(),
-      value.dy.clamp(-maxY, maxY).toDouble(),
-    );
+    return BoardViewport.clampOffset(value, size, zoom);
   }
 
   void _changeMapZoom(double value) {
     setState(() {
-      _mapZoom = value.clamp(.5, 2).toDouble();
+      _mapZoom = BoardViewport.clampZoom(value);
       _mapOffset = _clampMapOffset(_mapOffset, _mapSize, _mapZoom);
     });
   }
 
   void _changeMapZoomAt(double value, Offset focalPoint) {
-    final nextZoom = value.clamp(.5, 2).toDouble();
+    final nextZoom = BoardViewport.clampZoom(value);
     if (nextZoom == _mapZoom) return;
 
     final center = Offset(_mapSize.width / 2, _mapSize.height / 2);
@@ -3775,7 +4149,7 @@ class _BoardState extends State<_Board> {
 
   void _panMap(Offset delta) {
     setState(() {
-      _mapOffset = _clampMapOffset(_mapOffset + delta, _mapSize, _mapZoom);
+      _mapOffset = BoardViewport.pan(_mapOffset, delta, _mapSize, _mapZoom);
     });
   }
 
@@ -3834,6 +4208,7 @@ class _BoardState extends State<_Board> {
 
   _MapPingInfo? _pingAt(Offset position, double width, double height) {
     for (final ping in widget.pings.reversed) {
+      if (!_isPingActive(ping)) continue;
       final target = _pingScreenPosition(ping, width, height);
       final isVisible = _isPingVisible(target, width, height);
       final displayPosition = isVisible
@@ -3849,37 +4224,87 @@ class _BoardState extends State<_Board> {
     return null;
   }
 
+  bool _isTokenAt(Offset position, double width, double height) => widget.characters.any((character) {
+        final center = Offset(_screenMapX(width, character.x), _screenMapY(height, character.y));
+        final scale = _tokenScale * character.tokenScale;
+        return (center.dx - position.dx).abs() <= 32 * scale &&
+            (center.dy - position.dy).abs() <= 36 * scale;
+      });
+
   Widget _buildPingMarker(_MapPingInfo ping, double width, double height) {
+    if (!_isPingActive(ping)) return const SizedBox.shrink();
     final target = _pingScreenPosition(ping, width, height);
     final isVisible = _isPingVisible(target, width, height);
     final color = ping.isPermanent ? const Color(0xFFFFC857) : _accent;
     final description = ping.isPermanent
         ? '${ping.characterName} · ping permanente'
         : '${ping.characterName} · ping';
-
-    if (isVisible) {
-      const size = 34.0;
-      return Positioned(
-        left: target.dx - size / 2,
-        top: target.dy - size + 3,
-        child: Tooltip(
-          message: description,
-          child: Icon(Icons.location_on_rounded, size: size, color: color),
-        ),
-      );
+    const visibleSize = 34.0;
+    final edgePosition = isVisible ? target : _pingEdgePosition(target, width, height);
+    final size = isVisible ? visibleSize : _edgePingSize(target, width, height);
+    final center = isVisible ? Offset(target.dx, target.dy - size / 2 + 3) : edgePosition;
+    final left = (center.dx - size / 2).clamp(0.0, math.max(0.0, width - size)).toDouble();
+    final top = (center.dy - size / 2).clamp(0.0, math.max(0.0, height - size)).toDouble();
+    const labelWidth = 190.0;
+    const labelHeight = 25.0;
+    final labelLeft = (center.dx - labelWidth / 2)
+        .clamp(4.0, math.max(4.0, width - labelWidth - 4))
+        .toDouble();
+    final labelTop = (center.dy > labelHeight + size / 2 + 8
+            ? center.dy - size / 2 - labelHeight - 4
+            : center.dy + size / 2 + 4)
+        .clamp(4.0, math.max(4.0, height - labelHeight - 4))
+        .toDouble();
+    Widget marker = Icon(
+      isVisible ? Icons.location_on_rounded : Icons.navigation_rounded,
+      size: size,
+      color: color,
+    );
+    if (ping.isPermanent) marker = Tooltip(message: description, child: marker);
+    if (!isVisible) {
+      final direction = target - Offset(width / 2, height / 2);
+      marker = Transform.rotate(angle: math.atan2(direction.dy, direction.dx) + math.pi / 2, child: marker);
     }
-
-    final edgePosition = _pingEdgePosition(target, width, height);
-    final size = _edgePingSize(target, width, height);
-    final direction = target - Offset(width / 2, height / 2);
     return Positioned(
-      left: edgePosition.dx - size / 2,
-      top: edgePosition.dy - size / 2,
-      child: Tooltip(
-        message: '$description · fora da área visível',
-        child: Transform.rotate(
-          angle: math.atan2(direction.dy, direction.dx) + math.pi / 2,
-          child: Icon(Icons.navigation_rounded, size: size, color: color),
+      left: left,
+      top: top,
+      child: MouseRegion(
+        onEnter: ping.isPermanent ? null : (_) => _startPingHover(ping),
+        onExit: ping.isPermanent ? null : (_) => _cancelPingHover(pingId: ping.id),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(child: Center(child: marker)),
+              if (!ping.isPermanent && _hoveredPingId == ping.id && _isPingActive(ping))
+                Positioned(
+                  left: labelLeft - left,
+                  top: labelTop - top,
+                  width: labelWidth,
+                  height: labelHeight,
+                  child: IgnorePointer(
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xF0191C18),
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: _line),
+                        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+                      ),
+                      child: Text(
+                        '${ping.characterName} • Ping • ${_hoveredPingSeconds ?? _pingRemainingSeconds(ping)}s',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 10, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -3890,6 +4315,103 @@ class _BoardState extends State<_Board> {
 
   double _screenMapY(double height, double percent) =>
       height / 2 + (height * percent / 100 - height / 2) * _mapZoom + _mapOffset.dy;
+
+  Offset _orbitMenuCenter(GameCharacter character, double width, double height) {
+    return Offset(_screenMapX(width, character.x), _screenMapY(height, character.y));
+  }
+
+  double _tokenScreenRadius(GameCharacter character) =>
+      23 * _tokenScale * character.tokenScale * _mapZoom;
+
+  bool _isInsideOrbitMenu(Offset position, GameCharacter character, double width, double height) {
+    final menuRadius = math.max(68.0, _tokenScreenRadius(character) + 50);
+    return (position - _orbitMenuCenter(character, width, height)).distance <= menuRadius + 32;
+  }
+
+  Widget _orbitButton({required IconData icon, required String tooltip, required double size,
+      required VoidCallback onTap, bool prominent = false}) => Tooltip(
+    message: tooltip,
+    child: Material(
+      color: prominent ? const Color(0xFF29321F) : const Color(0xFF171A16),
+      shape: const CircleBorder(),
+      elevation: 8,
+      shadowColor: Colors.black87,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        hoverColor: _accent.withValues(alpha: .24),
+        onTap: onTap,
+        child: SizedBox(width: size, height: size,
+          child: Icon(icon, size: prominent ? 20 : 17, color: prominent ? _accent : Colors.white70)),
+      ),
+    ),
+  );
+
+  Widget _orbitDragButton({
+    required GameCharacter character,
+    required IconData icon,
+    required String label,
+    required _TokenAdjustmentMode mode,
+  }) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onPanDown: (details) => _startTokenAdjustment(character, mode, details.globalPosition),
+    onPanUpdate: (details) => _updateTokenAdjustment(details.globalPosition),
+    onPanEnd: (_) => _stopTokenAdjustment(),
+    onPanCancel: () => _stopTokenAdjustment(),
+    child: _orbitButton(
+      icon: icon,
+      tooltip: 'Arraste segurando para $label',
+      size: 34,
+      onTap: _stopTokenAdjustment,
+    ),
+  );
+
+  Widget _buildTokenOrbitMenu(GameCharacter character, double width, double height) {
+    final tokenRadius = _tokenScreenRadius(character);
+    final infoRadius = math.max(44.0, tokenRadius + 19);
+    final center = _orbitMenuCenter(character, width, height);
+    final adjustment = _tokenAdjustment;
+    final rotationAngle = adjustment?.characterId == character.id &&
+            adjustment?.mode == _TokenAdjustmentMode.rotation
+        ? adjustment!.lastPointerAngle
+        : -math.pi / 2;
+    Widget place(double angle, double size, IconData icon, String tooltip, VoidCallback action,
+        {bool prominent = false, double? orbitRadius}) {
+      final ring = orbitRadius ?? infoRadius;
+      final point = center + Offset(math.cos(angle) * ring, math.sin(angle) * ring);
+      final x = point.dx.clamp(size / 2, math.max(size / 2, width - size / 2)).toDouble();
+      final y = point.dy.clamp(size / 2, math.max(size / 2, height - size / 2)).toDouble();
+      return Positioned(left: x - size / 2, top: y - size / 2,
+        child: _orbitButton(icon: icon, tooltip: tooltip, size: size, prominent: prominent, onTap: action));
+    }
+    Widget placeDrag(double angle, IconData icon, String label, _TokenAdjustmentMode mode) {
+      const size = 34.0;
+      final orbitRadius = math.max(size / 2, tokenRadius - 6);
+      final point = center + Offset(math.cos(angle) * orbitRadius, math.sin(angle) * orbitRadius);
+      final x = point.dx.clamp(size / 2, math.max(size / 2, width - size / 2)).toDouble();
+      final y = point.dy.clamp(size / 2, math.max(size / 2, height - size / 2)).toDouble();
+      return Positioned(left: x - size / 2, top: y - size / 2,
+        child: _orbitDragButton(
+          character: character,
+          icon: icon,
+          label: label,
+          mode: mode,
+        ));
+    }
+    void closeThen(VoidCallback action) {
+      setState(() => _orbitalCharacterId = null);
+      action();
+    }
+    return Positioned.fill(child: Stack(clipBehavior: Clip.none, children: [
+      place(2.35, 42, Icons.badge_outlined, 'Abrir ficha completa',
+        () => closeThen(() => _showCharacterSheet(character)), prominent: true),
+      place(math.pi / 2, 42, Icons.accessibility_new, 'Ver status do personagem',
+        () => closeThen(() => _showCharacterData(character, inventory: false)), prominent: true),
+      place(.79, 42, Icons.backpack_outlined, 'Abrir inventário e recursos',
+        () => closeThen(() => _showCharacterData(character, inventory: true)), prominent: true),
+      placeDrag(rotationAngle, Icons.rotate_right_rounded, 'rotacionar o token', _TokenAdjustmentMode.rotation),
+      placeDrag(0, Icons.open_in_full_rounded, 'ajustar a escala do token', _TokenAdjustmentMode.scale),
+    ]));
+  }
 
   Widget _scaleButton(IconData icon, String tooltip, VoidCallback? onPressed) => Tooltip(
         message: tooltip,
@@ -3918,82 +4440,55 @@ class _BoardState extends State<_Board> {
         ),
       );
 
-  Widget _gridStatusButton() => Tooltip(
-    message: widget.isMaster
-        ? widget.gridActive
-            ? 'Desativar as linhas visuais da grade'
-            : 'Reativar as linhas visuais da grade'
-        : 'Somente o mestre pode alterar a grade',
-    child: Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: widget.isMaster
-            ? () => unawaited(
-                widget.onGridSettingsChanged(
-                  !widget.gridActive,
-                  widget.gridCellSize,
-                ),
-              )
-            : null,
-        borderRadius: BorderRadius.circular(7),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            color: widget.gridActive
-                ? const Color(0xCC172012)
-                : const Color(0xCC2D1717),
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(
-              color: widget.gridActive
-                  ? const Color(0x886C9149)
-                  : const Color(0x88E06060),
+  Widget _toolIconButton({
+    required Widget icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) => Tooltip(
+        message: tooltip,
+        preferBelow: false,
+        waitDuration: const Duration(milliseconds: 350),
+        child: Material(
+          color: const Color(0xCC191C18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: const BorderSide(color: _line),
+          ),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(8),
+            hoverColor: _accent.withValues(alpha: .14),
+            splashColor: _accent.withValues(alpha: .2),
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Center(child: icon),
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.grid_4x4,
-                size: 13,
-                color: widget.gridActive ? _accent : const Color(0xFFFF7777),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                widget.gridActive ? 'GRADE ATIVA' : 'GRADE DESATIVADA',
-                style: TextStyle(
-                  fontSize: 9,
-                  letterSpacing: .8,
-                  color: widget.gridActive
-                      ? Colors.white70
-                      : const Color(0xFFFFB0B0),
-                ),
-              ),
-            ],
-          ),
         ),
-      ),
-    ),
-  );
+      );
+
+  Widget _gridStatusButton() => _toolIconButton(
+        tooltip: widget.isMaster
+            ? widget.gridActive
+                ? 'Desativar as linhas visuais da grade'
+                : 'Reativar as linhas visuais da grade'
+            : 'Somente o mestre pode alterar a grade',
+        onPressed: widget.isMaster
+            ? () => unawaited(widget.onGridSettingsChanged(!widget.gridActive, widget.gridCellSize))
+            : null,
+        icon: Icon(
+          Icons.grid_4x4,
+          size: 17,
+          color: widget.gridActive ? _accent : const Color(0xFFFF7777),
+        ),
+      );
 
   Widget _toolbeltButton(IconData icon, String label, VoidCallback? onPressed) =>
-      SizedBox(
-        width: 226,
-        child: OutlinedButton.icon(
-          onPressed: onPressed,
-          icon: Icon(icon, size: 17, color: _accent),
-          label: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(label, overflow: TextOverflow.ellipsis),
-          ),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white70,
-            backgroundColor: const Color(0xF0191C18),
-            side: const BorderSide(color: _line),
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-            textStyle: const TextStyle(fontSize: 11),
-          ),
-        ),
+      _toolIconButton(
+        tooltip: label,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18, color: _accent),
       );
 
   @override
@@ -4032,7 +4527,7 @@ class _BoardState extends State<_Board> {
             _scaleButton(
               Icons.add,
               'Aumentar zoom do mapa',
-              _mapZoom < 2 ? () => _changeMapZoom(_mapZoom + .1) : null,
+              _mapZoom < 3 ? () => _changeMapZoom(_mapZoom + .1) : null,
             ),
             const SizedBox(width: 9),
             _scaleButton(
@@ -4069,6 +4564,13 @@ class _BoardState extends State<_Board> {
             builder: (context, constraints) {
               final w = constraints.maxWidth, h = constraints.maxHeight;
               _mapSize = Size(w, h);
+              GameCharacter? orbitalCharacter;
+              for (final character in widget.characters) {
+                if (character.id == _orbitalCharacterId) {
+                  orbitalCharacter = character;
+                  break;
+                }
+              }
               final activeScenario = _scenarioLibrary?.activeScenario;
               final backgroundAssetId = activeScenario?.assetId ??
                   _publishedProject?.backgroundAssetId;
@@ -4084,14 +4586,32 @@ class _BoardState extends State<_Board> {
                     event.localPosition,
                   );
                 },
+                key: _mapViewportKey,
                 onPointerDown: (event) {
+                  final selected = orbitalCharacter;
+                  if (selected != null && !_isInsideOrbitMenu(event.localPosition, selected, w, h)) {
+                    setState(() => _orbitalCharacterId = null);
+                  }
                   if ((event.buttons & kMiddleMouseButton) != 0) {
-                    _placeMapPing(event.localPosition);
-                  } else if (widget.isMaster &&
-                      (event.buttons & kSecondaryMouseButton) != 0) {
-                    final ping = _pingAt(event.localPosition, w, h);
-                    if (ping != null) {
-                      unawaited(widget.onRemovePing(ping.id));
+                    if (HardwareKeyboard.instance.isShiftPressed) {
+                      final ping = _pingAt(event.localPosition, w, h);
+                      if (ping != null) {
+                        unawaited(widget.onRemovePing(ping.id));
+                      } else {
+                        _placeMapPing(event.localPosition);
+                      }
+                    } else {
+                      _placeMapPing(event.localPosition);
+                    }
+                  } else if ((event.buttons & kSecondaryMouseButton) != 0) {
+                    _suppressNextBrowserContextMenu = false;
+                    _contextMenuResetTimer?.cancel();
+                    _contextMenuResetTimer = null;
+                    if (_isTokenAt(event.localPosition, w, h)) {
+                      _armTokenContextMenuSuppression();
+                    } else if (widget.isMaster) {
+                      final ping = _pingAt(event.localPosition, w, h);
+                      if (ping != null) unawaited(widget.onRemovePing(ping.id));
                     }
                   }
                 },
@@ -4104,6 +4624,9 @@ class _BoardState extends State<_Board> {
                       child: ClipRect(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
+                          onPanStart: (_) {
+                            if (_orbitalCharacterId != null) setState(() => _orbitalCharacterId = null);
+                          },
                           onPanUpdate: (details) => _panMap(details.delta),
                           onDoubleTapDown: (details) =>
                               _doubleTapPosition = details.localPosition,
@@ -4197,40 +4720,47 @@ class _BoardState extends State<_Board> {
                         ),
                       ),
                     ),
-                    ...widget.characters.map(
-                      (character) => Positioned(
-                        left: _screenMapX(w, character.x) - 32,
-                        top: _screenMapY(h, character.y) - 32,
-                        child: GestureDetector(
-                          onSecondaryTap: () => _showCharacterSheet(character),
-                          onLongPress: () => _showCharacterSheet(character),
+                    ...widget.characters.map((character) {
+                      final center = Offset(_screenMapX(w, character.x), _screenMapY(h, character.y));
+                      return Positioned(
+                        left: center.dx - 32,
+                        top: center.dy - 32,
+                        child: MouseRegion(
+                          onEnter: (_) => setState(() => _hoveredCharacterId = character.id),
+                          onExit: (_) {
+                            if (_hoveredCharacterId == character.id) {
+                              setState(() => _hoveredCharacterId = null);
+                            }
+                          },
+                          child: GestureDetector(
+                          onSecondaryTap: () => setState(() => _orbitalCharacterId = character.id),
+                          onLongPress: () => setState(() => _orbitalCharacterId = character.id),
                           onPanUpdate: (details) {
-                            final box = context.findRenderObject() as RenderBox;
-                            final local = box.globalToLocal(
-                              details.globalPosition,
-                            );
+                            final mapDelta = BoardViewport.tokenDeltaFromScreen(details.delta, Size(w, h), _mapZoom);
                             setState(() {
-                              final mapX = w / 2 + (local.dx - _mapOffset.dx - w / 2) / _mapZoom;
-                              final mapY = h / 2 + (local.dy - _mapOffset.dy - h / 2) / _mapZoom;
-                              character.x = (mapX / w * 100).clamp(5, 95);
-                              character.y = (mapY / h * 100).clamp(8, 92);
+                              character.x = (character.x + mapDelta.dx).clamp(5, 95);
+                              character.y = (character.y + mapDelta.dy).clamp(8, 92);
                             });
                           },
-                          onPanEnd: (_) => widget.onMove(
-                            character,
-                            character.x,
-                            character.y,
+                          onPanEnd: (_) => widget.onMove(character, character.x, character.y),
+                          child: AnimatedScale(
+                            scale: _tokenScale * character.tokenScale,
+                            duration: const Duration(milliseconds: 160),
+                            curve: Curves.easeOut,
+                            child: _MapToken(
+                              character: character,
+                              rotation: character.tokenRotation,
+                              showName: _hoveredCharacterId == character.id,
+                            ),
                           ),
-                          child: Transform.scale(
-                            scale: _tokenScale,
-                            child: _MapToken(character: character),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    }),
                     ...widget.pings.map(
                       (ping) => _buildPingMarker(ping, w, h),
                     ),
+                    if (orbitalCharacter != null) _buildTokenOrbitMenu(orbitalCharacter, w, h),
                     Positioned(
                       left: 12,
                       bottom: 12,
@@ -4253,7 +4783,7 @@ class _BoardState extends State<_Board> {
                             ),
                             SizedBox(width: 6),
                             Text(
-                              'Scroll: zoom · 2 cliques: 150% · ping: botão do meio · Shift fixa',
+                              'Arraste: mover · scroll: zoom · botão direito: menu orbital',
                               style: TextStyle(
                                 fontSize: 10,
                                 color: Colors.white70,
@@ -4275,35 +4805,18 @@ class _BoardState extends State<_Board> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              _gridStatusButton(),
-                              const SizedBox(width: 6),
-                              Tooltip(
-                                message: 'Cinto de ferramentas',
-                                child: Material(
-                                  color: const Color(0xCC191C18),
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: InkWell(
-                                    onTap: () => setState(
-                                      () => _toolbeltOpen = !_toolbeltOpen,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: SizedBox(
-                                      width: 34,
-                                      height: 34,
-                                      child: Center(
-                                        child: AnimatedRotation(
-                                          turns: _toolbeltOpen ? .25 : 0,
-                                          duration: const Duration(
-                                            milliseconds: 240,
-                                          ),
-                                          child: const Icon(
-                                            Icons.settings_rounded,
-                                            size: 19,
-                                            color: Colors.white70,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
+                              _toolIconButton(
+                                tooltip: 'Ferramentas',
+                                onPressed: () => setState(
+                                  () => _toolbeltOpen = !_toolbeltOpen,
+                                ),
+                                icon: AnimatedRotation(
+                                  turns: _toolbeltOpen ? .25 : 0,
+                                  duration: const Duration(milliseconds: 240),
+                                  child: const Icon(
+                                    Icons.settings_rounded,
+                                    size: 19,
+                                    color: Colors.white70,
                                   ),
                                 ),
                               ),
@@ -4317,27 +4830,28 @@ class _BoardState extends State<_Board> {
                               child: _toolbeltOpen
                                   ? Padding(
                                       padding: const EdgeInsets.only(top: 7),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          _toolbeltButton(
-                                            Icons.public_rounded,
-                                            'Configurações de Grid',
-                                            widget.isMaster
-                                                ? _openGridSettings
-                                                : null,
-                                          ),
-                                          const SizedBox(height: 5),
-                                          _toolbeltButton(
-                                            Icons.image_outlined,
-                                            'Cenário',
-                                            _openScenarioLibrary,
-                                          ),
-                                        ],
-                                      ),
+                                       child: Column(
+                                         mainAxisSize: MainAxisSize.min,
+                                         children: [
+                                           _toolbeltButton(
+                                             Icons.image_outlined,
+                                             'Cenário',
+                                             _openScenarioLibrary,
+                                           ),
+                                           const SizedBox(height: 6),
+                                           _gridStatusButton(),
+                                           const SizedBox(height: 6),
+                                           _toolbeltButton(
+                                             Icons.language_rounded,
+                                             'Configurações de Grid',
+                                             widget.isMaster
+                                                 ? _openGridSettings
+                                                 : null,
+                                           ),
+                                         ],
+                                       ),
                                     )
-                                  : const SizedBox(width: 226, height: 0),
+                                   : const SizedBox(width: 34, height: 0),
                             ),
                           ),
                         ],
@@ -5127,8 +5641,10 @@ class _MapDecoration extends StatelessWidget {
 }
 
 class _MapToken extends StatelessWidget {
-  const _MapToken({required this.character});
+  const _MapToken({required this.character, required this.rotation, required this.showName});
   final GameCharacter character;
+  final double rotation;
+  final bool showName;
   @override
   Widget build(BuildContext context) => SizedBox(
     width: 64,
@@ -5148,43 +5664,50 @@ class _MapToken extends StatelessWidget {
               ),
             ],
           ),
-          child: character.tokenImage != null
-              ? ClipOval(
-                  child: Image.memory(
-                    base64Decode(character.tokenImage!),
-                    width: 46,
-                    height: 46,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Icon(Icons.person, color: const Color(0xFF211F1A), size: 22),
+          child: AnimatedRotation(
+            turns: rotation / 360,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            child: character.tokenImage != null
+                ? ClipOval(
+                    child: Image.memory(
+                      base64Decode(character.tokenImage!),
+                      width: 46,
+                      height: 46,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Icon(Icons.person, color: const Color(0xFF211F1A), size: 22),
+                    ),
+                  )
+                : Icon(
+                    character.id == 'aria'
+                        ? Icons.visibility
+                        : character.id == 'bram'
+                            ? Icons.shield_outlined
+                            : Icons.auto_awesome,
+                    color: const Color(0xFF211F1A),
+                    size: 22,
                   ),
-                )
-              : Icon(
-                  character.id == 'aria'
-                      ? Icons.visibility
-                      : character.id == 'bram'
-                          ? Icons.shield_outlined
-                          : Icons.auto_awesome,
-                  color: const Color(0xFF211F1A),
-                  size: 22,
-                ),
-        ),
-        const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          decoration: BoxDecoration(
-            color: const Color(0xE6121410),
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: Colors.white12),
           ),
-          child: Text(
-            character.name,
-            style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
+        ),
+        if (showName) ...[
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xE6121410),
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Text(
+              character.name,
+              style: const TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
             ),
           ),
-        ),
+        ],
       ],
     ),
   );

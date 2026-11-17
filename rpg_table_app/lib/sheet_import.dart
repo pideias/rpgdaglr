@@ -77,7 +77,7 @@ class SheetImporter {
         if (item is Map) {
           flatten(item, path);
         } else if (item is List) {
-          flat[path] = item.map(_stringValue).where((part) => part.isNotEmpty).join(', ');
+          flat[path] = jsonEncode(item);
         } else {
           flat[path] = _stringValue(item);
         }

@@ -10,7 +10,7 @@ namespace RpgTable.Api.Services;
 public sealed class CampaignAccessStore
 {
     private const int PasswordIterations = 210_000;
-    private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(5);
     private static readonly char[] InviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly object _gate = new();
@@ -188,7 +188,7 @@ public sealed class CampaignAccessStore
             if (campaign is null) return null;
             var member = campaign.Members.FirstOrDefault(item => item.Id == identity.ParticipantId);
             if (member is null) return null;
-            RemoveExpiredPings(campaign);
+            if (RemoveExpiredPings(campaign)) Persist();
             return new CampaignSummaryDto(campaign.Id, campaign.Name, campaign.InviteCode,
                 member.Id, member.DisplayName, member.Role, campaign.Members.Count);
         }
@@ -246,6 +246,7 @@ public sealed class CampaignAccessStore
             if (campaign is null) return null;
             var member = campaign.Members.FirstOrDefault(item => item.Id == identity.ParticipantId);
             if (member is null) return null;
+            if (RemoveExpiredPings(campaign)) Persist();
 
             var isMaster = member.Role == "Mestre";
             var visibleCharacters = campaign.Characters.Select(character =>
@@ -264,7 +265,7 @@ public sealed class CampaignAccessStore
                 campaign.Pings.ToArray(), campaign.GridActive, campaign.GridCellSize,
                 isMaster ? campaign.FogReveals.ToArray() : campaign.FogReveals
                     .Where(reveal => reveal.ParticipantId == member.Id).ToArray(),
-                campaign.SystemDefinition);
+                campaign.SystemDefinition, DateTime.UtcNow);
         }
     }
 
@@ -289,8 +290,15 @@ public sealed class CampaignAccessStore
 
             var fields = (request.SheetFields ?? new Dictionary<string, string>())
                 .Where(field => !string.IsNullOrWhiteSpace(field.Key))
-                .Take(100)
-                .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 2_000));
+                .Take(300)
+                .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 16_000));
+            var sourceId = fields.FirstOrDefault(field =>
+                string.Equals(field.Key, "cris.agentId", StringComparison.OrdinalIgnoreCase)).Value;
+            if (!string.IsNullOrWhiteSpace(sourceId) && campaign.Characters.Any(character =>
+                    character.SheetFields?.Any(field =>
+                        string.Equals(field.Key, "cris.agentId", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(field.Value, sourceId, StringComparison.OrdinalIgnoreCase)) == true))
+                return (false, "Esta ficha do C.R.I.S. já foi importada para a campanha.", null);
             var palette = new[] { "#D6A66A", "#8BA7C7", "#A991D4", "#8FC4A0", "#D78484", "#D6C36A" };
             var player = identity.Role == "Mestre"
                 ? (Clean(request.Player, 60) is { Length: > 0 } owner ? owner : "Mestre")
@@ -346,8 +354,8 @@ public sealed class CampaignAccessStore
 
             var fields = (request.SheetFields ?? new Dictionary<string, string>())
                 .Where(field => !string.IsNullOrWhiteSpace(field.Key))
-                .Take(100)
-                .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 2_000));
+                .Take(300)
+                .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 16_000));
             var updated = current with
             {
                 Name = name,
@@ -391,6 +399,35 @@ public sealed class CampaignAccessStore
             AddActivity(campaign, $"{character.Name} se moveu no mapa", "move");
             Persist();
             return (true, null, moved);
+        }
+    }
+
+    public (bool Success, string? Error, CharacterDto? Character) UpdateCharacterAppearance(
+        string campaignId, string characterId, CampaignIdentity identity, CharacterAppearanceRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            var index = campaign.Characters.FindIndex(item => item.Id == characterId);
+            if (index < 0) return (false, "Personagem não encontrado.", null);
+            var character = campaign.Characters[index];
+            if (identity.Role != "Mestre" &&
+                !string.Equals(character.Player, identity.DisplayName, StringComparison.OrdinalIgnoreCase))
+                return (false, "Jogadores só podem ajustar o próprio token.", null);
+
+            var updated = character with
+            {
+                TokenScale = double.IsFinite(request.TokenScale)
+                    ? Math.Clamp(request.TokenScale, .5, 2.5)
+                    : character.TokenScale,
+                TokenRotation = double.IsFinite(request.TokenRotation)
+                    ? Math.Clamp(request.TokenRotation, -1_000_000, 1_000_000)
+                    : character.TokenRotation,
+            };
+            campaign.Characters[index] = updated;
+            Persist();
+            return (true, null, updated);
         }
     }
 
@@ -476,9 +513,13 @@ public sealed class CampaignAccessStore
         {
             var campaign = FindCampaign(campaignId, identity);
             if (campaign is null) return (false, "Campanha não encontrada.", null);
-            RemoveExpiredPings(campaign);
+            var removedExpired = RemoveExpiredPings(campaign);
             var ping = campaign.Pings.FirstOrDefault(item => item.Id == pingId);
-            if (ping is null) return (false, "Ping não encontrado.", null);
+            if (ping is null)
+            {
+                if (removedExpired) Persist();
+                return (false, "Ping não encontrado.", null);
+            }
             if (identity.Role != "Mestre" && !string.Equals(ping.CharacterName, identity.DisplayName, StringComparison.OrdinalIgnoreCase))
                 return (false, "Você só pode remover seus próprios pings.", null);
             campaign.Pings.Remove(ping);
@@ -488,10 +529,21 @@ public sealed class CampaignAccessStore
         }
     }
 
-    private static void RemoveExpiredPings(CampaignRecord campaign)
+    private static bool RemoveExpiredPings(CampaignRecord campaign)
     {
-        campaign.Pings.RemoveAll(ping => !ping.IsPermanent &&
-            ping.ExpiresAtUtc is { } expiration && expiration <= DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        var changed = campaign.Pings.RemoveAll(ping => !ping.IsPermanent &&
+            ping.CreatedAtUtc.Add(TemporaryPingLifetime) <= now) > 0;
+        for (var index = 0; index < campaign.Pings.Count; index++)
+        {
+            var ping = campaign.Pings[index];
+            if (ping.IsPermanent) continue;
+            var expiration = ping.CreatedAtUtc.Add(TemporaryPingLifetime);
+            if (ping.ExpiresAtUtc == expiration) continue;
+            campaign.Pings[index] = ping with { ExpiresAtUtc = expiration };
+            changed = true;
+        }
+        return changed;
     }
 
     private CampaignRecord? FindCampaign(string campaignId, CampaignIdentity identity) =>
@@ -535,7 +587,25 @@ public sealed class CampaignAccessStore
     private List<CampaignRecord> ReadCampaigns()
     {
         if (!File.Exists(_storagePath)) return [];
-        try { return JsonSerializer.Deserialize<List<CampaignRecord>>(File.ReadAllText(_storagePath), JsonOptions) ?? []; }
+        try
+        {
+            var campaigns = JsonSerializer.Deserialize<List<CampaignRecord>>(File.ReadAllText(_storagePath), JsonOptions) ?? [];
+            foreach (var campaign in campaigns)
+            {
+                for (var index = 0; index < campaign.Characters.Count; index++)
+                {
+                    var character = campaign.Characters[index];
+                    if (!double.IsFinite(character.TokenScale) || character.TokenScale <= 0 ||
+                        !double.IsFinite(character.TokenRotation))
+                        campaign.Characters[index] = character with
+                        {
+                            TokenScale = double.IsFinite(character.TokenScale) && character.TokenScale > 0 ? character.TokenScale : 1,
+                            TokenRotation = double.IsFinite(character.TokenRotation) ? character.TokenRotation : 0,
+                        };
+                }
+            }
+            return campaigns;
+        }
         catch (JsonException) { return []; }
     }
 

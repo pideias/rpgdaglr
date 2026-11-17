@@ -48,17 +48,23 @@ public sealed class CrisAgentImportService(HttpClient client)
         var name = ReadString(fields, "name");
         if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("Não encontrei o nome do personagem nessa ficha.");
 
-        var extraFields = new Dictionary<string, string>();
+        var extraFields = new Dictionary<string, string>
+        {
+            ["cris.source"] = "C.R.I.S.",
+            ["cris.agentId"] = agentId,
+            ["cris.url"] = pageUri.AbsoluteUri,
+        };
         foreach (var (key, value) in fields)
         {
             if (value is null) continue;
             if (value is Dictionary<string, object?> nested)
                 Flatten(nested, key, extraFields);
+            else if (value is List<object?> items)
+                FlattenArray(items, key, extraFields);
             else
                 extraFields[key] = ToText(value);
             if (extraFields.Count >= 300) break;
         }
-
         return new CharacterImportRequest(
             name,
             ReadString(fields, "player"),
@@ -114,9 +120,31 @@ public sealed class CrisAgentImportService(HttpClient client)
             var path = $"{prefix}.{key}";
             if (value is Dictionary<string, object?> nested)
                 Flatten(nested, path, output);
+            else if (value is List<object?> items)
+                FlattenArray(items, path, output);
             else if (value is not null)
                 output[path] = ToText(value);
             if (output.Count >= 300) return;
+        }
+    }
+
+    private static void FlattenArray(List<object?> items, string prefix, Dictionary<string, string> output)
+    {
+        if (items.Count == 0)
+        {
+            output[prefix] = "[]";
+            return;
+        }
+
+        for (var index = 0; index < items.Count && output.Count < 300; index++)
+        {
+            var path = $"{prefix}[{index}]";
+            if (items[index] is Dictionary<string, object?> nested)
+                Flatten(nested, path, output);
+            else if (items[index] is List<object?> nestedItems)
+                FlattenArray(nestedItems, path, output);
+            else if (items[index] is not null)
+                output[path] = ToText(items[index]);
         }
     }
 
