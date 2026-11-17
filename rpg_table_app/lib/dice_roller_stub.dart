@@ -1,8 +1,75 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 const _diceGreen = Color(0xFFC8F169);
+final AudioPlayer _diceSoundPlayer = AudioPlayer();
+final Uint8List _diceSoundWave = _makeDiceSoundWave();
+
+void playDiceRollSound() {
+  unawaited(_playDiceRollSound());
+}
+
+Future<void> _playDiceRollSound() async {
+  try {
+    await _diceSoundPlayer.play(
+      BytesSource(_diceSoundWave, mimeType: 'audio/wav'),
+      volume: 0.42,
+    );
+  } catch (_) {
+    // Keep dice usable when the platform has no audio output.
+  }
+}
+
+Uint8List _makeDiceSoundWave() {
+  const sampleRate = 22050;
+  const seconds = 0.82;
+  final sampleCount = (sampleRate * seconds).round();
+  final bytes = Uint8List(44 + sampleCount * 2);
+  final data = ByteData.sublistView(bytes);
+  void writeText(int offset, String text) {
+    for (var i = 0; i < text.length; i++) {
+      bytes[offset + i] = text.codeUnitAt(i);
+    }
+  }
+
+  writeText(0, 'RIFF');
+  data.setUint32(4, bytes.length - 8, Endian.little);
+  writeText(8, 'WAVE');
+  writeText(12, 'fmt ');
+  data.setUint32(16, 16, Endian.little);
+  data.setUint16(20, 1, Endian.little);
+  data.setUint16(22, 1, Endian.little);
+  data.setUint32(24, sampleRate, Endian.little);
+  data.setUint32(28, sampleRate * 2, Endian.little);
+  data.setUint16(32, 2, Endian.little);
+  data.setUint16(34, 16, Endian.little);
+  writeText(36, 'data');
+  data.setUint32(40, sampleCount * 2, Endian.little);
+
+  final random = math.Random();
+  var filteredNoise = 0.0;
+  const clacks = [0.025, 0.12, 0.23, 0.37, 0.53, 0.67];
+  for (var i = 0; i < sampleCount; i++) {
+    final time = i / sampleRate;
+    final noise = random.nextDouble() * 2 - 1;
+    filteredNoise += (noise - filteredNoise) * 0.17;
+    var value = filteredNoise * 0.22 * math.exp(-time * 3.1);
+    for (var hit = 0; hit < clacks.length; hit++) {
+      final sinceHit = time - clacks[hit];
+      if (sinceHit < 0 || sinceHit > 0.045) continue;
+      final envelope = math.exp(-sinceHit * 85) * (1 - hit * 0.08);
+      final frequency = 190 - hit * 11;
+      value += math.sin(2 * math.pi * frequency * sinceHit) * envelope * 0.25;
+    }
+    final pcm = (value.clamp(-1.0, 1.0) * 32767).round();
+    data.setInt16(44 + i * 2, pcm, Endian.little);
+  }
+  return bytes;
+}
 
 /// Dice roller visual. The actual random value remains authoritative on the API;
 /// this widget only animates the throw and reports the selected notation.

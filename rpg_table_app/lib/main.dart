@@ -572,6 +572,92 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     }
   }
 
+  Future<void> _syncWithCris(GameCharacter character) async {
+    final sourceUrl = character.sheetFields['cris.url'];
+    if (sourceUrl == null || sourceUrl.isEmpty || _importing) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text('Sincronizar com o C.R.I.S.?'),
+        content: Text(
+          'A ficha “${character.name}” será atualizada com os dados atuais do C.R.I.S. '
+          'Os dados da ficha no app serão substituídos pelos dados importados.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sincronizar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _importing = true);
+    try {
+      final previewUri = Uri.parse(
+        '${widget.apiBase}/session/demo/characters/import/cris-preview',
+      ).replace(queryParameters: {'url': sourceUrl});
+      final previewResponse = await http
+          .get(previewUri)
+          .timeout(const Duration(seconds: 30));
+      final preview = jsonDecode(previewResponse.body) as Map<String, dynamic>;
+      if (previewResponse.statusCode >= 400) {
+        throw Exception(preview['error'] ?? 'Não foi possível ler a ficha do C.R.I.S.');
+      }
+
+      final fields = (preview['sheetFields'] as Map<String, dynamic>? ?? {})
+          .map((key, value) => MapEntry(key, value.toString()));
+      final update = <String, dynamic>{
+        'name': preview['name'] ?? character.name,
+        'player': character.player,
+        'className': preview['className'] ?? character.className,
+        'level': preview['level'] ?? character.level,
+        'hp': preview['hp'] ?? character.hp,
+        'maxHp': preview['maxHp'] ?? character.maxHp,
+        'sheetFields': fields,
+        'system': preview['system'] ?? character.system,
+        'kind': character.kind,
+        'visibleToPlayers': character.visibleToPlayers,
+      };
+      final updateResponse = await http.put(
+        Uri.parse(
+          '${widget.apiBase}/campaigns/${widget.campaignId}/characters/${character.id}',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${widget.token}',
+        },
+        body: jsonEncode(update),
+      );
+      final result = jsonDecode(updateResponse.body) as Map<String, dynamic>;
+      if (updateResponse.statusCode >= 400) {
+        throw Exception(result['error'] ?? 'Não foi possível atualizar a ficha.');
+      }
+
+      if (mounted) await widget.onImported();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ficha sincronizada com o C.R.I.S.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
   Future<void> _createCharacter({GameCharacter? existing}) async {
     final name = TextEditingController(text: existing?.name ?? '');
     final player = TextEditingController(text: widget.isMaster ? existing?.player ?? '' : widget.displayName);
@@ -1265,12 +1351,25 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         character.name,
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
       ),
-      trailing: IconButton(
-        tooltip: 'Editar ficha',
-        onPressed: widget.isMaster || character.player == widget.displayName
-            ? () => _createCharacter(existing: character)
-            : null,
-        icon: const Icon(Icons.edit_outlined, size: 16),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (character.sheetFields['cris.url']?.isNotEmpty == true)
+            IconButton(
+              tooltip: 'Sincronizar com o C.R.I.S.',
+              onPressed: widget.isMaster || character.player == widget.displayName
+                  ? () => _syncWithCris(character)
+                  : null,
+              icon: const Icon(Icons.sync, size: 17),
+            ),
+          IconButton(
+            tooltip: 'Editar ficha',
+            onPressed: widget.isMaster || character.player == widget.displayName
+                ? () => _createCharacter(existing: character)
+                : null,
+            icon: const Icon(Icons.edit_outlined, size: 16),
+          ),
+        ],
       ),
       subtitle: Text(
         character.canViewSheet
@@ -1304,38 +1403,196 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   }
 }
 
+enum _CharacterDetailsView { full, status, inventory }
+
 class _ImportedSheetDetails extends StatelessWidget {
-  const _ImportedSheetDetails({required this.character});
+  const _ImportedSheetDetails({
+    required this.character,
+    this.view = _CharacterDetailsView.full,
+  });
   final GameCharacter character;
+  final _CharacterDetailsView view;
 
   String _field(String name) => character.sheetFields[name] ?? '';
 
   List<Map<String, dynamic>> _list(String name) {
     final raw = _field(name);
-    if (raw.isEmpty) return const [];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
-    } catch (_) {
-      return const [];
+    if (raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+        }
+      } catch (_) {}
     }
+
+    // O importador do C.R.I.S. achata listas em chaves como skills[0].name.
+    final pattern = RegExp('^${RegExp.escape(name)}\\[(\\d+)\\]\\.(.+)\$');
+    final grouped = <int, Map<String, dynamic>>{};
+    for (final entry in character.sheetFields.entries) {
+      final match = pattern.firstMatch(entry.key);
+      if (match == null) continue;
+      final index = int.tryParse(match.group(1)!);
+      if (index == null) continue;
+      grouped.putIfAbsent(index, () => <String, dynamic>{})[match.group(2)!] = entry.value;
+    }
+    final sortedEntries = grouped.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return sortedEntries.map((entry) => entry.value).toList();
   }
 
   String _plainText(Object? value) => (value?.toString() ?? '')
+      .replaceAll(RegExp(r'<\s*br\s*/?\s*>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</\s*(p|div|li)\s*>', caseSensitive: false), '\n')
       .replaceAll(RegExp(r'<[^>]*>'), ' ')
       .replaceAll('&nbsp;', ' ')
       .replaceAll('&amp;', '&')
       .replaceAll('&lt;', '<')
       .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&#x27;', "'")
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
   String _value(Map<String, dynamic> entry, String key) =>
       _plainText(entry[key]);
+
+  String _attributeLabel(String value) => switch (value.toUpperCase()) {
+    'FOR' => 'Força',
+    'AGI' => 'Agilidade',
+    'INT' => 'Intelecto',
+    'PRE' => 'Presença',
+    'VIG' => 'Vigor',
+    'CON' => 'Constituição',
+    'DEX' => 'Destreza',
+    'STR' => 'Força',
+    _ => value,
+  };
+
+  int? _attributeDice(Map<String, dynamic> skill) {
+    final key = switch (_value(skill, 'attribute').toUpperCase()) {
+      'FOR' || 'STR' => 'attributes.str',
+      'AGI' || 'DEX' => 'attributes.dex',
+      'INT' => 'attributes.int',
+      'PRE' => 'attributes.pre',
+      'VIG' || 'CON' => 'attributes.con',
+      _ => '',
+    };
+    return key.isEmpty ? null : int.tryParse(_field(key));
+  }
+
+  int _skillBonus(Map<String, dynamic> skill) {
+    final importedBonus = int.tryParse(_value(skill, 'bonus'));
+    if (importedBonus != null) return importedBonus;
+    final training = int.tryParse(_value(skill, 'trainingDegree')) ?? 0;
+    final other = int.tryParse(_value(skill, 'otherBonus')) ?? 0;
+    return training + other;
+  }
+
+  Widget _skillRollBadge(Map<String, dynamic> skill) {
+    final dice = _attributeDice(skill);
+    final bonus = _skillBonus(skill);
+    final loadPenalty = _value(skill, 'loadPenalty').toLowerCase() == 'true';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF29321F),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: const Color(0xFF536638)),
+          ),
+          child: Text(
+            '${dice == null ? '—' : '${dice}d20'}  ${bonus >= 0 ? '+' : ''}$bonus',
+            style: const TextStyle(
+              color: _accent,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        if (loadPenalty) ...[
+          const SizedBox(width: 5),
+          const Tooltip(
+            message: 'Esta perícia pode sofrer penalidade de carga.',
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Color(0xFF3A2B20),
+                borderRadius: BorderRadius.all(Radius.circular(6)),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.fitness_center, size: 12, color: Color(0xFFE5A66D)),
+                    SizedBox(width: 3),
+                    Text('Carga', style: TextStyle(fontSize: 9, color: Color(0xFFE5A66D))),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(width: 5),
+        const Icon(Icons.expand_more, color: Colors.white54, size: 20),
+      ],
+    );
+  }
+
+  String _friendlyLabel(String key) {
+    const labels = {
+      'uid': 'Identificador externo',
+      'proficiencies': 'Proficiências',
+      'isNexLevelOn': 'NEX por nível',
+      'bonusDefense': 'Bônus de defesa',
+      'backgroundName': 'Origem',
+      'currentSan': 'Sanidade atual',
+      'maxSan': 'Sanidade máxima',
+      'currentPe': 'PE atual',
+      'maxPe': 'PE máximo',
+      'movement': 'Deslocamento',
+      'peTurn': 'PE por turno',
+      'description.anotation': 'Anotações',
+      'description.physical': 'Aparência',
+      'description.personal': 'Personalidade',
+      'description.history': 'Histórico',
+      'description.goal': 'Objetivo',
+    };
+    if (labels.containsKey(key)) return labels[key]!;
+    final words = key
+        .replaceAll(RegExp(r'([a-z])([A-Z])'), r'$1 $2')
+        .replaceAll(RegExp(r'[._]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (words.isEmpty) return key;
+    return words[0].toUpperCase() + words.substring(1);
+  }
+
+  String _friendlyValue(String value) => switch (value.toLowerCase()) {
+    'true' => 'Sim',
+    'false' => 'Não',
+    _ => _plainText(value),
+  };
+
+  List<MapEntry<String, String>> _extraFields() {
+    final knownLists = {'skills', 'attacks', 'powers', 'rituals', 'inventory'};
+    return character.sheetFields.entries
+        .where((entry) {
+          final key = entry.key;
+          if (key.startsWith('cris.') || key == 'uid') return false;
+          if (knownLists.contains(key)) return false;
+          final listMatch = RegExp(r'^([^.\[]+)\[\d+\]\..+$').firstMatch(key);
+          return listMatch == null || !knownLists.contains(listMatch.group(1));
+        })
+        .map((entry) => MapEntry(_friendlyLabel(entry.key), entry.value))
+        .toList();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1358,23 +1615,37 @@ class _ImportedSheetDetails extends StatelessWidget {
       ('Histórico', 'description.history'),
       ('Objetivo', 'description.goal'),
     ];
+    final showOverview = view != _CharacterDetailsView.inventory;
+    final showLists = view != _CharacterDetailsView.status;
+    final isFullSheet = view == _CharacterDetailsView.full;
     final hasAttributes = attributes.any((attribute) => _field(attribute.$2).isNotEmpty);
+    final sanity = [_field('currentSan'), _field('maxSan')]
+        .where((value) => value.isNotEmpty)
+        .join(' / ');
+    const statusKeys = {'isNexLevelOn', 'bonusDefense', 'proficiencies'};
+    final statusFields = character.sheetFields.entries
+        .where((entry) => statusKeys.contains(entry.key) && entry.value.isNotEmpty)
+        .toList();
+    final hasLists = skillRows.isNotEmpty || attackRows.isNotEmpty ||
+        powerRows.isNotEmpty || ritualRows.isNotEmpty || inventoryRows.isNotEmpty;
+    final hasDescriptions = descriptionKeys.any((item) => _field(item.$2).isNotEmpty);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 7,
-          runSpacing: 7,
-          children: [
-            _info('ORIGEM', _field('backgroundName')),
-            _info('NEX', _field('nex')),
-            _info('PE / TURNO', _field('peTurn')),
-            _info('DESLOCAMENTO', _field('movement').isEmpty ? '' : '${_field('movement')} m'),
-            _info('SANIDADE', '${_field('currentSan')}/${_field('maxSan')}'),
-          ].where((item) => item != null).cast<Widget>().toList(),
-        ),
-        if (hasAttributes) ...[
+        if (showOverview)
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              _info('ORIGEM', _field('backgroundName')),
+              _info('NEX', _field('nex')),
+              _info('PE / TURNO', _field('peTurn')),
+              _info('DESLOCAMENTO', _field('movement').isEmpty ? '' : '${_field('movement')} m'),
+              _info('SANIDADE', sanity),
+            ].where((item) => item != null).cast<Widget>().toList(),
+          ),
+        if (showOverview && hasAttributes) ...[
           const SizedBox(height: 12),
           _sectionTitle('ATRIBUTOS'),
           const SizedBox(height: 7),
@@ -1392,72 +1663,129 @@ class _ImportedSheetDetails extends StatelessWidget {
             )).toList(),
           ),
         ],
-        if (skillRows.isNotEmpty) ...[
+        if (view == _CharacterDetailsView.status && statusFields.isNotEmpty) ...[
           const SizedBox(height: 14),
-          _sectionTitle('PERÍCIAS · ${skillRows.length}'),
-          ...skillRows.map((skill) => _rowCard(
-            _value(skill, 'name'),
-            '${_value(skill, 'attribute')}  ·  Bônus ${_value(skill, 'bonus')}  ·  Treino ${_value(skill, 'trainingDegree')}',
-            detail: _value(skill, 'description'),
+          _sectionTitle('DEFESA E PROFICIÊNCIAS'),
+          ...statusFields.map((entry) => _rowCard(
+            _friendlyLabel(entry.key),
+            _friendlyValue(entry.value),
           )),
         ],
-        if (attackRows.isNotEmpty) ...[
+        if (showLists && skillRows.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('PERÍCIAS · ${skillRows.length}'),
+          ...skillRows.map((skill) {
+            final parts = <String>[];
+            final attribute = _value(skill, 'attribute');
+            final bonus = _value(skill, 'bonus');
+            final training = int.tryParse(_value(skill, 'trainingDegree')) ?? 0;
+            if (attribute.isNotEmpty) parts.add(_attributeLabel(attribute));
+            if (bonus.isNotEmpty && bonus != '0') parts.add('Bônus +$bonus');
+            if (training > 0) parts.add('Treinada');
+            if (training == 0 && _value(skill, 'onlyTrained').toLowerCase() == 'true') {
+              parts.add('Exige treino');
+            }
+            return _rowCard(
+              _value(skill, 'name'),
+              parts.join(' · '),
+              detail: _value(skill, 'description'),
+              trailing: _skillRollBadge(skill),
+            );
+          }),
+        ],
+        if (showLists && attackRows.isNotEmpty) ...[
           const SizedBox(height: 14),
           _sectionTitle('COMBATE'),
           ...attackRows.map((attack) {
-            final criticalExtra = int.tryParse(_value(attack, 'criticalMult')) ?? 1;
+            final damage = _value(attack, 'damage');
+            final damageType = _value(attack, 'damageType');
+            final criticalRange = _value(attack, 'criticalRange');
+            final criticalExtra = int.tryParse(_value(attack, 'criticalMult'));
+            final details = <String>[
+              if (damage.isNotEmpty) 'Dano $damage ${damageType.isEmpty ? '' : '· $damageType'}',
+              if (criticalRange.isNotEmpty) 'Crítico $criticalRange${criticalExtra == null ? '' : '/x${criticalExtra + 1}'}',
+            ];
             return _rowCard(
               _value(attack, 'name'),
-              'Dano ${_value(attack, 'damage')}  ·  Crítico ${_value(attack, 'criticalRange')} / x${criticalExtra + 1}  ·  ${_value(attack, 'damageType')}',
+              details.join(' · '),
               detail: _value(attack, 'description'),
             );
           }),
         ],
-        if (powerRows.isNotEmpty) ...[
+        if (showLists && powerRows.isNotEmpty) ...[
           const SizedBox(height: 14),
           _sectionTitle('HABILIDADES'),
           ...powerRows.map((item) => _rowCard(
             _value(item, 'name'),
-            _value(item, 'description'),
+            '',
             detail: _value(item, 'description'),
           )),
         ],
-        if (ritualRows.isNotEmpty) ...[
+        if (showLists && ritualRows.isNotEmpty) ...[
           const SizedBox(height: 14),
           _sectionTitle('RITUAIS'),
-          ...ritualRows.map((item) => _rowCard(
-            _value(item, 'name'),
-            '${_value(item, 'circle')}  ·  ${_value(item, 'execution')}',
-            detail: _value(item, 'description'),
-          )),
+          ...ritualRows.map((item) {
+            final details = [
+              _value(item, 'circle'),
+              _value(item, 'execution'),
+            ].where((value) => value.isNotEmpty).join(' · ');
+            return _rowCard(
+              _value(item, 'name'),
+              details,
+              detail: _value(item, 'description'),
+            );
+          }),
         ],
-        if (inventoryRows.isNotEmpty) ...[
+        if (showLists && inventoryRows.isNotEmpty) ...[
           const SizedBox(height: 14),
           _sectionTitle('INVENTÁRIO · ${inventoryRows.length}'),
-          ...inventoryRows.map((item) => _rowCard(
-            _value(item, 'name'),
-            '${_value(item, 'tag')}  ·  Espaços ${_value(item, 'slots')}',
-            detail: _value(item, 'description'),
-          )),
+          ...inventoryRows.map((item) {
+            final tag = _value(item, 'tag');
+            final slots = _value(item, 'slots');
+            final details = [
+              if (tag.isNotEmpty) tag,
+              if (slots.isNotEmpty) 'Espaços $slots',
+            ].join(' · ');
+            return _rowCard(
+              _value(item, 'name'),
+              details,
+              detail: _value(item, 'description'),
+            );
+          }),
         ],
-        if (descriptionKeys.any((item) => _field(item.$2).isNotEmpty)) ...[
+        if (isFullSheet && hasDescriptions) ...[
           const SizedBox(height: 14),
           _sectionTitle('DESCRIÇÃO'),
-          ...descriptionKeys.where((item) => _field(item.$2).isNotEmpty).map((item) => _rowCard(item.$1, _field(item.$2))),
+          ...descriptionKeys.where((item) => _field(item.$2).isNotEmpty).map(
+            (item) => _rowCard(item.$1, _plainText(_field(item.$2))),
+          ),
         ],
-        const SizedBox(height: 12),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: 8),
-          title: Text('Todos os dados importados (${character.sheetFields.length})', style: const TextStyle(fontSize: 10, color: Colors.white54)),
-          children: character.sheetFields.entries.map((entry) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(flex: 2, child: Text(entry.key, style: const TextStyle(fontSize: 9, color: Colors.white54))),
-              Expanded(flex: 3, child: Text(_plainText(entry.value), style: const TextStyle(fontSize: 9, color: Colors.white70))),
-            ]),
-          )).toList(),
-        ),
+        if (isFullSheet && _extraFields().isNotEmpty) ...[
+          const SizedBox(height: 12),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            title: Text('Outros detalhes (${_extraFields().length})', style: const TextStyle(fontSize: 11, color: Colors.white54)),
+            children: _extraFields().map((entry) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(flex: 2, child: Text(entry.key, style: const TextStyle(fontSize: 10, color: Colors.white54))),
+                const SizedBox(width: 10),
+                Expanded(flex: 3, child: SelectableText(_friendlyValue(entry.value), style: const TextStyle(fontSize: 10, color: Colors.white70))),
+              ]),
+            )).toList(),
+          ),
+        ],
+        if (view == _CharacterDetailsView.status && !hasAttributes && statusFields.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Ainda não há atributos ou recursos detalhados nesta ficha.', style: TextStyle(color: Colors.white60)),
+          ),
+        if (view == _CharacterDetailsView.inventory && !hasLists)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Ainda não há perícias, equipamentos ou habilidades cadastrados nesta ficha.', style: TextStyle(color: Colors.white60)),
+          ),
       ],
     );
   }
@@ -1479,7 +1807,7 @@ class _ImportedSheetDetails extends StatelessWidget {
     child: Text(title, style: const TextStyle(fontSize: 9, letterSpacing: .9, color: _accent, fontWeight: FontWeight.bold)),
   );
 
-  Widget _rowCard(String title, String subtitle, {String detail = ''}) => Container(
+  Widget _rowCard(String title, String subtitle, {String detail = '', Widget? trailing}) => Container(
     margin: const EdgeInsets.only(bottom: 5),
     decoration: BoxDecoration(color: const Color(0xFF1D201B), borderRadius: BorderRadius.circular(8)),
     child: ExpansionTile(
@@ -1488,6 +1816,7 @@ class _ImportedSheetDetails extends StatelessWidget {
       childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
       title: Text(title.isEmpty ? 'Sem nome' : title, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
       subtitle: subtitle.isEmpty ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Colors.white54)),
+      trailing: trailing,
       children: detail.isEmpty ? const [] : [Align(alignment: Alignment.centerLeft, child: Text(detail, style: const TextStyle(fontSize: 9, color: Colors.white70, height: 1.4)))],
     ),
   );
@@ -1765,6 +2094,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
 
   Future<Map<String, dynamic>?> _rollDice(String notation) async {
     if (_rolling) return null;
+    playDiceRollSound();
     setState(() => _rolling = true);
     try {
       final response = await _client.post(
@@ -3477,7 +3807,7 @@ class _BoardState extends State<_Board> {
             ],
           ),
           content: SizedBox(
-            width: 420,
+            width: 560,
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3486,20 +3816,15 @@ class _BoardState extends State<_Board> {
                   if (!character.canViewSheet)
                     const Text('O mestre ainda não autorizou você a ver esta ficha completa.', style: TextStyle(color: Colors.white60))
                   else ...[
-                    Text('${character.className} · Nível ${character.level} · PV ${character.hp}/${character.maxHp}'),
+                    Text('${character.className} · Nível ${character.level}', style: const TextStyle(color: Colors.white70)),
+                    const SizedBox(height: 5),
+                    Text('Pontos de vida: ${character.hp}/${character.maxHp}', style: const TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 12),
                   ],
                   if (character.canViewSheet && character.sheetFields.isEmpty)
                     const Text('Esta ficha ainda não tem atributos detalhados.', style: TextStyle(color: Colors.white60))
                   else if (character.canViewSheet)
-                    ...character.sheetFields.entries.map((field) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Expanded(child: Text(field.key, style: const TextStyle(color: Color(0xFFC8F169), fontWeight: FontWeight.w600))),
-                            const SizedBox(width: 12),
-                            Expanded(child: Text(field.value, style: const TextStyle(color: Colors.white70))),
-                          ]),
-                        )),
+                    _ImportedSheetDetails(character: character),
                 ],
               ),
             ),
@@ -3510,15 +3835,6 @@ class _BoardState extends State<_Board> {
   }
 
   void _showCharacterData(GameCharacter character, {required bool inventory}) {
-    final keywords = inventory
-        ? const ['inventario', 'inventory', 'item', 'equipamento', 'equipment', 'equip', 'habilidade', 'skill', 'ability', 'pericia', 'ritual', 'rituals', 'magia', 'spell', 'ataque', 'arma', 'weapon', 'poder', 'power', 'recurso']
-        : const ['hp', 'pv', 'vida', 'health', 'mana', 'energia', 'energy', 'sanidade', 'sanity', 'pe', 'nex', 'status', 'condicao', 'condition', 'efeito', 'effect', 'atributo', 'attribute', 'forca', 'strength', 'destreza', 'agilidade', 'agility', 'constituicao', 'vigor', 'intelecto', 'inteligencia', 'intellect', 'sabedoria', 'wisdom', 'carisma', 'charisma', 'presenca', 'presence', 'defesa', 'defense', 'resistencia', 'resistance', 'iniciativa', 'initiative', 'deslocamento', 'proficiencia'];
-    final fields = character.canViewSheet
-        ? character.sheetFields.entries.where((field) {
-            final key = field.key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9À-ÿ]'), '');
-            return keywords.any(key.contains);
-          }).toList()
-        : <MapEntry<String, String>>[];
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -3526,10 +3842,10 @@ class _BoardState extends State<_Board> {
         title: Row(children: [
           Icon(inventory ? Icons.backpack_outlined : Icons.accessibility_new, color: _accent),
           const SizedBox(width: 9),
-          Expanded(child: Text(inventory ? 'Inventário · ${character.name}' : 'Status · ${character.name}')),
+          Expanded(child: Text(inventory ? 'Recursos e inventário · ${character.name}' : 'Status · ${character.name}')),
         ]),
         content: SizedBox(
-          width: 420,
+          width: 520,
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3541,20 +3857,13 @@ class _BoardState extends State<_Board> {
                 ],
                 if (!character.canViewSheet)
                   const Text('O mestre ainda não autorizou você a ver os dados detalhados desta ficha.', style: TextStyle(color: Colors.white60))
-                else if (fields.isEmpty)
-                  Text(inventory
-                      ? 'Ainda não há itens, equipamentos ou habilidades cadastrados nesta ficha.'
-                      : 'Ainda não há atributos, recursos ou condições detalhados nesta ficha.',
-                      style: const TextStyle(color: Colors.white60))
                 else
-                  ...fields.map((field) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: Text(field.key, style: const TextStyle(color: _accent, fontWeight: FontWeight.w600))),
-                      const SizedBox(width: 12),
-                      Expanded(child: SelectableText(field.value, style: const TextStyle(color: Colors.white70))),
-                    ]),
-                  )),
+                  _ImportedSheetDetails(
+                    character: character,
+                    view: inventory
+                        ? _CharacterDetailsView.inventory
+                        : _CharacterDetailsView.status,
+                  ),
               ],
             ),
           ),

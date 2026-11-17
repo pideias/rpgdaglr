@@ -7,6 +7,14 @@ import 'package:flutter/material.dart';
 
 const _diceGreen = Color(0xFFC8F169);
 
+void playDiceRollSound() {
+  try {
+    js.context.callMethod('rpgDice3dPlayRollSound');
+  } catch (_) {
+    // Audio is optional; a blocked browser sound must not block a roll.
+  }
+}
+
 typedef DiceRollRequest = Future<Map<String, dynamic>?> Function(
   String notation,
 );

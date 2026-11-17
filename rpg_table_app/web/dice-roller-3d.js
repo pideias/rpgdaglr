@@ -8,8 +8,67 @@
   const LIMIT_Z = 1.35;
   const DEFAULT_HINT = 'Escolha um dado na barra para trazê-lo à mesa';
   const games = new Map();
+  let diceAudioContext;
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  function playRollSound() {
+    try {
+      const AudioContextType = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextType) return;
+      diceAudioContext ||= new AudioContextType();
+      const audio = diceAudioContext;
+      if (audio.state === 'suspended') void audio.resume().catch(() => {});
+      const now = audio.currentTime;
+      const master = audio.createGain();
+      master.gain.setValueAtTime(0.48, now);
+      master.connect(audio.destination);
+
+      const noiseBuffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * 0.075), audio.sampleRate);
+      const noise = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < noise.length; i++) noise[i] = Math.random() * 2 - 1;
+
+      // A soft rolling rattle followed by a few lighter wooden clacks.
+      const hits = [0, 0.085, 0.19, 0.31, 0.46, 0.62];
+      hits.forEach((offset, index) => {
+        const source = audio.createBufferSource();
+        const filter = audio.createBiquadFilter();
+        const envelope = audio.createGain();
+        const start = now + offset;
+        const duration = index === 0 ? 0.09 : 0.045;
+        source.buffer = noiseBuffer;
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(index === hits.length - 1 ? 950 : 1450 + Math.random() * 500, start);
+        filter.Q.setValueAtTime(0.8, start);
+        envelope.gain.setValueAtTime(0.0001, start);
+        envelope.gain.exponentialRampToValueAtTime(index === 0 ? 0.12 : 0.075, start + 0.003);
+        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        source.connect(filter);
+        filter.connect(envelope);
+        envelope.connect(master);
+        source.start(start, 0, duration);
+        source.stop(start + duration);
+      });
+
+      const thud = audio.createOscillator();
+      const thudEnvelope = audio.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(145, now);
+      thud.frequency.exponentialRampToValueAtTime(72, now + 0.13);
+      thudEnvelope.gain.setValueAtTime(0.0001, now);
+      thudEnvelope.gain.exponentialRampToValueAtTime(0.09, now + 0.006);
+      thudEnvelope.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      thud.connect(thudEnvelope);
+      thudEnvelope.connect(master);
+      thud.start(now);
+      thud.stop(now + 0.15);
+      master.gain.setValueAtTime(0.48, now + 0.7);
+      master.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
+      window.setTimeout(() => master.disconnect(), 950);
+    } catch (_) {
+      // Sound is optional; never interrupt a dice roll if audio is unavailable.
+    }
+  }
 
   function woodTexture() {
     const canvas = document.createElement('canvas');
@@ -579,6 +638,7 @@
   }
 
   window.rpgDice3dCreate = create;
+  window.rpgDice3dPlayRollSound = playRollSound;
   window.rpgDice3dSpawn = spawn;
   window.rpgDice3dSetOnThrow = setOnThrow;
   window.rpgDice3dSetOnClose = setOnClose;

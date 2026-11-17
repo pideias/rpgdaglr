@@ -1,6 +1,7 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 
 import 'dart:html' as html;
+import 'dart:js_util' as js_util;
 import 'dart:ui_web' as ui_web;
 import 'dart:convert';
 import 'dart:typed_data';
@@ -55,14 +56,16 @@ void _registerReadyListener() {
   if (_messageListenerRegistered) return;
   _messageListenerRegistered = true;
   html.window.onMessage.listen((event) {
-    if (event.origin != Uri.base.origin || event.data is! Map) return;
-    if (event.data['type'] == 'rpg-deliver-pdf') {
-      _handleDelivery(event);
+    if (event.origin != Uri.base.origin) return;
+    final data = js_util.dartify(event.data);
+    if (data is! Map) return;
+    if (data['type'] == 'rpg-deliver-pdf') {
+      _handleDelivery(event, data);
       return;
     }
-    if (event.data['type'] != 'rpg-pdf-editor-ready') return;
+    if (data['type'] != 'rpg-pdf-editor-ready') return;
     for (final entry in _editorFrames.entries) {
-      if (entry.value.contentWindow != event.source) continue;
+      if (!_frameMatchesMessage(entry.value, event)) continue;
       _readyViewKeys.add(entry.key);
       final pending = _pendingPdfs.remove(entry.key);
       if (pending != null) _postPdf(entry.value, pending);
@@ -71,11 +74,20 @@ void _registerReadyListener() {
   });
 }
 
-Future<void> _handleDelivery(html.MessageEvent event) async {
+// dart:html cria wrappers Dart distintos para a mesma janela do iframe, então
+// `frame.contentWindow == event.source` nunca é verdadeiro. Comparamos então
+// as janelas originais do JavaScript por identidade.
+bool _frameMatchesMessage(html.IFrameElement frame, html.MessageEvent event) {
+  final contentWindow = js_util.getProperty(frame, 'contentWindow');
+  final source = js_util.getProperty(event, 'source');
+  return identical(contentWindow, source);
+}
+
+Future<void> _handleDelivery(html.MessageEvent event, Map payload) async {
   String? viewKey;
   html.IFrameElement? frame;
   for (final entry in _editorFrames.entries) {
-    if (entry.value.contentWindow != event.source) continue;
+    if (!_frameMatchesMessage(entry.value, event)) continue;
     viewKey = entry.key;
     frame = entry.value;
     break;
@@ -85,7 +97,6 @@ Future<void> _handleDelivery(html.MessageEvent event) async {
   var success = false;
   var errorMessage = 'Não foi possível entregar o PDF.';
   try {
-    final payload = event.data as Map;
     final fileName = payload['fileName'];
     final encoded = payload['base64'];
     if (fileName is! String || !fileName.toLowerCase().endsWith('.pdf') || encoded is! String || encoded.length > 36_000_000) {
