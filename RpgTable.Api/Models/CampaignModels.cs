@@ -48,6 +48,8 @@ public sealed record AddamHistoryMessage(string Role, string Content);
 
 public sealed record AddamChatRequest(string Message, IReadOnlyList<AddamHistoryMessage>? History = null);
 
+public sealed record AddamCharacterDraftRequest(string Description);
+
 public sealed record AddamImageRequest(string Prompt, int? Width = null, int? Height = null, int? Seed = null);
 
 public sealed record AddamImageDto(

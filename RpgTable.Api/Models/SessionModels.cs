@@ -12,7 +12,7 @@ public sealed record CharacterImportRequest(
     string Name, string Player, string ClassName, int Level, int Hp, int MaxHp,
     IReadOnlyDictionary<string, string>? SheetFields = null,
     string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
-    string? TokenImage = null);
+    string? TokenImage = null, int? X = null, int? Y = null);
 
 public sealed record CharacterAppearanceRequest(double TokenScale, double TokenRotation);
 

@@ -1087,6 +1087,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
               apiBase: widget.apiBase,
               access: widget.access,
               gameSystem: widget.gameSystem,
+              onCharacterCreated: widget.onImported,
             ),
             icon: const Icon(Icons.auto_awesome, size: 16),
             label: const Text('Falar com o Addam'),

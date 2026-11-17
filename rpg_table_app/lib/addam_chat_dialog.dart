@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 
 import 'campaign_access_screen.dart';
 
@@ -60,12 +62,14 @@ Future<void> showAddamChat(
   required String apiBase,
   required CampaignAccess access,
   required String gameSystem,
+  required Future<void> Function() onCharacterCreated,
 }) => showDialog<void>(
   context: context,
   builder: (_) => _AddamChatDialog(
     apiBase: apiBase,
     access: access,
     gameSystem: gameSystem,
+    onCharacterCreated: onCharacterCreated,
   ),
 );
 
@@ -74,10 +78,12 @@ class _AddamChatDialog extends StatefulWidget {
     required this.apiBase,
     required this.access,
     required this.gameSystem,
+    required this.onCharacterCreated,
   });
   final String apiBase;
   final CampaignAccess access;
   final String gameSystem;
+  final Future<void> Function() onCharacterCreated;
 
   @override
   State<_AddamChatDialog> createState() => _AddamChatDialogState();
@@ -89,8 +95,8 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
   final List<_AddamMessage> _messages = [
     _AddamMessage(
       'assistant',
-      'Olá! Sou o Addam. Posso ajudar a imaginar personagens, NPCs, criaturas '
-          'e descrições para a sua campanha. No modo Imagem eu pinto a cena que você descrever.',
+      'Olá! Sou o Addam. Posso ajudar com personagens, NPCs e criaturas. Peça para criar uma ficha; '
+          'se também pedir para colocar no mapa, preparo o retrato e posiciono o token. No modo Imagem, descreva a cena que quer ver.',
     ),
   ];
   List<String> _suggestions = const [
@@ -126,6 +132,10 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
     if (_imageMode) {
       if (_cooldownLeft > 0) return;
       await _generateImage(text);
+      return;
+    }
+    if (_isCharacterCreationRequest(text)) {
+      await _createCharacterFromRequest(text, spawn: _shouldSpawnOnBoard(text));
       return;
     }
     _input.clear();
@@ -169,6 +179,153 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  bool _shouldSpawnOnBoard(String text) => RegExp(
+    r'\b(no mapa|ao mapa|no tabuleiro|ao tabuleiro|em jogo|na mesa|para o mapa|pro mapa)\b',
+    caseSensitive: false,
+  ).hasMatch(text);
+
+  bool _isCharacterCreationRequest(String text) {
+    if (_shouldSpawnOnBoard(text)) return true;
+    final hasCreationVerb = RegExp(
+      r'\b(cria|crie|criar|monta|monte|faça|faca|fazer|gera|gere|gerar|adiciona|adicionar)\b',
+      caseSensitive: false,
+    ).hasMatch(text);
+    final hasCharacterSubject = RegExp(
+      r'\b(ficha|personagem|npc|criatura|monstro|inimigo|aliado)\b',
+      caseSensitive: false,
+    ).hasMatch(text);
+    return hasCreationVerb && hasCharacterSubject;
+  }
+
+  Future<void> _createCharacterFromRequest(String description, {required bool spawn}) async {
+    _input.clear();
+    final index = _messages.length + 1;
+    setState(() {
+      _sending = true;
+      _error = null;
+      _messages.add(_AddamMessage('user', description));
+      _messages.add(_AddamMessage(
+        'assistant',
+        spawn ? 'Preparando a ficha e o retrato do token…' : 'Preparando a ficha…',
+        pendingImage: spawn,
+      ));
+    });
+    _jumpToBottom();
+    try {
+      final draftResponse = await http
+          .post(
+            Uri.parse('$_route/character-draft'),
+            headers: {..._authHeaders, 'Content-Type': 'application/json'},
+            body: jsonEncode({'description': description}),
+          )
+          .timeout(const Duration(seconds: 90));
+      final draft = _decode(draftResponse);
+      if (draftResponse.statusCode >= 400) {
+        throw Exception(draft['error'] ?? 'O Addam não conseguiu preparar a ficha.');
+      }
+
+      String? tokenImage;
+      if (spawn) {
+        final visualDescription = (draft['visualDescription'] as String? ?? '').trim();
+        final portraitSubject = visualDescription.isEmpty
+            ? 'a faithful portrait of the character exactly as described by the user'
+            : visualDescription;
+        final imagePrompt =
+            'Close-up character portrait of $portraitSubject, digital painting, fantasy RPG character art, detailed face, soft natural lighting, plain neutral softly blurred background, centered bust, no extra objects, no unrequested actions, no background action.';
+        final imageResponse = await http
+            .post(
+              Uri.parse('$_route/image'),
+              headers: {..._authHeaders, 'Content-Type': 'application/json'},
+              body: jsonEncode({'prompt': imagePrompt, 'width': 768, 'height': 1024}),
+            )
+            .timeout(const Duration(seconds: 150));
+        final imageResult = _decode(imageResponse);
+        if (imageResponse.statusCode >= 400) {
+          final retry = (imageResult['retryAfterSeconds'] as num?)?.toInt();
+          if (retry != null && retry > 0) _startCooldown(retry);
+          throw Exception(imageResult['error'] ?? 'Não consegui gerar o retrato do token.');
+        }
+        tokenImage = await _downloadTokenImage(imageResult['id'] as String);
+      }
+
+      final name = (draft['name'] as String? ?? 'Aventureiro').trim();
+      final kind = switch (draft['kind']) {
+        'npc' => 'npc',
+        'creature' => 'creature',
+        _ => 'character',
+      };
+      final rawFields = draft['fields'];
+      final fields = rawFields is Map
+          ? rawFields.map((key, value) => MapEntry(key.toString(), value.toString()))
+          : <String, String>{};
+      final characterRequest = <String, dynamic>{
+        'name': name,
+        'player': '',
+        'className': draft['className'] as String? ?? '',
+        'level': (draft['level'] as num?)?.toInt() ?? 1,
+        'hp': (draft['hp'] as num?)?.toInt() ?? 10,
+        'maxHp': (draft['maxHp'] as num?)?.toInt() ?? 10,
+        'sheetFields': fields,
+        'system': widget.gameSystem,
+        'kind': kind,
+        'visibleToPlayers': false,
+        if (tokenImage != null) 'tokenImage': tokenImage,
+        if (spawn) 'x': 50,
+        if (spawn) 'y': 50,
+      };
+      final createResponse = await http
+          .post(
+            Uri.parse('${widget.apiBase}/campaigns/${widget.access.campaignId}/characters'),
+            headers: {..._authHeaders, 'Content-Type': 'application/json'},
+            body: jsonEncode(characterRequest),
+          )
+          .timeout(const Duration(seconds: 20));
+      final created = _decode(createResponse);
+      if (createResponse.statusCode >= 400) {
+        throw Exception(created['error'] ?? 'Não foi possível salvar a ficha.');
+      }
+      await widget.onCharacterCreated();
+      if (!mounted) return;
+      setState(() {
+        _messages[index] = _AddamMessage(
+          'assistant',
+          spawn
+              ? 'Ficha de $name criada e token posicionado no centro do tabuleiro.'
+              : 'Ficha de $name criada para ${widget.gameSystem}.',
+        );
+      });
+      _jumpToBottom();
+    } catch (error) {
+      if (!mounted) return;
+      final message = error.toString().replaceFirst('Exception: ', '');
+      setState(() {
+        _messages[index] = _AddamMessage('assistant', 'Não consegui concluir a criação: $message');
+      });
+      _jumpToBottom();
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<String> _downloadTokenImage(String imageId) async {
+    final response = await http.get(Uri.parse(_imageUrl(imageId)), headers: _authHeaders);
+    if (response.statusCode >= 400) throw Exception('Não consegui baixar o retrato gerado.');
+    final decoded = img.decodeImage(response.bodyBytes);
+    if (decoded == null) throw Exception('O serviço de imagens retornou um formato inválido.');
+    final side = decoded.width < decoded.height ? decoded.width : decoded.height;
+    final cropped = img.copyCrop(
+      decoded,
+      x: (decoded.width - side) ~/ 2,
+      y: (decoded.height - side) ~/ 2,
+      width: side,
+      height: side,
+    );
+    final token = img.copyResize(cropped, width: 256, height: 256);
+    final png = Uint8List.fromList(img.encodePng(token));
+    if (png.length > 2 * 1024 * 1024) throw Exception('O retrato ficou grande demais para usar como token.');
+    return base64Encode(png);
   }
 
   Future<void> _generateImage(String prompt) async {

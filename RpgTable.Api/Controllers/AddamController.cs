@@ -68,6 +68,57 @@ public sealed class AddamController(
         }
     }
 
+    [HttpPost("character-draft")]
+    public async Task<IActionResult> DraftCharacter(
+        string campaignId, AddamCharacterDraftRequest request, CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity(campaignId);
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para criar uma ficha com Addam." });
+        if (string.IsNullOrWhiteSpace(request.Description) || request.Description.Trim().Length > 1_500)
+            return BadRequest(new { error = "Descreva o personagem em até 1500 caracteres." });
+
+        var configuredUrl = configuration["Addam:ServiceUrl"] ?? "http://127.0.0.1:8091";
+        if (!Uri.TryCreate(configuredUrl, UriKind.Absolute, out var serviceUri) ||
+            serviceUri.Scheme != Uri.UriSchemeHttp ||
+            serviceUri.Host is not ("127.0.0.1" or "localhost" or "::1"))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { error = "O serviço local do Addam não está configurado corretamente." });
+
+        var session = accessStore.GetSession(campaignId, identity);
+        var payload = new
+        {
+            description = request.Description.Trim(),
+            gameSystem = session?.GameSystem ?? "D&D 5e",
+            context = session is null ? string.Empty :
+                $"Campanha: {session.Name}. Sistema: {session.GameSystem}. Papel: {identity.Role}.",
+        };
+
+        try
+        {
+            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var response = await clients.CreateClient("Addam").PostAsync(
+                new Uri(serviceUri, "/character-draft"), content, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                var status = response.StatusCode == System.Net.HttpStatusCode.BadRequest
+                    ? StatusCodes.Status400BadRequest
+                    : StatusCodes.Status503ServiceUnavailable;
+                return StatusCode(status, new { error = "O Addam local não conseguiu preparar a ficha. Confira se o Ollama está ativo." });
+            }
+            return Content(body, "application/json; charset=utf-8", Encoding.UTF8);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status504GatewayTimeout, new { error = "O Addam demorou demais para preparar a ficha." });
+        }
+        catch (HttpRequestException)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "O Addam local está desligado ou indisponível." });
+        }
+    }
+
     [HttpPost("image")]
     public async Task<IActionResult> GenerateImage(
         string campaignId, AddamImageRequest request, CancellationToken cancellationToken)
