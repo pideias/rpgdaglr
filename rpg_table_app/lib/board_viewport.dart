@@ -41,6 +41,24 @@ class BoardViewport {
       .clamp(.5, 2.5)
       .toDouble();
 
+  static double scaleFromRadialDrag({
+    required double initialScale,
+    required Offset startPosition,
+    required Offset currentPosition,
+    required Offset center,
+    required double screenDiameter,
+  }) => (initialScale +
+          ((currentPosition - center).distance - (startPosition - center).distance) /
+              math.max(screenDiameter, 1))
+      .clamp(.5, 2.5)
+      .toDouble();
+
+  static bool isWithinTokenBounds(Offset point, Offset center, double scale) {
+    final halfDiameter = 23 * scale;
+    return (point.dx - center.dx).abs() <= halfDiameter &&
+        (point.dy - center.dy).abs() <= halfDiameter;
+  }
+
   static double shortestAngularDelta(double previousAngle, double currentAngle) {
     var delta = currentAngle - previousAngle;
     if (delta > math.pi) delta -= math.pi * 2;
