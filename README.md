@@ -12,6 +12,13 @@ Requisitos básicos: Flutter e .NET 10.
 
 O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, instale Node.js 22.12+ e npm e execute `build-pdf-editor.ps1`.
 
+## Deploy de teste (Netlify + Render)
+
+- No Render, crie um **Web Service** usando **Docker**, com o diretório raiz do repositório. O `Dockerfile` publica somente a API; não use os comandos Node/Yarn sugeridos automaticamente.
+- Configure `Cors__AllowedOrigins__0` com a URL HTTPS do site Netlify e `Addam__Enabled=false`.
+- A API escuta na porta `10000`. Para manter contas e campanhas entre reinícios, conecte um disco persistente em `/app/App_Data`; sem disco, o plano Free perde os arquivos ao reiniciar.
+- No build Flutter para Netlify, defina `API_BASE_URL` com a URL da API Render terminada em `/api`, por exemplo `https://homedice-api.onrender.com/api`.
+
 ## Campanhas e acesso
 
 - A conta HomeDice usa e-mail e senha, lista as campanhas vinculadas e permite retomá-las em outro dispositivo. As contas e campanhas ficam no armazenamento da API em `RpgTable.Api/App_Data`; em hospedagem, configure um disco persistente nesse caminho.
@@ -36,6 +43,8 @@ O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, 
 ### Tabuleiro, grade e pings
 
 No tabuleiro, o clique do botão do meio cria um ping temporário compartilhado por 12 segundos; **Shift + botão do meio** fixa/remove um ping permanente no mesmo ponto. O mestre pode remover qualquer ping com o botão direito. Pings fora da área visível aparecem como indicadores direcionais na borda e entram no registro de atividade com o nome de quem os criou.
+
+Movimentos de tokens são salvos pela API e enviados aos participantes da campanha em tempo real por WebSocket; a atualização periódica da sessão permanece como fallback.
 
 O mestre também pode alternar **Grade Ativa/Grade Desativada** para todos; isso oculta apenas as linhas visuais, sem alterar a grade usada no tabuleiro.
 

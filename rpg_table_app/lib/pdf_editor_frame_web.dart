@@ -56,7 +56,12 @@ void _registerReadyListener() {
   if (_messageListenerRegistered) return;
   _messageListenerRegistered = true;
   html.window.onMessage.listen((event) {
-    if (event.origin != Uri.base.origin) return;
+    final trustedOrigin = _editorFrames.values.any(
+      (frame) =>
+          _frameMatchesMessage(frame, event) &&
+          _frameOrigin(frame) == event.origin,
+    );
+    if (!trustedOrigin) return;
     final data = js_util.dartify(event.data);
     if (data is! Map) return;
     if (data['type'] == 'rpg-deliver-pdf') {
@@ -93,6 +98,7 @@ Future<void> _handleDelivery(html.MessageEvent event, Map payload) async {
     break;
   }
   if (viewKey == null || frame == null) return;
+  if (_frameOrigin(frame) != event.origin) return;
 
   var success = false;
   var errorMessage = 'Não foi possível entregar o PDF.';
@@ -118,12 +124,18 @@ Future<void> _handleDelivery(html.MessageEvent event, Map payload) async {
       'success': success,
       'error': errorMessage,
     },
-    Uri.base.origin,
+    _frameOrigin(frame),
   );
 }
 
 void _postPdf(html.IFrameElement frame, Map<String, String> payload) {
-  frame.contentWindow?.postMessage(payload, Uri.base.origin);
+  frame.contentWindow?.postMessage(payload, _frameOrigin(frame));
+}
+
+String _frameOrigin(html.IFrameElement frame) {
+  final src = frame.src;
+  if (src == null || src.isEmpty) return '';
+  return Uri.parse(src).origin;
 }
 
 html.IFrameElement _createFrame(String url, {required bool isMaster}) =>

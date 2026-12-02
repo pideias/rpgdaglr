@@ -8,7 +8,8 @@ namespace RpgTable.Api.Controllers;
 [Route("api/campaigns")]
 public sealed class CampaignsController(
     CampaignAccessStore store,
-    HomeDiceAccountStore accounts) : ControllerBase
+    HomeDiceAccountStore accounts,
+    CampaignDocumentsRealtimeHub realtimeHub) : ControllerBase
 {
     [HttpPost]
     public IActionResult Create(CreateCampaignRequest request)
@@ -112,12 +113,42 @@ public sealed class CampaignsController(
     }
 
     [HttpPost("{id}/characters/{characterId}/move")]
-    public IActionResult MoveCharacter(string id, string characterId, MoveCharacterRequest request)
+    public async Task<IActionResult> MoveCharacter(
+        string id,
+        string characterId,
+        MoveCharacterRequest request,
+        CancellationToken cancellationToken)
     {
         var identity = CurrentIdentity();
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
         var result = store.MoveCharacter(id, characterId, identity, request);
-        return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+        if (!result.Success || result.Character is null)
+            return BadRequest(new { error = result.Error });
+
+        var members = store.GetMembers(id, identity) ?? [];
+        await realtimeHub.NotifyAsync(
+            id,
+            members.Select(member => member.Id),
+            new
+            {
+                type = "character-moved",
+                characterId = result.Character.Id,
+                x = result.Character.X,
+                y = result.Character.Y,
+                movedBy = identity.ParticipantId,
+            },
+            cancellationToken);
+        return Ok(result.Character);
+    }
+
+    [HttpPost("{id}/realtime-ticket")]
+    public IActionResult CreateRealtimeTicket(string id)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null || identity.CampaignId != id)
+            return Unauthorized(new { error = "Entre na campanha para ativar a sincronização." });
+        var ticket = realtimeHub.CreateTicket(identity);
+        return Ok(new { ticket = ticket.Ticket, expiresAt = ticket.ExpiresAt });
     }
 
     [HttpPut("{id}/characters/{characterId}/appearance")]

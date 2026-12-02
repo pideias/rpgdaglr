@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'campaign_access_screen.dart';
 import 'campaign_documents_panel.dart';
@@ -49,6 +50,14 @@ const _bg = Color(0xFF090B12);
 const _panel = Color(0xFF0F1320);
 const _line = Color(0xFF252B3A);
 const _accent = Color(0xFF00D2FF);
+const _apiBaseOverride = String.fromEnvironment('API_BASE_URL');
+
+String get _configuredApiBase {
+  if (_apiBaseOverride.isNotEmpty) {
+    return _apiBaseOverride.replaceFirst(RegExp(r'/+$'), '');
+  }
+  return kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
+}
 
 void main() => runApp(const RpgTableApp());
 
@@ -128,7 +137,7 @@ class HomePage extends StatelessWidget {
   final int homeDiceThemeId;
   final ValueChanged<int> onHomeDiceThemeChanged;
 
-  String get _api => kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
+  String get _api => _configuredApiBase;
 
   void _enterRoom(BuildContext context, {required bool isMaster}) =>
       _openAccount(context, initialIsMaster: isMaster);
@@ -178,7 +187,7 @@ class HomePage extends StatelessWidget {
     onJoinCampaign: () => _enterRoom(context, isMaster: false),
     onOpenSyndicate: () => Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const _SyndicateStandalonePage(),
+        builder: (_) => _SyndicateStandalonePage(apiBase: _api),
       ),
     ),
   );
@@ -1706,8 +1715,7 @@ class GameRoomPage extends StatefulWidget {
 }
 
 class _GameRoomPageState extends State<GameRoomPage> {
-  String get _api =>
-      kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
+  String get _api => _configuredApiBase;
   String get _campaignApi => '$_api/campaigns/${widget.access.campaignId}';
   bool get _isMaster => widget.access.isMaster;
   Map<String, String> get _authHeaders => {
@@ -1716,6 +1724,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
   Duration _serverClockOffset = Duration.zero;
   DateTime _serverNowUtc() => DateTime.now().toUtc().add(_serverClockOffset);
   final _client = http.Client();
+  WebSocketChannel? _campaignUpdates;
+  StreamSubscription<dynamic>? _campaignUpdatesSubscription;
   Timer? _refreshTimer;
   List<GameCharacter> _characters = [];
   List<_BoardTextInfo> _boardTexts = [];
@@ -1743,6 +1753,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
     super.initState();
     _homeDiceThemeId = widget.homeDiceThemeId;
     _loadSession();
+    unawaited(_connectCampaignUpdates());
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 4),
       (_) => _loadSession(quiet: true),
@@ -1757,8 +1768,70 @@ class _GameRoomPageState extends State<GameRoomPage> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    unawaited(_campaignUpdatesSubscription?.cancel() ?? Future<void>.value());
+    unawaited(_campaignUpdates?.sink.close() ?? Future<void>.value());
     _client.close();
     super.dispose();
+  }
+
+  Future<void> _connectCampaignUpdates() async {
+    try {
+      final response = await _client
+          .post(
+            Uri.parse('$_campaignApi/realtime-ticket'),
+            headers: _authHeaders,
+          )
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return;
+      final ticket =
+          (jsonDecode(response.body) as Map<String, dynamic>)['ticket']
+              as String;
+      final api = Uri.parse(_api);
+      final socketUri = Uri(
+        scheme: api.scheme == 'https' ? 'wss' : 'ws',
+        host: api.host,
+        port: api.hasPort ? api.port : null,
+        path: '/ws/documents',
+        queryParameters: {'ticket': ticket},
+      );
+      final channel = WebSocketChannel.connect(socketUri);
+      _campaignUpdates = channel;
+      await channel.ready;
+      if (!mounted) {
+        await channel.sink.close();
+        return;
+      }
+      _campaignUpdatesSubscription = channel.stream.listen(
+        _applyCampaignUpdate,
+        onError: (_) {},
+        onDone: () {},
+      );
+    } catch (_) {
+      // The four-second session refresh remains as a fallback.
+    }
+  }
+
+  void _applyCampaignUpdate(dynamic raw) {
+    try {
+      final text = raw is String ? raw : utf8.decode(raw as List<int>);
+      final event = jsonDecode(text) as Map<String, dynamic>;
+      if (event['type'] != 'character-moved') return;
+      final characterId = event['characterId'] as String?;
+      final x = (event['x'] as num?)?.toDouble();
+      final y = (event['y'] as num?)?.toDouble();
+      if (characterId == null || x == null || y == null || !mounted) return;
+      final character = _characters.cast<GameCharacter?>().firstWhere(
+        (item) => item?.id == characterId,
+        orElse: () => null,
+      );
+      if (character == null) return;
+      setState(() {
+        character.x = x.clamp(5, 95);
+        character.y = y.clamp(8, 92);
+      });
+    } catch (_) {
+      // Ignore malformed live events; the regular session refresh will recover.
+    }
   }
 
   Future<void> _loadSession({bool quiet = false}) async {
@@ -2369,6 +2442,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
                             ),
                             SizedBox.expand(
                               child: _PdfEditorSessionScreen(
+                                apiBase: _api,
                                 access: widget.access,
                                 gameSystem: _gameSystem,
                               ),
@@ -2560,7 +2634,9 @@ class _NavigationRail extends StatelessWidget {
 }
 
 class _SyndicateStandalonePage extends StatelessWidget {
-  const _SyndicateStandalonePage();
+  const _SyndicateStandalonePage({required this.apiBase});
+
+  final String apiBase;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -2574,7 +2650,7 @@ class _SyndicateStandalonePage extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: syndicate_frame.buildSyndicateFrame(
-          '${Uri.base.origin}/sindicato',
+          '${Uri.parse(apiBase).origin}/sindicato',
         ),
       ),
     ),
@@ -2585,10 +2661,12 @@ class _PdfEditorSessionScreen extends StatefulWidget {
   const _PdfEditorSessionScreen({
     required this.access,
     required this.gameSystem,
+    required this.apiBase,
   });
 
   final CampaignAccess access;
   final String gameSystem;
+  final String apiBase;
 
   @override
   State<_PdfEditorSessionScreen> createState() =>
@@ -2604,15 +2682,14 @@ class _PdfEditorSessionScreenState extends State<_PdfEditorSessionScreen> {
     final access = widget.access;
     final isMaster = access.isMaster;
     final role = isMaster ? 'master' : 'player';
+    final apiOrigin = Uri.parse(widget.apiBase).origin;
     final url =
-        '${Uri.base.origin}/pdf-editor/editar-texto?rpgRole=$role'
+        '$apiOrigin/pdf-editor/editar-texto?rpgRole=$role'
         '&campaignId=${Uri.encodeComponent(access.campaignId)}'
         '&participantId=${Uri.encodeComponent(access.participantId)}'
         '&campaignName=${Uri.encodeComponent(access.campaignName)}'
         '&gameSystem=${Uri.encodeComponent(widget.gameSystem)}';
-    final apiBase = kIsWeb
-        ? '${Uri.base.origin}/api'
-        : 'http://localhost:5080/api';
+    final apiBase = widget.apiBase;
     final viewKey = '${access.campaignId}-${access.participantId}';
     return Column(
       children: [
