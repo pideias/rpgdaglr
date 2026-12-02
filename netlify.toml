@@ -1,0 +1,10 @@
+[build]
+base = "rpg_table_app"
+command = "flutter build web --release --dart-define=API_BASE_URL=$API_BASE_URL"
+publish = "build/web"
+
+[[plugins]]
+package = "netlify-plugin-flutter"
+
+[plugins.inputs]
+channel = "stable"

@@ -17,7 +17,7 @@ O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, 
 - No Render, crie um **Web Service** usando **Docker**, com o diretório raiz do repositório. O `Dockerfile` publica somente a API; não use os comandos Node/Yarn sugeridos automaticamente.
 - Configure `Cors__AllowedOrigins__0` com a URL HTTPS do site Netlify e `Addam__Enabled=false`.
 - A API escuta na porta `10000`. Para manter contas e campanhas entre reinícios, conecte um disco persistente em `/app/App_Data`; sem disco, o plano Free perde os arquivos ao reiniciar.
-- No build Flutter para Netlify, defina `API_BASE_URL` com a URL da API Render terminada em `/api`, por exemplo `https://homedice-api.onrender.com/api`.
+- O `netlify.toml` configura o build Flutter e a pasta publicada. Nas variáveis do site Netlify, defina `API_BASE_URL` com a URL da API Render terminada em `/api`, por exemplo `https://homedice-api.onrender.com/api`.
 
 ## Campanhas e acesso
 
