@@ -57,6 +57,31 @@ void main() {
       );
     });
 
+    test('escala acompanha o deslocamento radial para dentro e para fora', () {
+      const center = Offset(200, 150);
+      const start = Offset(223, 150);
+      double scaleAt(Offset position) => BoardViewport.scaleFromRadialDrag(
+        initialScale: 1,
+        startPosition: start,
+        currentPosition: position,
+        center: center,
+        screenDiameter: 46,
+      );
+
+      expect(scaleAt(const Offset(246, 150)), closeTo(1.5, .001));
+      expect(scaleAt(const Offset(200, 150)), .5);
+      expect(scaleAt(const Offset(200, 173)), 1);
+      expect(scaleAt(const Offset(400, 150)), 2.5);
+    });
+
+    test('hitbox do token acompanha o diâmetro nas escalas alteradas', () {
+      const center = Offset(200, 150);
+      expect(BoardViewport.isWithinTokenBounds(const Offset(223, 150), center, 1), isTrue);
+      expect(BoardViewport.isWithinTokenBounds(const Offset(223.1, 150), center, 1), isFalse);
+      expect(BoardViewport.isWithinTokenBounds(const Offset(211, 150), center, .5), isTrue);
+      expect(BoardViewport.isWithinTokenBounds(const Offset(211.6, 150), center, .5), isFalse);
+    });
+
     test('rotação segue o sentido e atravessa 180° sem salto', () {
       expect(BoardViewport.shortestAngularDelta(0, 1), 1);
       expect(BoardViewport.shortestAngularDelta(0, -1), -1);

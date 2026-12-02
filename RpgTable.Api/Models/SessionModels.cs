@@ -27,7 +27,8 @@ public sealed record SessionDto(
     int GridCellSize,
     IReadOnlyList<FogRevealDto>? FogReveals = null,
     string? SystemDefinition = null,
-    DateTime? ServerTimeUtc = null);
+    DateTime? ServerTimeUtc = null,
+    IReadOnlyList<CampaignBoardTextDto>? BoardTexts = null);
 
 public sealed record FogRevealDto(string ParticipantId, double X, double Y);
 

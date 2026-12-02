@@ -292,13 +292,91 @@ public sealed class CampaignAccessStore
                     CanViewSheet = canView,
                 };
             }).ToArray();
+            var visibleBoardTexts = campaign.BoardTexts
+                .Where(text => !text.IsHidden || isMaster || text.AuthorId == member.Id)
+                .ToArray();
 
             return new SessionDto(campaign.Id, campaign.Name, campaign.InviteCode, campaign.GameSystem,
                 campaign.Members.Count, visibleCharacters, campaign.Activity.ToArray(),
                 campaign.Pings.ToArray(), campaign.GridActive, campaign.GridCellSize,
                 isMaster ? campaign.FogReveals.ToArray() : campaign.FogReveals
                     .Where(reveal => reveal.ParticipantId == member.Id).ToArray(),
-                campaign.SystemDefinition, DateTime.UtcNow);
+                campaign.SystemDefinition, DateTime.UtcNow, visibleBoardTexts);
+        }
+    }
+
+    public (bool Success, string? Error, CampaignBoardTextDto? Text) CreateBoardText(
+        string campaignId, CampaignIdentity identity, CreateCampaignBoardTextRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            var text = new CampaignBoardTextDto(
+                Guid.NewGuid().ToString("N"), identity.ParticipantId, identity.DisplayName,
+                identity.Role, "Novo Texto", ClampPercent(request.X), ClampPercent(request.Y),
+                "#FFFFFF", 130, false, 16);
+            campaign.BoardTexts.Add(text);
+            AddActivity(campaign, $"{identity.DisplayName} adicionou um texto ao tabuleiro", "person");
+            Persist();
+            return (true, null, text);
+        }
+    }
+
+    public (bool Success, string? Error, CampaignBoardTextDto? Text) UpdateBoardText(
+        string campaignId, string textId, CampaignIdentity identity, UpdateCampaignBoardTextRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            var index = campaign.BoardTexts.FindIndex(text => text.Id == textId);
+            if (index < 0) return (false, "Texto não encontrado.", null);
+            var current = campaign.BoardTexts[index];
+            if (identity.Role != "Mestre" && identity.ParticipantId != current.AuthorId)
+                return (false, "Você só pode alterar seus próprios textos.", null);
+            if (request.Content is { } content && string.IsNullOrWhiteSpace(Clean(content, 4_000)))
+                return (false, "O texto não pode ficar vazio.", null);
+            if (request.Color is { } color && !Regex.IsMatch(color, "^#[0-9a-fA-F]{6}$"))
+                return (false, "Escolha uma cor válida.", null);
+
+            var updated = current with
+            {
+                Content = request.Content is { } textContent ? Clean(textContent, 4_000) : current.Content,
+                X = request.X is { } x && double.IsFinite(x) ? ClampPercent(x) : current.X,
+                Y = request.Y is { } y && double.IsFinite(y) ? ClampPercent(y) : current.Y,
+                Color = request.Color ?? current.Color,
+                Width = request.Width is { } width && double.IsFinite(width)
+                    ? Math.Clamp(width, 50, 600)
+                    : current.Width,
+                IsHidden = request.IsHidden ?? current.IsHidden,
+                FontSize = request.FontSize is { } fontSize && double.IsFinite(fontSize)
+                    ? Math.Clamp(fontSize, 8, 72)
+                    : current.FontSize,
+            };
+            campaign.BoardTexts[index] = updated;
+            Persist();
+            return (true, null, updated);
+        }
+    }
+
+    public (bool Success, string? Error) DeleteBoardText(
+        string campaignId, string textId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.");
+            var index = campaign.BoardTexts.FindIndex(text => text.Id == textId);
+            if (index < 0) return (false, "Texto não encontrado.");
+            var text = campaign.BoardTexts[index];
+            if (identity.Role != "Mestre" && identity.ParticipantId != text.AuthorId)
+                return (false, "Você só pode excluir textos criados por você.");
+
+            campaign.BoardTexts.RemoveAt(index);
+            AddActivity(campaign, $"{identity.DisplayName} removeu um texto do tabuleiro", "person");
+            Persist();
+            return (true, null);
         }
     }
 
@@ -410,6 +488,25 @@ public sealed class CampaignAccessStore
             AddActivity(campaign, $"A ficha de {name} foi atualizada", "person");
             Persist();
             return (true, null, updated);
+        }
+    }
+
+    public (bool Success, string? Error) DeleteCharacter(
+        string campaignId, string characterId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.");
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode excluir fichas.");
+            var index = campaign.Characters.FindIndex(character => character.Id == characterId);
+            if (index < 0) return (false, "Ficha não encontrada.");
+
+            var character = campaign.Characters[index];
+            campaign.Characters.RemoveAt(index);
+            AddActivity(campaign, $"A ficha de {character.Name} foi excluída", "person");
+            Persist();
+            return (true, null);
         }
     }
 
@@ -696,6 +793,9 @@ public sealed class CampaignAccessStore
     private static string Clean(string? value, int maxLength) =>
         string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim()[..Math.Min(value.Trim().Length, maxLength)];
 
+    private static double ClampPercent(double value) =>
+        double.IsFinite(value) ? Math.Clamp(value, 0, 100) : 50;
+
     private sealed class CampaignRecord
     {
         public string Id { get; init; } = string.Empty;
@@ -712,6 +812,7 @@ public sealed class CampaignAccessStore
         public List<ActivityDto> Activity { get; init; } = [];
         public List<FogRevealDto> FogReveals { get; init; } = [];
         public List<MapPingDto> Pings { get; init; } = [];
+        public List<CampaignBoardTextDto> BoardTexts { get; init; } = [];
         public bool GridActive { get; set; } = true;
         public int GridCellSize { get; set; } = 34;
     }

@@ -102,6 +102,15 @@ public sealed class CampaignsController(
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
     }
 
+    [HttpDelete("{id}/characters/{characterId}")]
+    public IActionResult DeleteCharacter(string id, string characterId)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para excluir fichas." });
+        var result = store.DeleteCharacter(id, characterId, identity);
+        return result.Success ? Ok(new { ok = true }) : BadRequest(new { error = result.Error });
+    }
+
     [HttpPost("{id}/characters/{characterId}/move")]
     public IActionResult MoveCharacter(string id, string characterId, MoveCharacterRequest request)
     {
@@ -118,6 +127,37 @@ public sealed class CampaignsController(
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para atualizar o token." });
         var result = store.UpdateCharacterAppearance(id, characterId, identity, request);
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("{id}/board-texts")]
+    public IActionResult CreateBoardText(string id, CreateCampaignBoardTextRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para adicionar textos." });
+        var result = store.CreateBoardText(id, identity, request);
+        return result.Success ? Ok(result.Text) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpPut("{id}/board-texts/{textId}")]
+    public IActionResult UpdateBoardText(string id, string textId, UpdateCampaignBoardTextRequest request)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para editar textos." });
+        var result = store.UpdateBoardText(id, textId, identity, request);
+        if (result.Success) return Ok(result.Text);
+        if (result.Error == "Você só pode alterar seus próprios textos.") return Forbid();
+        return BadRequest(new { error = result.Error });
+    }
+
+    [HttpDelete("{id}/board-texts/{textId}")]
+    public IActionResult DeleteBoardText(string id, string textId)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para excluir textos." });
+        var result = store.DeleteBoardText(id, textId, identity);
+        if (result.Success) return NoContent();
+        if (result.Error == "Você só pode excluir textos criados por você.") return Forbid();
+        return NotFound(new { error = result.Error });
     }
 
     [HttpPost("{id}/roll")]
