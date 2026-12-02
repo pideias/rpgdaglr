@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 const _voiceAccent = Color(0xFF00D2FF);
@@ -21,14 +22,25 @@ class VoiceScreen extends StatefulWidget {
 }
 
 class _VoicePeer {
-  _VoicePeer({required this.id, required this.name, required this.connection, required this.renderer});
+  _VoicePeer({
+    required this.id,
+    required this.name,
+    required this.participantId,
+    required this.connection,
+    required this.renderer,
+    required this.volume,
+    required this.outputMuted,
+  });
 
   final String id;
   final String name;
+  final String participantId;
   final RTCPeerConnection connection;
   final RTCVideoRenderer renderer;
   final List<RTCIceCandidate> pendingCandidates = [];
+  double volume;
   bool muted = false;
+  bool outputMuted;
   bool connected = false;
 }
 
@@ -128,7 +140,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
         final participants = message['participants'] as List? ?? const [];
         for (final participant in participants) {
           final item = Map<String, dynamic>.from(participant as Map);
-          await _ensurePeer(item['id'] as String, item['name'] as String? ?? 'Aventureiro');
+          await _ensurePeer(
+            item['id'] as String,
+            item['name'] as String? ?? 'Aventureiro',
+            participantId: item['participantId'] as String?,
+          );
         }
         if (mounted) {
           setState(() {
@@ -138,7 +154,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
         }
         break;
       case 'peer-joined':
-        await _ensurePeer(message['id'] as String, message['name'] as String? ?? 'Aventureiro', makeOffer: true);
+        await _ensurePeer(
+          message['id'] as String,
+          message['name'] as String? ?? 'Aventureiro',
+          participantId: message['participantId'] as String?,
+          makeOffer: true,
+        );
         break;
       case 'offer':
         await _answerOffer(message);
@@ -162,9 +183,20 @@ class _VoiceScreenState extends State<VoiceScreen> {
     }
   }
 
-  Future<_VoicePeer> _ensurePeer(String id, String name, {bool makeOffer = false}) async {
+  Future<_VoicePeer> _ensurePeer(
+    String id,
+    String name, {
+    String? participantId,
+    bool makeOffer = false,
+  }) async {
     final existing = _peers[id];
     if (existing != null) return existing;
+
+    final stableParticipantId = participantId ?? id;
+    final preferences = await SharedPreferences.getInstance();
+    final preferenceKey = _outputPreferenceKey(stableParticipantId);
+    final savedVolume = preferences.getDouble('${preferenceKey}_volume') ?? 1;
+    final savedMuted = preferences.getBool('${preferenceKey}_muted') ?? false;
 
     final connection = await createPeerConnection({
       'sdpSemantics': 'unified-plan',
@@ -174,7 +206,15 @@ class _VoiceScreenState extends State<VoiceScreen> {
     });
     final renderer = RTCVideoRenderer();
     await renderer.initialize();
-    final peer = _VoicePeer(id: id, name: name, connection: connection, renderer: renderer);
+    final peer = _VoicePeer(
+      id: id,
+      name: name,
+      participantId: stableParticipantId,
+      connection: connection,
+      renderer: renderer,
+      volume: savedVolume.clamp(0, 1).toDouble(),
+      outputMuted: savedMuted,
+    );
     _peers[id] = peer;
 
     connection.onIceCandidate = (candidate) {
@@ -182,7 +222,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
       _send({'type': 'ice-candidate', 'target': id, 'candidate': candidate.toMap()});
     };
     connection.onTrack = (event) {
-      if (event.streams.isNotEmpty) renderer.srcObject = event.streams.first;
+      if (event.streams.isNotEmpty) {
+        renderer.srcObject = event.streams.first;
+        unawaited(_applyPeerOutput(peer));
+      }
       if (mounted) setState(() => peer.connected = true);
     };
     connection.onConnectionState = (state) {
@@ -214,7 +257,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
   Future<void> _answerOffer(Map<String, dynamic> message) async {
     final id = message['from'] as String?;
     if (id == null) return;
-    final peer = await _ensurePeer(id, message['name'] as String? ?? 'Aventureiro');
+    final peer = await _ensurePeer(
+      id,
+      message['name'] as String? ?? 'Aventureiro',
+      participantId: message['participantId'] as String?,
+    );
     final offer = Map<String, dynamic>.from(message['offer'] as Map);
     await peer.connection.setRemoteDescription(RTCSessionDescription(offer['sdp'] as String?, offer['type'] as String?));
     await _flushCandidates(peer);
@@ -265,6 +312,42 @@ class _VoiceScreenState extends State<VoiceScreen> {
     } catch (_) {
       _showError('A conexão de sinalização foi encerrada.');
     }
+  }
+
+  String _outputPreferenceKey(String participantId) =>
+      'homedice_voice_output_${widget.campaignId}_$participantId';
+
+  Future<void> _applyPeerOutput(_VoicePeer peer) async {
+    try {
+      await peer.renderer.setVolume(peer.outputMuted ? 0 : peer.volume);
+    } catch (_) {
+      // Some browser/OS audio routes may not support changing volume live.
+    }
+  }
+
+  Future<void> _setPeerVolume(_VoicePeer peer, double value) async {
+    final volume = value.clamp(0, 1).toDouble();
+    setState(() {
+      peer.volume = volume;
+      peer.outputMuted = volume == 0;
+    });
+    await _applyPeerOutput(peer);
+    final preferences = await SharedPreferences.getInstance();
+    final key = _outputPreferenceKey(peer.participantId);
+    await preferences.setDouble('${key}_volume', volume);
+    await preferences.setBool('${key}_muted', peer.outputMuted);
+  }
+
+  Future<void> _togglePeerOutputMute(_VoicePeer peer) async {
+    setState(() {
+      peer.outputMuted = !peer.outputMuted;
+      if (!peer.outputMuted && peer.volume == 0) peer.volume = 1;
+    });
+    await _applyPeerOutput(peer);
+    final preferences = await SharedPreferences.getInstance();
+    final key = _outputPreferenceKey(peer.participantId);
+    await preferences.setDouble('${key}_volume', peer.volume);
+    await preferences.setBool('${key}_muted', peer.outputMuted);
   }
 
   Future<void> _toggleMute() async {
@@ -424,33 +507,191 @@ class _VoiceScreenState extends State<VoiceScreen> {
       );
 
   Widget _participantsCard() => Container(
-        decoration: BoxDecoration(color: _voicePanel, borderRadius: BorderRadius.circular(15), border: Border.all(color: _voiceLine)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 12), child: Row(children: [
-            const Expanded(child: Text('Participantes', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
-            Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF252921), borderRadius: BorderRadius.circular(7)), child: Text('${_peers.length + (_connected ? 1 : 0)} NA VOZ', style: const TextStyle(fontSize: 9, color: Colors.white60))),
-          ])),
-          const Divider(height: 1, color: _voiceLine),
-          Expanded(child: !_connected
-              ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('Entre na chamada para conversar com o grupo.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Colors.white54))))
-              : ListView(padding: const EdgeInsets.all(12), children: [
-                  _participantRow(widget.displayName, local: true, muted: _muted, connected: true),
-                  ..._peers.values.map((peer) => _participantRow(peer.name, local: false, muted: peer.muted, connected: peer.connected)),
-                ])),
-        ]),
+        decoration: BoxDecoration(
+          color: _voicePanel,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: _voiceLine),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Participantes',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'Volume ajustado só neste dispositivo.',
+                          style: TextStyle(fontSize: 9, color: Colors.white54),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF252921),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Text(
+                      '${_peers.length + (_connected ? 1 : 0)} NA VOZ',
+                      style: const TextStyle(fontSize: 9, color: Colors.white60),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: _voiceLine),
+            Expanded(
+              child: !_connected
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(
+                          'Entre na chamada para conversar com o grupo.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 11, color: Colors.white54),
+                        ),
+                      ),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        _participantRow(
+                          widget.displayName,
+                          local: true,
+                          muted: _muted,
+                          connected: true,
+                        ),
+                        ..._peers.values.map(
+                          (peer) => _participantRow(
+                            peer.name,
+                            local: false,
+                            muted: peer.muted,
+                            connected: peer.connected,
+                            peer: peer,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       );
 
-  Widget _participantRow(String name, {required bool local, required bool muted, required bool connected}) => Container(
-        margin: const EdgeInsets.only(bottom: 7),
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(color: const Color(0xFF20231E), borderRadius: BorderRadius.circular(10)),
-        child: Row(children: [
-          CircleAvatar(radius: 17, backgroundColor: const Color(0xFF303729), child: Icon(local ? Icons.person_outline : Icons.person, size: 17, color: _voiceAccent)),
-          const SizedBox(width: 9),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(local ? '$name (você)' : name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)), const SizedBox(height: 3), Text(connected ? (muted ? 'Microfone silenciado' : 'Conectado') : 'Conectando…', style: const TextStyle(fontSize: 9, color: Colors.white54))])),
-          Icon(muted ? Icons.mic_off_outlined : Icons.mic_none_rounded, size: 17, color: muted ? const Color(0xFFE58C7E) : _voiceAccent),
-        ]),
-      );
+  Widget _participantRow(
+    String name, {
+    required bool local,
+    required bool muted,
+    required bool connected,
+    _VoicePeer? peer,
+  }) => Container(
+    margin: const EdgeInsets.only(bottom: 7),
+    padding: const EdgeInsets.all(11),
+    decoration: BoxDecoration(
+      color: const Color(0xFF20231E),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 17,
+              backgroundColor: const Color(0xFF303729),
+              child: Icon(
+                local ? Icons.person_outline : Icons.person,
+                size: 17,
+                color: _voiceAccent,
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    local ? '$name (você)' : name,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    connected
+                        ? (muted ? 'Microfone silenciado' : 'Conectado')
+                        : 'Conectando…',
+                    style: const TextStyle(fontSize: 9, color: Colors.white54),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              muted ? Icons.mic_off_outlined : Icons.mic_none_rounded,
+              size: 17,
+              color: muted ? const Color(0xFFE58C7E) : _voiceAccent,
+            ),
+          ],
+        ),
+        if (peer != null) ...[
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              IconButton(
+                tooltip: peer.outputMuted
+                    ? 'Ativar áudio deste participante'
+                    : 'Silenciar este participante neste dispositivo',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _togglePeerOutputMute(peer),
+                icon: Icon(
+                  peer.outputMuted
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded,
+                  color: peer.outputMuted ? Colors.white54 : _voiceAccent,
+                  size: 18,
+                ),
+              ),
+              Expanded(
+                child: Slider(
+                  value: peer.outputMuted ? 0 : peer.volume,
+                  min: 0,
+                  max: 1,
+                  divisions: 10,
+                  activeColor: _voiceAccent,
+                  onChanged: connected
+                      ? (value) => _setPeerVolume(peer, value)
+                      : null,
+                ),
+              ),
+              SizedBox(
+                width: 35,
+                child: Text(
+                  '${((peer.outputMuted ? 0 : peer.volume) * 100).round()}%',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 9, color: Colors.white60),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 class _VoiceStatusBadge extends StatelessWidget {

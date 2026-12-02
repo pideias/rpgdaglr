@@ -210,7 +210,8 @@ class GameCharacter {
            (json['tokenImage'] is String
                ? MemoryImage(base64Decode(json['tokenImage'] as String))
                : null),
-       visibleToPlayers = json['visibleToPlayers'] == true,
+        visibleToPlayers = json['visibleToPlayers'] == true,
+        visibleOnBoard = json['visibleOnBoard'] != false,
        level = json['level'] as int,
        hp = json['hp'] as int,
        maxHp = json['maxHp'] as int,
@@ -228,7 +229,7 @@ class GameCharacter {
   final String id, name, player, className, system, kind;
   final String? tokenImage;
   final MemoryImage? tokenImageProvider;
-  final bool canViewSheet, visibleToPlayers;
+  final bool canViewSheet, visibleToPlayers, visibleOnBoard;
   final int level, hp, maxHp;
   double x, y, tokenScale, tokenRotation;
   final Color color;
@@ -275,6 +276,8 @@ typedef _BoardTextUpdate = Future<void> Function(
   double? width,
   bool? isHidden,
   double? fontSize,
+  String? fontFamily,
+  String? backgroundColor,
 });
 
 class _BoardTextInfo {
@@ -289,10 +292,12 @@ class _BoardTextInfo {
       color = json['color'] as String? ?? '#FFFFFF',
       width = (json['width'] as num?)?.toDouble() ?? 130,
       fontSize = (json['fontSize'] as num?)?.toDouble() ?? 16,
+      fontFamily = json['fontFamily'] as String? ?? 'Arial',
+      backgroundColor = json['backgroundColor'] as String? ?? 'transparent',
       isHidden = json['isHidden'] == true;
 
   final String id, authorId, authorName, authorRole;
-  String content, color;
+  String content, color, fontFamily, backgroundColor;
   double x, y, width, fontSize;
   bool isHidden;
 }
@@ -347,6 +352,125 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     }
   }
 
+  bool _isTechnicalSheetField(String key) {
+    final normalized = key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return normalized == 'id' ||
+        normalized.endsWith('id') ||
+        normalized.contains('url') ||
+        normalized.contains('path') ||
+        normalized.contains('image') ||
+        normalized.contains('picture') ||
+        normalized.contains('automation') ||
+        normalized.startsWith('itemslimit') ||
+        normalized.startsWith('cris') ||
+        normalized == 'source' ||
+        normalized == 'isnexlevelon';
+  }
+
+  String _sheetFieldLabel(String key) {
+    final indexed = RegExp(r'^([a-zA-Z]+)\[(\d+)\]\.(.+)$').firstMatch(key);
+    final prefix = indexed?.group(1) ?? key.split('.').first;
+    final index = int.tryParse(indexed?.group(2) ?? '');
+    final leaf = (indexed?.group(3) ?? key.split('.').last).split('.').last;
+    const labels = {
+      'str': 'Força',
+      'dex': 'Agilidade',
+      'int': 'Intelecto',
+      'pre': 'Presença',
+      'con': 'Vigor',
+      'name': 'Nome',
+      'description': 'Descrição',
+      'itemName': 'Nome do item',
+      'itemType': 'Tipo',
+      'type': 'Tipo',
+      'equipped': 'Equipado',
+      'quantity': 'Quantidade',
+      'slots': 'Espaços',
+      'tag': 'Categoria',
+      'damage': 'Dano',
+      'damageType': 'Tipo de dano',
+      'damageAttribute': 'Atributo do dano',
+      'criticalRange': 'Margem de crítico',
+      'criticalMult': 'Multiplicador crítico',
+      'attribute': 'Atributo',
+      'bonus': 'Bônus',
+      'trainingDegree': 'Treinamento',
+      'circle': 'Círculo',
+      'execution': 'Execução',
+      'range': 'Alcance',
+      'duration': 'Duração',
+      'physical': 'Aparência',
+      'personal': 'Personalidade',
+      'history': 'Histórico',
+      'goal': 'Objetivo',
+      'anotation': 'Anotações',
+    };
+    final fieldLabel = labels[leaf] ??
+        leaf
+            .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (match) => '${match[1]} ${match[2]}')
+            .replaceAll('_', ' ')
+            .replaceFirstMapped(
+              RegExp(r'^[a-z]'),
+              (match) => match[0]!.toUpperCase(),
+            );
+    const sections = {
+      'attributes': 'Atributos',
+      'inventory': 'Inventário',
+      'powers': 'Habilidade',
+      'skills': 'Perícia',
+      'attacks': 'Ataque',
+      'rituals': 'Ritual',
+      'description': 'Descrição',
+    };
+    final section = sections[prefix.toLowerCase()];
+    if (section == null) return fieldLabel;
+    if (index != null) return '$section ${index + 1} · $fieldLabel';
+    if (prefix == 'attributes') return '$section · $fieldLabel';
+    if (prefix == 'description') return fieldLabel;
+    return '$section · $fieldLabel';
+  }
+
+  String _editableSheetValue(String value) => value
+      .replaceAll(RegExp(r'<br\s*/?>|</(p|li|div)>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<[^>]*>'), '')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', '’')
+      .trim();
+
+  String _previewSummary(Map<String, String> fields) {
+    final keys = fields.keys
+        .map((key) => key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), ''))
+        .toList();
+    final sections = <String>[];
+    if (keys.any((key) => key.contains('attributes'))) {
+      sections.add('atributos');
+    }
+    if (keys.any((key) => key.contains('inventory') || key.contains('inventario'))) {
+      sections.add('inventário');
+    }
+    if (keys.any((key) => key.contains('powers') || key.contains('habilidade'))) {
+      sections.add('habilidades');
+    }
+    if (keys.any((key) => key.contains('skills') || key.contains('pericia'))) {
+      sections.add('perícias');
+    }
+    if (keys.any((key) => key.contains('ritual'))) sections.add('rituais');
+    if (keys.any((key) => key.contains('attack') || key.contains('ataque'))) {
+      sections.add('combate');
+    }
+    if (keys.any((key) => key.contains('description'))) {
+      sections.add('descrição');
+    }
+    if (sections.isEmpty) {
+      return '${fields.length} informações adicionais prontas para organizar na ficha.';
+    }
+    return 'Dados encontrados: ${sections.join(' · ')}.';
+  }
+
   Future<void> _createCharacter({GameCharacter? existing}) async {
     final name = TextEditingController(text: existing?.name ?? '');
     final player = TextEditingController(
@@ -374,6 +498,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         (systems.contains(campaignSystem) ? campaignSystem : 'D&D 5e');
     var selectedKind = existing?.kind ?? 'character';
     var visibleToPlayers = existing?.visibleToPlayers ?? false;
+    var visibleOnBoard = existing?.visibleOnBoard ?? true;
     Uint8List? tokenImage = existing?.tokenImage == null
         ? null
         : base64Decode(existing!.tokenImage!);
@@ -445,6 +570,13 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     }
 
     ensureAttributeControllers(selectedSystem);
+    for (final entry in existing?.sheetFields.entries ?? const <MapEntry<String, String>>[]) {
+      if (_isTechnicalSheetField(entry.key)) continue;
+      fieldControllers.putIfAbsent(
+        entry.key,
+        () => TextEditingController(text: _editableSheetValue(entry.value)),
+      );
+    }
 
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -574,6 +706,54 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                       ),
                     ),
                   ],
+                  if (existing != null &&
+                      existing.sheetFields.keys.any(
+                        (key) =>
+                            !_isTechnicalSheetField(key) &&
+                            !attributesFor(selectedSystem).contains(key),
+                      ))
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Editar outros valores da ficha',
+                        style: TextStyle(
+                          color: _accent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${existing.sheetFields.keys.where((key) => !_isTechnicalSheetField(key) && !attributesFor(selectedSystem).contains(key)).length} campos importados',
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                      children: existing.sheetFields.entries
+                          .where(
+                            (entry) =>
+                                !_isTechnicalSheetField(entry.key) &&
+                                !attributesFor(selectedSystem).contains(
+                                  entry.key,
+                                ),
+                          )
+                          .map((entry) {
+                            final multiline =
+                                entry.value.length > 100 ||
+                                entry.key.toLowerCase().contains('description') ||
+                                entry.key.toLowerCase().contains('anotation');
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: TextField(
+                                controller: fieldControllers[entry.key],
+                                minLines: multiline ? 2 : 1,
+                                maxLines: multiline ? 5 : 1,
+                                decoration: InputDecoration(
+                                  labelText: _sheetFieldLabel(entry.key),
+                                  isDense: true,
+                                ),
+                              ),
+                            );
+                          })
+                          .toList(),
+                    ),
                   OutlinedButton.icon(
                     onPressed: () async {
                       final file = await FilePicker.pickFile(
@@ -630,6 +810,21 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                       value: visibleToPlayers,
                       onChanged: (value) =>
                           setDialogState(() => visibleToPlayers = value),
+                    ),
+                  if (widget.isMaster)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Exibir token no tabuleiro',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      subtitle: const Text(
+                        'Ocultar não apaga a ficha; você pode exibi-la novamente depois.',
+                        style: TextStyle(fontSize: 10, color: Colors.white54),
+                      ),
+                      value: visibleOnBoard,
+                      onChanged: (value) =>
+                          setDialogState(() => visibleOnBoard = value),
                     ),
                 ],
               ),
@@ -694,6 +889,18 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                     fields[attribute] = value;
                   }
                 }
+                for (final key in existing?.sheetFields.keys ?? const <String>[]) {
+                  if (_isTechnicalSheetField(key) ||
+                      attributesFor(selectedSystem).contains(key)) {
+                    continue;
+                  }
+                  final value = fieldControllers[key]?.text.trim();
+                  if (value == null || value.isEmpty) {
+                    fields.remove(key);
+                  } else {
+                    fields[key] = value;
+                  }
+                }
                 Navigator.pop(dialogContext, {
                   'name': name.text.trim(),
                   'player': player.text.trim(),
@@ -705,6 +912,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                   'system': selectedSystem,
                   'kind': selectedKind,
                   'visibleToPlayers': visibleToPlayers,
+                  'visibleOnBoard': visibleOnBoard,
                   if (tokenImage != null)
                     'tokenImage': base64Encode(tokenImage!),
                 });
@@ -1272,19 +1480,14 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Nível ${_preview!.level} · PV ${_preview!.hp}/${_preview!.maxHp} · ${_preview!.fields.length} campos extras',
+            'Nível ${_preview!.level} · PV ${_preview!.hp}/${_preview!.maxHp}',
             style: const TextStyle(fontSize: 10, color: Colors.white54),
           ),
           if (_preview!.fields.isNotEmpty) ...[
             const SizedBox(height: 5),
             Text(
-              _preview!.fields.entries
-                  .take(6)
-                  .map((entry) => '${entry.key}: ${entry.value}')
-                  .join('  ·  '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 9, color: Colors.white38),
+              _previewSummary(_preview!.fields),
+              style: const TextStyle(fontSize: 10, color: Colors.white60),
             ),
           ],
           const SizedBox(height: 9),
@@ -1351,8 +1554,8 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         ),
         subtitle: Text(
           character.canViewSheet
-              ? '$kindLabel · ${character.system} · ${character.className} · Nv. ${character.level} · PV ${character.hp}/${character.maxHp} · ${character.player}'
-              : '$kindLabel · ${character.system} · Ficha privada',
+              ? '$kindLabel · ${character.system} · ${character.className} · Nv. ${character.level} · PV ${character.hp}/${character.maxHp} · ${character.player}${character.visibleOnBoard ? '' : ' · fora do tabuleiro'}'
+              : '$kindLabel · ${character.system} · Ficha privada${character.visibleOnBoard ? '' : ' · fora do tabuleiro'}',
           style: const TextStyle(fontSize: 10, color: Colors.white54),
         ),
         iconColor: _accent,
@@ -1384,47 +1587,305 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   }
 }
 
+enum _SheetDetailsMode { all, inventory, status }
+
 class _ImportedSheetDetails extends StatelessWidget {
-  const _ImportedSheetDetails({required this.character});
+  const _ImportedSheetDetails({
+    required this.character,
+    this.mode = _SheetDetailsMode.all,
+  });
+
   final GameCharacter character;
+  final _SheetDetailsMode mode;
 
   String _field(String name) => character.sheetFields[name] ?? '';
 
-  List<Map<String, dynamic>> _list(String name) {
+  String _displayField(String name) {
     final raw = _field(name);
-    if (raw.isEmpty) return const [];
+    if (raw.isEmpty) return '';
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
-    } catch (_) {
-      return const [];
-    }
+      if (decoded is List) {
+        return decoded.map(_plainText).where((item) => item.isNotEmpty).join(' · ');
+      }
+      if (decoded is Map) {
+        return decoded.entries
+            .map((item) => '${_label(item.key.toString())}: ${_plainText(item.value)}')
+            .where((item) => !item.endsWith(': '))
+            .join(' · ');
+      }
+    } catch (_) {}
+    return _humanValue(_plainText(raw));
   }
 
   String _plainText(Object? value) => (value?.toString() ?? '')
+      .replaceAll(RegExp(r'<br\s*/?>|</(p|li|div)>', caseSensitive: false), ' ')
       .replaceAll(RegExp(r'<[^>]*>'), ' ')
       .replaceAll('&nbsp;', ' ')
       .replaceAll('&amp;', '&')
       .replaceAll('&lt;', '<')
       .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', '’')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
-  String _value(Map<String, dynamic> entry, String key) =>
-      _plainText(entry[key]);
+  List<Map<String, dynamic>> _list(String name) {
+    final raw = _field(name);
+    if (raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          final rows = decoded
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+          if (rows.isNotEmpty) return rows;
+        }
+      } catch (_) {}
+    }
+
+    final indexedField = RegExp(
+      '^${RegExp.escape(name)}\\[(\\d+)\\]\\.(.+)\$',
+      caseSensitive: false,
+    );
+    final indexed = <int, Map<String, dynamic>>{};
+    for (final entry in character.sheetFields.entries) {
+      final match = indexedField.firstMatch(entry.key);
+      if (match == null) continue;
+      final index = int.parse(match.group(1)!);
+      indexed.putIfAbsent(index, () => {})[match.group(2)!] = entry.value;
+    }
+    final ordered = indexed.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return ordered.map((entry) => entry.value).toList();
+  }
+
+  String _value(Map<String, dynamic> entry, String key) {
+    final match = entry.entries.where(
+      (item) => item.key.toLowerCase() == key.toLowerCase(),
+    );
+    if (match.isEmpty) return '';
+    final text = _plainText(match.first.value);
+    if (text.toLowerCase() == 'true') return 'Sim';
+    if (text.toLowerCase() == 'false') return 'Não';
+    return text;
+  }
+
+  String _first(Map<String, dynamic> entry, List<String> keys) {
+    for (final key in keys) {
+      final value = _value(entry, key);
+      if (value.isNotEmpty) return value;
+    }
+    return '';
+  }
+
+  String _label(String key) {
+    final leaf = key.split('.').last.replaceAll(RegExp(r'\[\d+\]'), '');
+    const labels = {
+      'str': 'Força',
+      'dex': 'Agilidade',
+      'int': 'Intelecto',
+      'pre': 'Presença',
+      'con': 'Vigor',
+      'backgroundName': 'Origem',
+      'nex': 'NEX',
+      'nexString': 'NEX',
+      'peTurn': 'PE por turno',
+      'maxPe': 'PE máximo',
+      'currentPe': 'PE atual',
+      'currentSan': 'Sanidade atual',
+      'maxSan': 'Sanidade máxima',
+      'movement': 'Deslocamento',
+      'evade': 'Esquiva',
+      'protectionDefense': 'Defesa',
+      'bonusDefense': 'Bônus de defesa',
+      'itemType': 'Tipo',
+      'equipped': 'Equipado',
+      'quantity': 'Quantidade',
+      'slots': 'Espaços',
+      'damageType': 'Tipo de dano',
+      'damageAttribute': 'Atributo de dano',
+      'criticalRange': 'Margem de crítico',
+      'criticalMult': 'Multiplicador crítico',
+      'trainingDegree': 'Treinamento',
+      'attribute': 'Atributo',
+      'bonus': 'Bônus',
+      'circle': 'Círculo',
+      'execution': 'Execução',
+      'range': 'Alcance',
+      'duration': 'Duração',
+      'description': 'Descrição',
+      'physical': 'Aparência',
+      'personal': 'Personalidade',
+      'history': 'Histórico',
+      'goal': 'Objetivo',
+      'anotation': 'Anotações',
+      'patent': 'Patente',
+      'initiative': 'Iniciativa',
+      'resistances': 'Resistências',
+      'proficiencies': 'Proficiências',
+    };
+    return labels[leaf] ??
+        leaf
+            .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (match) => '${match[1]} ${match[2]}')
+            .replaceAll('_', ' ')
+            .replaceFirstMapped(
+              RegExp(r'^[a-z]'),
+              (match) => match[0]!.toUpperCase(),
+            );
+  }
+
+  String _humanValue(String value) => switch (value.toLowerCase()) {
+    'misc' => 'Diversos',
+    'melee' => 'Corpo a corpo',
+    'str' => 'Força',
+    'dex' => 'Agilidade',
+    'int' => 'Intelecto',
+    'pre' => 'Presença',
+    'con' => 'Vigor',
+    'true' => 'Sim',
+    'false' => 'Não',
+    _ => value,
+  };
+
+  bool _isInternalKey(String key) {
+    final normalized = key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return normalized == 'id' ||
+        normalized.endsWith('id') ||
+        normalized == 'uid' ||
+        normalized.contains('url') ||
+        normalized.contains('path') ||
+        normalized.contains('image') ||
+        normalized.contains('picture') ||
+        normalized.contains('automation') ||
+        normalized.startsWith('itemslimit') ||
+        normalized == 'source';
+  }
+
+  List<String> _metadata(Map<String, dynamic> item, String group) {
+    final fields = switch (group) {
+      'inventory' => const [
+          ('itemType', 'Categoria'),
+          ('type', 'Tipo'),
+          ('tag', 'Categoria'),
+          ('quantity', 'Quantidade'),
+          ('slots', 'Espaços'),
+          ('equipped', 'Equipado'),
+          ('rarity', 'Raridade'),
+          ('damage', 'Dano'),
+          ('damageType', 'Tipo de dano'),
+          ('damageAttribute', 'Atributo de dano'),
+        ],
+      'skills' => const [
+          ('attribute', 'Atributo'),
+          ('bonus', 'Bônus'),
+          ('trainingDegree', 'Treinamento'),
+        ],
+      'attacks' => const [
+          ('damage', 'Dano'),
+          ('damageType', 'Tipo'),
+          ('damageAttribute', 'Atributo'),
+          ('criticalRange', 'Crítico'),
+        ],
+      'rituals' => const [
+          ('circle', 'Círculo'),
+          ('execution', 'Execução'),
+          ('range', 'Alcance'),
+          ('duration', 'Duração'),
+        ],
+      _ => const [
+          ('cost', 'Custo'),
+          ('peCost', 'Custo em PE'),
+          ('level', 'Nível'),
+        ],
+    };
+    return fields.map((field) {
+      final value = _value(item, field.$1);
+      if (value.isEmpty) return '';
+      if (field.$1 == 'equipped') return value == 'Sim' ? 'Equipado' : 'Não equipado';
+      return '${field.$2}: ${_humanValue(value)}';
+    }).where((value) => value.isNotEmpty).toList();
+  }
+
+  Widget? _collectionSection(
+    String title,
+    List<Map<String, dynamic>> items,
+    String group,
+  ) {
+    final cards = <Widget>[];
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
+      var name = _first(item, ['name', 'itemName', 'title', 'powerName']);
+      final type = _first(item, ['itemType', 'type', 'category']);
+      if (name.isEmpty) {
+        name = switch (group) {
+          'inventory' => 'Item ${index + 1}',
+          'skills' => 'Perícia ${index + 1}',
+          'attacks' => 'Ataque ${index + 1}',
+          'rituals' => 'Ritual ${index + 1}',
+          _ => 'Habilidade ${index + 1}',
+        };
+      }
+      final description = _first(item, [
+        'description',
+        'effect',
+        'details',
+        'summary',
+      ]);
+      final metadata = _metadata(item, group);
+      final details = <String>[];
+      if (description.isNotEmpty) details.add(description);
+      for (final entry in item.entries) {
+        final leaf = entry.key.split('.').last;
+        if (_isInternalKey(leaf) ||
+            const {
+              'name', 'itemName', 'title', 'powerName', 'description',
+              'effect', 'details', 'summary', 'itemType', 'type', 'category',
+              'tag', 'quantity', 'slots', 'equipped', 'rarity', 'attribute',
+              'bonus', 'trainingDegree', 'damage', 'damageType',
+              'damageAttribute', 'criticalRange', 'circle', 'execution',
+              'range', 'duration', 'cost', 'peCost', 'level',
+            }.contains(leaf)) {
+          continue;
+        }
+        final value = _humanValue(_value(item, entry.key));
+        if (value.isNotEmpty) details.add('${_label(leaf)}: $value');
+      }
+      if (description.isEmpty &&
+          metadata.isEmpty &&
+          details.isEmpty &&
+          type.isEmpty &&
+          _first(item, ['name', 'itemName', 'title', 'powerName']).isEmpty) {
+        continue;
+      }
+      cards.add(
+        _rowCard(
+          name,
+          metadata.join('  ·  '),
+          detail: details.join('\n\n'),
+        ),
+      );
+    }
+    if (cards.isEmpty) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 14),
+        _sectionTitle('$title · ${cards.length}'),
+        ...cards,
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     const attributes = [
-      ('FOR', 'attributes.str'),
-      ('AGI', 'attributes.dex'),
-      ('INT', 'attributes.int'),
-      ('PRE', 'attributes.pre'),
-      ('VIG', 'attributes.con'),
+      ('Força', 'attributes.str'),
+      ('Agilidade', 'attributes.dex'),
+      ('Intelecto', 'attributes.int'),
+      ('Presença', 'attributes.pre'),
+      ('Vigor', 'attributes.con'),
     ];
     final skillRows = _list('skills');
     final attackRows = _list('attacks');
@@ -1438,28 +1899,44 @@ class _ImportedSheetDetails extends StatelessWidget {
       ('Histórico', 'description.history'),
       ('Objetivo', 'description.goal'),
     ];
-    final hasAttributes = attributes.any(
-      (attribute) => _field(attribute.$2).isNotEmpty,
-    );
+    final showStatus = mode != _SheetDetailsMode.inventory;
+    final showInventory = mode != _SheetDetailsMode.status;
+    final statusInfo = <Widget?>[
+      _info('PONTOS DE VIDA', '${character.hp}/${character.maxHp}'),
+      _info('NEX', _field('nexString').isNotEmpty ? _field('nexString') : _field('nex')),
+      _info('PE POR TURNO', _field('peTurn')),
+      _info('PE MÁXIMO', _field('maxPe')),
+      _info('SANIDADE', _field('currentSan').isNotEmpty && _field('maxSan').isNotEmpty
+          ? '${_field('currentSan')}/${_field('maxSan')}'
+          : _field('currentSan').isNotEmpty ? _field('currentSan') : _field('maxSan')),
+      _info('ESQUIVA', _field('evade')),
+      _info('DEFESA', _field('protectionDefense')),
+      _info('BÔNUS DE DEFESA', _field('bonusDefense')),
+      _info('INICIATIVA', _field('initiative')),
+      _info('RESISTÊNCIAS', _displayField('resistances')),
+      _info('PROFICIÊNCIAS', _displayField('proficiencies')),
+      _info('DESLOCAMENTO', _field('movement').isEmpty ? '' : '${_field('movement')} m'),
+      _info('ORIGEM', _field('backgroundName')),
+      _info('PATENTE', _field('patent')),
+    ].whereType<Widget>().toList();
+    final hasAttributes = attributes.any((item) => _field(item.$2).isNotEmpty);
+    final sections = <Widget?>[
+      if (showInventory) _collectionSection('PERÍCIAS', skillRows, 'skills'),
+      if (showInventory) _collectionSection('COMBATE', attackRows, 'attacks'),
+      if (showInventory) _collectionSection('HABILIDADES', powerRows, 'powers'),
+      if (showInventory) _collectionSection('RITUAIS', ritualRows, 'rituals'),
+      if (showInventory) _collectionSection('INVENTÁRIO', inventoryRows, 'inventory'),
+    ];
+    final visibleDescriptions = descriptionKeys
+        .where((item) => _field(item.$2).isNotEmpty)
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 7,
-          runSpacing: 7,
-          children: [
-            _info('ORIGEM', _field('backgroundName')),
-            _info('NEX', _field('nex')),
-            _info('PE / TURNO', _field('peTurn')),
-            _info(
-              'DESLOCAMENTO',
-              _field('movement').isEmpty ? '' : '${_field('movement')} m',
-            ),
-            _info('SANIDADE', '${_field('currentSan')}/${_field('maxSan')}'),
-          ].where((item) => item != null).cast<Widget>().toList(),
-        ),
-        if (hasAttributes) ...[
+        if (showStatus && statusInfo.isNotEmpty)
+          Wrap(spacing: 7, runSpacing: 7, children: statusInfo),
+        if (showStatus && hasAttributes) ...[
           const SizedBox(height: 12),
           _sectionTitle('ATRIBUTOS'),
           const SizedBox(height: 7),
@@ -1470,7 +1947,7 @@ class _ImportedSheetDetails extends StatelessWidget {
                 .where((item) => _field(item.$2).isNotEmpty)
                 .map(
                   (item) => Container(
-                    width: 66,
+                    width: 74,
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
                       color: const Color(0xFF0F1320),
@@ -1490,7 +1967,7 @@ class _ImportedSheetDetails extends StatelessWidget {
                         Text(
                           item.$1,
                           style: const TextStyle(
-                            fontSize: 9,
+                            fontSize: 8,
                             letterSpacing: .7,
                             color: Colors.white60,
                             fontWeight: FontWeight.bold,
@@ -1503,111 +1980,24 @@ class _ImportedSheetDetails extends StatelessWidget {
                 .toList(),
           ),
         ],
-        if (skillRows.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _sectionTitle('PERÍCIAS · ${skillRows.length}'),
-          ...skillRows.map(
-            (skill) => _rowCard(
-              _value(skill, 'name'),
-              '${_value(skill, 'attribute')}  ·  Bônus ${_value(skill, 'bonus')}  ·  Treino ${_value(skill, 'trainingDegree')}',
-              detail: _value(skill, 'description'),
-            ),
-          ),
-        ],
-        if (attackRows.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _sectionTitle('COMBATE'),
-          ...attackRows.map((attack) {
-            final criticalExtra =
-                int.tryParse(_value(attack, 'criticalMult')) ?? 1;
-            return _rowCard(
-              _value(attack, 'name'),
-              'Dano ${_value(attack, 'damage')}  ·  Crítico ${_value(attack, 'criticalRange')} / x${criticalExtra + 1}  ·  ${_value(attack, 'damageType')}',
-              detail: _value(attack, 'description'),
-            );
-          }),
-        ],
-        if (powerRows.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _sectionTitle('HABILIDADES'),
-          ...powerRows.map(
-            (item) => _rowCard(
-              _value(item, 'name'),
-              _value(item, 'description'),
-              detail: _value(item, 'description'),
-            ),
-          ),
-        ],
-        if (ritualRows.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _sectionTitle('RITUAIS'),
-          ...ritualRows.map(
-            (item) => _rowCard(
-              _value(item, 'name'),
-              '${_value(item, 'circle')}  ·  ${_value(item, 'execution')}',
-              detail: _value(item, 'description'),
-            ),
-          ),
-        ],
-        if (inventoryRows.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _sectionTitle('INVENTÁRIO · ${inventoryRows.length}'),
-          ...inventoryRows.map(
-            (item) => _rowCard(
-              _value(item, 'name'),
-              '${_value(item, 'tag')}  ·  Espaços ${_value(item, 'slots')}',
-              detail: _value(item, 'description'),
-            ),
-          ),
-        ],
-        if (descriptionKeys.any((item) => _field(item.$2).isNotEmpty)) ...[
+        if (showInventory) ...sections.whereType<Widget>(),
+        if (mode == _SheetDetailsMode.all && visibleDescriptions.isNotEmpty) ...[
           const SizedBox(height: 14),
           _sectionTitle('DESCRIÇÃO'),
-          ...descriptionKeys
-              .where((item) => _field(item.$2).isNotEmpty)
-              .map((item) => _rowCard(item.$1, _field(item.$2))),
-        ],
-        const SizedBox(height: 12),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: 8),
-          title: Text(
-            'Todos os dados importados (${character.sheetFields.length})',
-            style: const TextStyle(fontSize: 10, color: Colors.white54),
+          ...visibleDescriptions.map(
+            (item) => _rowCard(item.$1, _plainText(_field(item.$2))),
           ),
-          children: character.sheetFields.entries
-              .map(
-                (entry) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          entry.key,
-                          style: const TextStyle(
-                            fontSize: 9,
-                            color: Colors.white54,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 3,
-                        child: Text(
-                          _plainText(entry.value),
-                          style: const TextStyle(
-                            fontSize: 9,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-              .toList(),
-        ),
+        ],
+        if (showStatus && statusInfo.isEmpty && !hasAttributes)
+          const Text(
+            'Ainda não há informações de status cadastradas nesta ficha.',
+            style: TextStyle(fontSize: 11, color: Colors.white60),
+          ),
+        if (showInventory && sections.every((section) => section == null))
+          const Text(
+            'Esta ficha ainda não possui itens, perícias, habilidades ou ataques cadastrados.',
+            style: TextStyle(fontSize: 11, color: Colors.white60),
+          ),
       ],
     );
   }
@@ -1675,7 +2065,7 @@ class _ImportedSheetDetails extends StatelessWidget {
               ? null
               : Text(
                   subtitle,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 9, color: Colors.white54),
                 ),
@@ -1887,7 +2277,10 @@ class _GameRoomPageState extends State<GameRoomPage> {
             ..x = previous.x
             ..y = previous.y
             ..width = previous.width
-            ..fontSize = previous.fontSize;
+            ..fontSize = previous.fontSize
+            ..color = previous.color
+            ..fontFamily = previous.fontFamily
+            ..backgroundColor = previous.backgroundColor;
         }
         return text;
       })
@@ -2130,6 +2523,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
     double? width,
     bool? isHidden,
     double? fontSize,
+    String? fontFamily,
+    String? backgroundColor,
   }) async {
     try {
       final response = await _client.put(
@@ -2143,6 +2538,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
           if (width != null) 'width': width,
           if (isHidden != null) 'isHidden': isHidden,
           if (fontSize != null) 'fontSize': fontSize,
+          if (fontFamily != null) 'fontFamily': fontFamily,
+          if (backgroundColor != null) 'backgroundColor': backgroundColor,
         }),
       );
       if (response.statusCode >= 400) {
@@ -2265,8 +2662,13 @@ class _GameRoomPageState extends State<GameRoomPage> {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator(color: _accent)),
       );
-    final width = MediaQuery.sizeOf(context).width;
+    final viewport = MediaQuery.sizeOf(context);
+    final width = viewport.width;
     final compact = width < 760;
+    final showSidePanel = width >= 1240 && viewport.height >= 600;
+    final sidePanelWidth = ((width - (compact ? 0 : 218)) * .27)
+        .clamp(280.0, 340.0)
+        .toDouble();
     return Scaffold(
       body: SafeArea(
         child: Row(
@@ -2408,9 +2810,9 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                             isMaster: _isMaster,
                                           ),
                                         ),
-                                        if (width >= 1050)
+                                        if (showSidePanel)
                                           SizedBox(
-                                            width: 310,
+                                            width: sidePanelWidth,
                                             child: _RightPanel(
                                               characters: _characters,
                                               activity: _activity,
@@ -2477,10 +2879,14 @@ class _GameRoomPageState extends State<GameRoomPage> {
                           ],
                         ),
                         if (_selectedPage == 'board')
-                          DiceRollerDock(
-                            lastRoll: _lastRoll,
-                            rolling: _rolling,
-                            onRoll: _rollDice,
+                          Positioned(
+                            left: 12,
+                            top: width < 600 ? 102 : 76,
+                            child: DiceRollerDock(
+                              lastRoll: _lastRoll,
+                              rolling: _rolling,
+                              onRoll: _rollDice,
+                            ),
                           ),
                       ],
                     ),
@@ -4218,7 +4624,7 @@ class _TokenAdjustment {
   double rotationDelta = 0;
 }
 
-enum _BoardTextMenuAction { color, size, visibility, delete }
+enum _BoardTextMenuAction { color, background, font, size, visibility, delete }
 
 class _BoardTextResizeAdjustment {
   _BoardTextResizeAdjustment({
@@ -4358,7 +4764,7 @@ class _BoardState extends State<_Board> {
           ],
         ),
         content: SizedBox(
-          width: 420,
+          width: (MediaQuery.sizeOf(context).width - 72).clamp(0, 520).toDouble(),
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -4374,39 +4780,8 @@ class _BoardState extends State<_Board> {
                     '${character.className} · Nível ${character.level} · PV ${character.hp}/${character.maxHp}',
                   ),
                   const SizedBox(height: 12),
+                  _ImportedSheetDetails(character: character),
                 ],
-                if (character.canViewSheet && character.sheetFields.isEmpty)
-                  const Text(
-                    'Esta ficha ainda não tem atributos detalhados.',
-                    style: TextStyle(color: Colors.white60),
-                  )
-                else if (character.canViewSheet)
-                  ...character.sheetFields.entries.map(
-                    (field) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              field.key,
-                              style: const TextStyle(
-                                color: Color(0xFF00D2FF),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              field.value,
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -4422,82 +4797,6 @@ class _BoardState extends State<_Board> {
   }
 
   void _showCharacterData(GameCharacter character, {required bool inventory}) {
-    final keywords = inventory
-        ? const [
-            'inventario',
-            'inventory',
-            'item',
-            'equipamento',
-            'equipment',
-            'equip',
-            'habilidade',
-            'skill',
-            'ability',
-            'pericia',
-            'ritual',
-            'rituals',
-            'magia',
-            'spell',
-            'ataque',
-            'arma',
-            'weapon',
-            'poder',
-            'power',
-            'recurso',
-          ]
-        : const [
-            'hp',
-            'pv',
-            'vida',
-            'health',
-            'mana',
-            'energia',
-            'energy',
-            'sanidade',
-            'sanity',
-            'pe',
-            'nex',
-            'status',
-            'condicao',
-            'condition',
-            'efeito',
-            'effect',
-            'atributo',
-            'attribute',
-            'forca',
-            'strength',
-            'destreza',
-            'agilidade',
-            'agility',
-            'constituicao',
-            'vigor',
-            'intelecto',
-            'inteligencia',
-            'intellect',
-            'sabedoria',
-            'wisdom',
-            'carisma',
-            'charisma',
-            'presenca',
-            'presence',
-            'defesa',
-            'defense',
-            'resistencia',
-            'resistance',
-            'iniciativa',
-            'initiative',
-            'deslocamento',
-            'proficiencia',
-          ];
-    final fields = character.canViewSheet
-        ? character.sheetFields.entries.where((field) {
-            final key = field.key.toLowerCase().replaceAll(
-              RegExp(r'[^a-z0-9À-ÿ]'),
-              '',
-            );
-            return keywords.any(key.contains);
-          }).toList()
-        : <MapEntry<String, String>>[];
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -4519,60 +4818,19 @@ class _BoardState extends State<_Board> {
           ],
         ),
         content: SizedBox(
-          width: 420,
+          width: (MediaQuery.sizeOf(context).width - 72).clamp(0, 520).toDouble(),
           child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!inventory) ...[
-                  Text(
-                    'Pontos de vida: ${character.hp}/${character.maxHp}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 9),
-                ],
-                if (!character.canViewSheet)
-                  const Text(
+            child: !character.canViewSheet
+                ? const Text(
                     'O mestre ainda não autorizou você a ver os dados detalhados desta ficha.',
                     style: TextStyle(color: Colors.white60),
                   )
-                else if (fields.isEmpty)
-                  Text(
-                    inventory
-                        ? 'Ainda não há itens, equipamentos ou habilidades cadastrados nesta ficha.'
-                        : 'Ainda não há atributos, recursos ou condições detalhados nesta ficha.',
-                    style: const TextStyle(color: Colors.white60),
-                  )
-                else
-                  ...fields.map(
-                    (field) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              field.key,
-                              style: const TextStyle(
-                                color: _accent,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: SelectableText(
-                              field.value,
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                : _ImportedSheetDetails(
+                    character: character,
+                    mode: inventory
+                        ? _SheetDetailsMode.inventory
+                        : _SheetDetailsMode.status,
                   ),
-              ],
-            ),
           ),
         ),
         actions: [
@@ -4610,6 +4868,13 @@ class _BoardState extends State<_Board> {
   @override
   void didUpdateWidget(covariant _Board oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_orbitalCharacterId != null &&
+        !widget.characters.any(
+          (character) =>
+              character.id == _orbitalCharacterId && character.visibleOnBoard,
+        )) {
+      _orbitalCharacterId = null;
+    }
     if (_selectedBoardTextId != null &&
         !widget.boardTexts.any((text) => text.id == _selectedBoardTextId)) {
       _selectedBoardTextId = null;
@@ -5348,6 +5613,7 @@ class _BoardState extends State<_Board> {
 
   bool _isTokenAt(Offset position, double width, double height) =>
       widget.characters.any((character) {
+        if (!character.visibleOnBoard) return false;
         final center = Offset(
           _screenMapX(width, character.x),
           _screenMapY(height, character.y),
@@ -5697,6 +5963,17 @@ class _BoardState extends State<_Board> {
   String _boardTextColorHex(Color value) =>
       '#${(value.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 
+  Color _boardTextBackground(String value) {
+    if (value == 'transparent') return Colors.transparent;
+    final hex = value.replaceFirst('#', '');
+    final parsed = int.tryParse(hex, radix: 16);
+    if (parsed == null) return Colors.transparent;
+    return Color(hex.length == 6 ? 0xFF000000 | parsed : parsed);
+  }
+
+  String _boardTextBackgroundHex(Color value) =>
+      '#${value.toARGB32().toRadixString(16).padLeft(8, '0').toUpperCase()}';
+
   double _mapPercentX(double width, double screenX) =>
       (((screenX - _mapOffset.dx - width / 2) / _mapZoom + width / 2) /
               width *
@@ -5912,6 +6189,105 @@ class _BoardState extends State<_Board> {
     }
   }
 
+  Future<void> _showBoardTextFontPicker(_BoardTextInfo text) async {
+    const fonts = [
+      ('Arial', 'Simples'),
+      ('Georgia', 'Serifada'),
+      ('Trebuchet MS', 'Arredondada'),
+      ('Courier New', 'Monoespaçada'),
+      ('Verdana', 'Legível'),
+    ];
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text('Fonte do texto'),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (font, description) in fonts)
+                ListTile(
+                  dense: true,
+                  selected: text.fontFamily == font,
+                  leading: Icon(
+                    text.fontFamily == font
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                    color: text.fontFamily == font ? _accent : Colors.white54,
+                  ),
+                  title: Text(font, style: TextStyle(fontFamily: font)),
+                  subtitle: Text(description),
+                  onTap: () => Navigator.pop(dialogContext, font),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (selected != null && selected != text.fontFamily) {
+      text.fontFamily = selected;
+      setState(() {});
+      await widget.onUpdateBoardText(text.id, fontFamily: selected);
+    }
+  }
+
+  Future<void> _showBoardTextBackgroundPicker(_BoardTextInfo text) async {
+    const backgrounds = [
+      ('Sem fundo', 'transparent'),
+      ('Ébano', '#CC101522'),
+      ('Pergaminho', '#D9D4BC98'),
+      ('Violeta', '#CC251B35'),
+      ('Verde', '#CC0E2A2F'),
+    ];
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text('Fundo da caixa de texto'),
+        content: SizedBox(
+          width: 330,
+          child: Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final (label, value) in backgrounds)
+                ChoiceChip(
+                  selected: text.backgroundColor == value,
+                  avatar: value == 'transparent'
+                      ? const Icon(Icons.block, size: 15)
+                      : CircleAvatar(
+                          backgroundColor: _boardTextBackground(value),
+                          radius: 8,
+                        ),
+                  label: Text(label),
+                  onSelected: (_) => Navigator.pop(dialogContext, value),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (selected != null && selected != text.backgroundColor) {
+      text.backgroundColor = selected;
+      setState(() {});
+      await widget.onUpdateBoardText(text.id, backgroundColor: selected);
+    }
+  }
+
   void _syncHexField(TextEditingController controller, Color color) {
     final value = (color.toARGB32() & 0xFFFFFF)
         .toRadixString(16)
@@ -5978,6 +6354,26 @@ class _BoardState extends State<_Board> {
             ],
           ),
         ),
+        const PopupMenuItem(
+          value: _BoardTextMenuAction.background,
+          child: Row(
+            children: [
+              Icon(Icons.format_color_fill_outlined, size: 18),
+              SizedBox(width: 9),
+              Text('Fundo da caixa'),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
+          value: _BoardTextMenuAction.font,
+          child: Row(
+            children: [
+              Icon(Icons.font_download_outlined, size: 18),
+              SizedBox(width: 9),
+              Text('Fonte do texto'),
+            ],
+          ),
+        ),
         PopupMenuItem(
           value: _BoardTextMenuAction.size,
           child: Row(
@@ -6023,6 +6419,10 @@ class _BoardState extends State<_Board> {
     switch (action) {
       case _BoardTextMenuAction.color:
         await _showBoardTextColorPalette(text);
+      case _BoardTextMenuAction.background:
+        await _showBoardTextBackgroundPicker(text);
+      case _BoardTextMenuAction.font:
+        await _showBoardTextFontPicker(text);
       case _BoardTextMenuAction.size:
         setState(() {
           _selectedBoardTextId = text.id;
@@ -6184,41 +6584,48 @@ class _BoardState extends State<_Board> {
     final fontHandleTop = activeFontResize == null
         ? 0.0
         : activeFontResize.currentMapPosition.dy - center.dy - 12;
-    final textWidget = Opacity(
-      opacity: text.isHidden ? .32 : 1,
-      child: Text(
-        text.content,
-        softWrap: true,
-        maxLines: null,
-        overflow: TextOverflow.clip,
-        style: TextStyle(
-          color: _boardTextColor(text.color),
-          fontSize: _boardTextFontSize(text),
-          height: 1.25,
-          shadows: const [
-            Shadow(color: Colors.black87, blurRadius: 3, offset: Offset(1, 1)),
-          ],
-        ),
+    final textWidget = Text(
+      text.content,
+      softWrap: true,
+      maxLines: null,
+      overflow: TextOverflow.clip,
+      style: TextStyle(
+        color: _boardTextColor(text.color),
+        fontFamily: text.fontFamily,
+        fontSize: _boardTextFontSize(text),
+        height: 1.25,
+        shadows: const [
+          Shadow(color: Colors.black87, blurRadius: 3, offset: Offset(1, 1)),
+        ],
       ),
     );
-    final renderedText = showFrame
+    final hasBackground = text.backgroundColor != 'transparent';
+    final renderedBox = showFrame || hasBackground
         ? Container(
             width: boxWidth,
-            padding: const EdgeInsets.all(4),
+            padding: EdgeInsets.all(showFrame ? 4 : 7),
             decoration: BoxDecoration(
-              color: Colors.black.withValues(
-                alpha: resizing || selected ? .2 : .12,
-              ),
-              border: Border.all(
-                color: resizing || selected
-                    ? _accent.withValues(alpha: .9)
-                    : Colors.white38,
-              ),
+              color: hasBackground
+                  ? _boardTextBackground(text.backgroundColor)
+                  : Colors.black.withValues(
+                      alpha: resizing || selected ? .2 : .12,
+                    ),
+              border: showFrame
+                  ? Border.all(
+                      color: resizing || selected
+                          ? _accent.withValues(alpha: .9)
+                          : Colors.white38,
+                    )
+                  : null,
               borderRadius: BorderRadius.circular(4),
             ),
             child: textWidget,
           )
         : SizedBox(width: boxWidth, child: textWidget);
+    final renderedText = Opacity(
+      opacity: text.isHidden ? .32 : 1,
+      child: renderedBox,
+    );
     return Positioned(
       left: center.dx - resizeControlsWidth,
       top: center.dy,
@@ -6743,7 +7150,8 @@ class _BoardState extends State<_Board> {
               _mapSize = Size(w, h);
               GameCharacter? orbitalCharacter;
               for (final character in widget.characters) {
-                if (character.id == _orbitalCharacterId) {
+                if (character.visibleOnBoard &&
+                    character.id == _orbitalCharacterId) {
                   orbitalCharacter = character;
                   break;
                 }
@@ -7002,7 +7410,9 @@ class _BoardState extends State<_Board> {
                             ),
                           ),
                         ),
-                        ...widget.characters.map((character) {
+                        ...widget.characters
+                            .where((character) => character.visibleOnBoard)
+                            .map((character) {
                           final center = Offset(
                             _screenMapX(w, character.x),
                             _screenMapY(h, character.y),
@@ -8284,52 +8694,82 @@ class _RightPanel extends StatelessWidget {
   final bool rolling, compact;
   final ValueChanged<String> onRoll;
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(
-      color: Color(0xFF070A11),
-      border: Border(left: BorderSide(color: _line)),
-    ),
-    child: compact
-        ? Row(
-            children: [
-              Expanded(
-                child: _CharacterList(characters: characters, compact: true),
-              ),
-              Container(width: 1, color: _line),
-              Expanded(
-                child: _DicePanel(
+  Widget build(BuildContext context) {
+    final dense = MediaQuery.sizeOf(context).height < 740;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF070A11),
+        border: Border(left: BorderSide(color: _line)),
+      ),
+      child: compact
+          ? Row(
+              children: [
+                Expanded(
+                  child: _CharacterList(characters: characters, compact: true),
+                ),
+                Container(width: 1, color: _line),
+                Expanded(
+                  child: _DicePanel(
+                    lastRoll: lastRoll,
+                    rolling: rolling,
+                    onRoll: onRoll,
+                    compact: true,
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                _PanelTitle(
+                  title: 'PERSONAGENS',
+                  trailing: '${characters.length}',
+                  dense: dense,
+                ),
+                Expanded(
+                  flex: dense ? 3 : 4,
+                  child: _CharacterList(characters: characters),
+                ),
+                const Divider(height: 1, color: _line),
+                _PanelTitle(
+                  title: 'ROLAGEM RÁPIDA',
+                  trailing: 'DADOS',
+                  dense: dense,
+                ),
+                _DicePanel(
                   lastRoll: lastRoll,
                   rolling: rolling,
                   onRoll: onRoll,
-                  compact: true,
+                  compact: dense,
                 ),
-              ),
-            ],
-          )
-        : Column(
-            children: [
-              _PanelTitle(
-                title: 'PERSONAGENS',
-                trailing: '${characters.length}',
-              ),
-              Expanded(flex: 4, child: _CharacterList(characters: characters)),
-              const Divider(height: 1, color: _line),
-              _PanelTitle(title: 'ROLAGEM RÁPIDA', trailing: 'DADOS'),
-              _DicePanel(lastRoll: lastRoll, rolling: rolling, onRoll: onRoll),
-              const Divider(height: 1, color: _line),
-              _PanelTitle(title: 'ATIVIDADE', trailing: 'AO VIVO'),
-              Expanded(flex: 3, child: _ActivityList(activity: activity)),
-            ],
-          ),
-  );
+                const Divider(height: 1, color: _line),
+                _PanelTitle(
+                  title: 'ATIVIDADE',
+                  trailing: 'AO VIVO',
+                  dense: dense,
+                ),
+                Expanded(
+                  flex: dense ? 2 : 3,
+                  child: _ActivityList(activity: activity),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 class _PanelTitle extends StatelessWidget {
-  const _PanelTitle({required this.title, required this.trailing});
+  const _PanelTitle({
+    required this.title,
+    required this.trailing,
+    this.dense = false,
+  });
   final String title, trailing;
+  final bool dense;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 15, 15, 9),
+    padding: dense
+        ? const EdgeInsets.fromLTRB(12, 8, 12, 5)
+        : const EdgeInsets.fromLTRB(16, 15, 15, 9),
     child: Row(
       children: [
         Text(

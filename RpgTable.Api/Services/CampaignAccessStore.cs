@@ -12,6 +12,10 @@ public sealed class CampaignAccessStore
     private const int PasswordIterations = 210_000;
     private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(5);
     private static readonly char[] InviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
+    private static readonly HashSet<string> BoardTextFonts = new(StringComparer.Ordinal)
+    {
+        "Arial", "Georgia", "Courier New", "Trebuchet MS", "Verdana",
+    };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly object _gate = new();
     private readonly string _storagePath;
@@ -315,7 +319,7 @@ public sealed class CampaignAccessStore
             var text = new CampaignBoardTextDto(
                 Guid.NewGuid().ToString("N"), identity.ParticipantId, identity.DisplayName,
                 identity.Role, "Novo Texto", ClampPercent(request.X), ClampPercent(request.Y),
-                "#FFFFFF", 130, false, 16);
+                "#FFFFFF", 130, false, 16, "Arial", "transparent");
             campaign.BoardTexts.Add(text);
             AddActivity(campaign, $"{identity.DisplayName} adicionou um texto ao tabuleiro", "person");
             Persist();
@@ -339,6 +343,12 @@ public sealed class CampaignAccessStore
                 return (false, "O texto não pode ficar vazio.", null);
             if (request.Color is { } color && !Regex.IsMatch(color, "^#[0-9a-fA-F]{6}$"))
                 return (false, "Escolha uma cor válida.", null);
+            if (request.FontFamily is { } fontFamily && !BoardTextFonts.Contains(fontFamily))
+                return (false, "Escolha uma fonte disponível.", null);
+            if (request.BackgroundColor is { } backgroundColor &&
+                backgroundColor != "transparent" &&
+                !Regex.IsMatch(backgroundColor, "^#[0-9a-fA-F]{8}$"))
+                return (false, "Escolha um fundo válido.", null);
 
             var updated = current with
             {
@@ -353,6 +363,8 @@ public sealed class CampaignAccessStore
                 FontSize = request.FontSize is { } fontSize && double.IsFinite(fontSize)
                     ? Math.Clamp(fontSize, 8, 72)
                     : current.FontSize,
+                FontFamily = request.FontFamily ?? current.FontFamily,
+                BackgroundColor = request.BackgroundColor ?? current.BackgroundColor,
             };
             campaign.BoardTexts[index] = updated;
             Persist();
@@ -429,7 +441,7 @@ public sealed class CampaignAccessStore
                 palette[campaign.Characters.Count % palette.Length], fields,
                 Clean(request.System, 80) is { Length: > 0 } system ? system : campaign.GameSystem,
                 kind, identity.Role == "Mestre" && request.VisibleToPlayers,
-                true, request.TokenImage);
+                true, request.TokenImage, 1, 0, request.VisibleOnBoard);
             campaign.Characters.Add(character);
             AddRevealForOwner(campaign, character, character.X, character.Y);
             AddActivity(campaign, $"{name} foi adicionado à campanha", "person");
@@ -483,6 +495,9 @@ public sealed class CampaignAccessStore
                 Kind = kind,
                 VisibleToPlayers = identity.Role == "Mestre" ? request.VisibleToPlayers : current.VisibleToPlayers,
                 TokenImage = request.TokenImage ?? current.TokenImage,
+                VisibleOnBoard = identity.Role == "Mestre"
+                    ? request.VisibleOnBoard
+                    : current.VisibleOnBoard,
             };
             campaign.Characters[index] = updated;
             AddActivity(campaign, $"A ficha de {name} foi atualizada", "person");

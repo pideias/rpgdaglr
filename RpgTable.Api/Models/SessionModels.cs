@@ -6,13 +6,15 @@ public sealed record CharacterDto(
     IReadOnlyDictionary<string, string>? SheetFields = null,
     string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
     bool CanViewSheet = true, string? TokenImage = null,
-    double TokenScale = 1, double TokenRotation = 0);
+    double TokenScale = 1, double TokenRotation = 0,
+    bool VisibleOnBoard = true);
 
 public sealed record CharacterImportRequest(
     string Name, string Player, string ClassName, int Level, int Hp, int MaxHp,
     IReadOnlyDictionary<string, string>? SheetFields = null,
     string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
-    string? TokenImage = null, int? X = null, int? Y = null);
+    string? TokenImage = null, int? X = null, int? Y = null,
+    bool VisibleOnBoard = true);
 
 public sealed record CharacterAppearanceRequest(double TokenScale, double TokenRotation);
 

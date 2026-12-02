@@ -90,16 +90,34 @@ public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger, Campaig
         var id = Guid.NewGuid().ToString("N")[..10];
         var name = identity.DisplayName;
 
-        var peer = new VoicePeer(id, name, roomId, socket);
-        var existing = room.Values.Select(item => new { id = item.Id, name = item.Name }).ToArray();
+        var peer = new VoicePeer(id, name, roomId, socket, identity.ParticipantId);
+        var existing = room.Values.Select(item => new
+        {
+            id = item.Id,
+            name = item.Name,
+            participantId = item.ParticipantId,
+        }).ToArray();
         if (!room.TryAdd(id, peer))
         {
             await SendAsync(socket, new { type = "error", message = "Não consegui entrar na sala de voz." }, cancellationToken);
             return null;
         }
 
-        await peer.SendAsync(new { type = "room-joined", id, roomId, participants = existing }, cancellationToken);
-        await BroadcastAsync(room.Values.Where(item => item.Id != id), new { type = "peer-joined", id, name }, cancellationToken);
+        await peer.SendAsync(new
+        {
+            type = "room-joined",
+            id,
+            roomId,
+            participantId = peer.ParticipantId,
+            participants = existing,
+        }, cancellationToken);
+        await BroadcastAsync(room.Values.Where(item => item.Id != id), new
+        {
+            type = "peer-joined",
+            id,
+            name,
+            participantId = peer.ParticipantId,
+        }, cancellationToken);
         logger.LogInformation("Participante {Name} entrou na sala de voz {RoomId}.", name, roomId);
         return peer;
     }
@@ -115,6 +133,7 @@ public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger, Campaig
             ["type"] = type,
             ["from"] = source.Id,
             ["name"] = source.Name,
+            ["participantId"] = source.ParticipantId,
         };
         foreach (var property in message.EnumerateObject())
         {
@@ -167,12 +186,18 @@ public sealed class VoiceSignalingHub(ILogger<VoiceSignalingHub> logger, Campaig
             ? value.GetString() ?? string.Empty
             : string.Empty;
 
-    private sealed class VoicePeer(string id, string name, string roomId, WebSocket socket)
+    private sealed class VoicePeer(
+        string id,
+        string name,
+        string roomId,
+        WebSocket socket,
+        string participantId)
     {
         private readonly SemaphoreSlim _sendLock = new(1, 1);
         public string Id { get; } = id;
         public string Name { get; } = name;
         public string RoomId { get; } = roomId;
+        public string ParticipantId { get; } = participantId;
 
         public async Task SendAsync(object message, CancellationToken cancellationToken)
         {
