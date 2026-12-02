@@ -1,7 +1,7 @@
 .pdf-app {
-  --pdf-accent: #c8f169;
-  --pdf-accent-soft: rgba(200, 241, 105, .12);
-  --pdf-line: #343a2d;
+  --pdf-accent: #00d2ff;
+  --pdf-accent-soft: rgba(0, 210, 255, .12);
+  --pdf-line: #273044;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -9,8 +9,8 @@
   overflow: hidden;
   color: #e8eae4;
   background:
-    radial-gradient(ellipse at 50% -30%, rgba(97, 118, 55, .17), transparent 52%),
-    #151713;
+    radial-gradient(ellipse at 50% -30%, rgba(0, 210, 255, .12), transparent 52%),
+    #090b12;
 }
 
 .editor-context {
@@ -20,27 +20,27 @@
   min-height: 58px;
   padding: 0 20px;
   color: rgba(255, 255, 255, .55);
-  background: linear-gradient(180deg, rgba(31, 36, 27, .98), rgba(22, 25, 20, .98));
+  background: linear-gradient(180deg, rgba(15, 19, 32, .98), rgba(7, 10, 17, .98));
   border-bottom: 1px solid var(--pdf-line);
   box-shadow: 0 5px 20px rgba(0, 0, 0, .18);
   font: 12px 'Segoe UI', Arial, sans-serif;
 }
 
 .editor-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.editor-brand-mark { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; border: 1px solid rgba(200, 241, 105, .3); border-radius: 11px; color: var(--pdf-accent); background: var(--pdf-accent-soft); font-size: 20px; box-shadow: inset 0 0 18px rgba(200, 241, 105, .05); }
+.editor-brand-mark { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; border: 1px solid rgba(0, 210, 255, .3); border-radius: 11px; color: var(--pdf-accent); background: var(--pdf-accent-soft); font-size: 20px; box-shadow: inset 0 0 18px rgba(0, 210, 255, .05); }
 .editor-brand-copy { min-width: 0; }
 .editor-brand-copy strong, .editor-brand-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-brand-copy strong { color: #f0f1eb; font-size: 13px; letter-spacing: .2px; }
 .editor-brand-copy small { margin-top: 3px; color: rgba(255, 255, 255, .44); font-size: 10px; }
 .editor-context-actions { display: flex; align-items: center; gap: 13px; }
-.editor-role-chip { padding: 7px 10px; border: 1px solid rgba(200, 241, 105, .26); border-radius: 999px; background: var(--pdf-accent-soft); color: var(--pdf-accent); font-size: 9px; font-weight: 800; letter-spacing: .8px; }
-.editor-context button, .local-pdf-row button { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--pdf-line); border-radius: 9px; background: #20241c; color: #c8f169; padding: 8px 11px; cursor: pointer; font: 650 11px 'Segoe UI', Arial, sans-serif; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
-.editor-context button:hover, .local-pdf-row button:hover { background: #2a3024; border-color: rgba(200, 241, 105, .38); transform: translateY(-1px); }
+.editor-role-chip { padding: 7px 10px; border: 1px solid rgba(0, 210, 255, .26); border-radius: 999px; background: var(--pdf-accent-soft); color: var(--pdf-accent); font-size: 9px; font-weight: 800; letter-spacing: .8px; }
+.editor-context button, .local-pdf-row button { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--pdf-line); border-radius: 9px; background: #151b2e; color: #00d2ff; padding: 8px 11px; cursor: pointer; font: 650 11px 'Segoe UI', Arial, sans-serif; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
+.editor-context button:hover, .local-pdf-row button:hover { background: #252b3a; border-color: rgba(0, 210, 255, .38); transform: translateY(-1px); }
 .editor-context button b { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--pdf-accent-soft); font-size: 9px; }
-.local-pdfs { position: absolute; z-index: 20; top: 68px; right: 16px; width: min(520px, calc(100vw - 24px)); max-height: 320px; overflow: auto; padding: 16px; border: 1px solid var(--pdf-line); border-radius: 14px; background: linear-gradient(145deg, #20241c, #171a16); box-shadow: 0 18px 46px rgba(0, 0, 0, .58); color: #e8eae4; font: 12px 'Segoe UI', Arial, sans-serif; }
+.local-pdfs { position: absolute; z-index: 20; top: 68px; right: 16px; width: min(520px, calc(100vw - 24px)); max-height: 320px; overflow: auto; padding: 16px; border: 1px solid var(--pdf-line); border-radius: 14px; background: linear-gradient(145deg, #151b2e, #171a16); box-shadow: 0 18px 46px rgba(0, 0, 0, .58); color: #e8eae4; font: 12px 'Segoe UI', Arial, sans-serif; }
 .local-pdfs > strong { display: block; margin-bottom: 8px; color: #f1f2ec; font-size: 13px; }
 .local-pdfs > p { color: rgba(255, 255, 255, .45); }
-.local-pdf-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid #2a3024; padding: 9px 0; }
+.local-pdf-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid #252b3a; padding: 9px 0; }
 .local-pdf-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 560px) {

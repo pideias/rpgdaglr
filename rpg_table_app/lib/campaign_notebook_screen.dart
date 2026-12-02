@@ -10,8 +10,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'campaign_access_screen.dart';
 
-const _ink = Color(0xFF10120F);
-const _lime = Color(0xFFC8F169);
+const _ink = Color(0xFF090B12);
+const _lime = Color(0xFF00D2FF);
 
 class CampaignNotebookScreen extends StatefulWidget {
   const CampaignNotebookScreen({
@@ -441,7 +441,7 @@ class _CampaignNotebookScreenState extends State<CampaignNotebookScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF191C18),
+          backgroundColor: const Color(0xFF0F1320),
           title: const Text('Entregar handout'),
           content: SizedBox(
             width: 360,
@@ -936,7 +936,7 @@ class _NotebookHeader extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
     decoration: const BoxDecoration(
-      color: Color(0xFF191C18),
+      color: Color(0xFF0F1320),
       border: Border(bottom: BorderSide(color: Color(0xFF343A2D))),
     ),
     child: Row(
@@ -995,7 +995,7 @@ class _FolderBar extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(8),
     decoration: const BoxDecoration(
-      color: Color(0xFF151713),
+      color: Color(0xFF070A11),
       border: Border(right: BorderSide(color: Color(0xFF2C3028))),
     ),
     child: Column(
@@ -1070,7 +1070,7 @@ class _DocumentList extends StatelessWidget {
       final document = documents[index];
       final selected = document['id'] == selectedId;
       return Card(
-        color: selected ? const Color(0xFF252B20) : const Color(0xFF191C18),
+        color: selected ? const Color(0xFF101522) : const Color(0xFF0F1320),
         child: ListTile(
           dense: true,
           selected: selected,

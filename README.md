@@ -14,6 +14,8 @@ O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, 
 
 ## Campanhas e acesso
 
+- A conta HomeDice usa e-mail e senha, lista as campanhas vinculadas e permite retomá-las em outro dispositivo. As contas e campanhas ficam no armazenamento da API em `RpgTable.Api/App_Data`; em hospedagem, configure um disco persistente nesse caminho.
+- Cadastro sem verificação de e-mail e recuperação de senha nesta primeira versão.
 - O mestre cria uma campanha com nome, sistema e senha; o app gera um código de convite.
 - Jogadores entram com o código e o próprio nome. Papel e permissões são validados pela API usando tokens.
 - Um mestre pode criar diversas campanhas. Campanhas, participantes, fichas, mapas, músicas e documentos ficam separados.
@@ -28,7 +30,8 @@ O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, 
 - Música por campanha, com controles exclusivos do mestre, e voz P2P autenticada com ticket temporário.
 - Cada jogador tem um caderno privado com autosave, tags e temas de fantasia, investigação e sci-fi. O Mestre cria handouts em rascunho, entrega para jogadores específicos ou para toda a mesa e escolhe se serão somente leitura ou editáveis.
 - O Editor PDF continua disponível para o Mestre preparar e entregar PDFs estilizados; os jogadores podem baixar as cópias recebidas. A gaveta de documentos inclui notificações ao vivo por WebSocket.
-- Addam é um assistente opcional: pedidos para criar personagens geram fichas no sistema da campanha; se também pedir para colocar no mapa, gera um retrato, cria o token e o posiciona no centro do tabuleiro.
+- Addam fica desativado durante a fase de testes; a ficha da campanha mostra o aviso. O restante do app funciona normalmente.
+- O visual HomeDice é o padrão do app. Em Configurações, cada usuário escolhe entre 20 cristais; a cor fica salva somente no próprio navegador/dispositivo.
 
 ### Tabuleiro, grade e pings
 
@@ -43,6 +46,9 @@ O cinto de ferramentas no canto do tabuleiro abre as **Configurações de Grid**
 As rotas por campanha usam `/api/campaigns/{id}/...` e exigem o token da campanha. As rotas de demonstração abaixo continuam disponíveis para testes locais.
 
 - `GET /health` — estado da API.
+- `POST /api/accounts/register` / `POST /api/accounts/login` — criar conta HomeDice ou entrar com e-mail e senha.
+- `GET /api/accounts/me` / `GET /api/accounts/campaigns` — consultar a conta e retomar campanhas vinculadas.
+- `POST /api/accounts/logout` — encerrar a sessão HomeDice.
 - `GET /api/session/demo` — sessão, participantes, personagens e atividade.
 - `POST /api/session/demo/characters/{id}/move` — mover token. Exemplo de corpo:
   `{"role":"Mestre","playerName":"Você","x":40,"y":45}`
@@ -79,7 +85,7 @@ As rotas por campanha usam `/api/campaigns/{id}/...` e exigem o token da campanh
 
 O **Caderno & Handouts** é o editor Markdown leve dos jogadores e do Mestre, com autosave, checklist de missões, imagens, tags e temas de papel. O Mestre pode entregar páginas como somente leitura ou editáveis e receber confirmações/notificações em tempo real. O **Editor PDF** permanece como ferramenta separada para revisar e entregar PDFs da campanha.
 
-O Addam enviado usa um modelo de texto local via Ollama. Para iniciá-lo, instale Python 3.10+ e Ollama, baixe `qwen2.5:0.5b` e execute `start-addam.ps1`. O serviço pode ficar desligado sem afetar o restante do app.
+O Addam está desligado por padrão durante os testes. Para reativá-lo depois, configure `Addam:Enabled=true` (ou `Addam__Enabled=true`) na API, compile o front com `--dart-define=ADDAM_ENABLED=true` e inicie o serviço.
 
 O modelo de texto do Addam roda localmente via Ollama. Retratos são gerados pelo serviço de imagens configurado (Pollinations por padrão), exigindo internet e sujeitos ao limite do provedor. Não exponha as portas 8091 ou 11434 à internet.
 

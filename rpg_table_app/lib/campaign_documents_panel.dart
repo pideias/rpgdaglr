@@ -7,9 +7,9 @@ import 'package:http/http.dart' as http;
 
 import 'campaign_access_screen.dart';
 
-const _documentAccent = Color(0xFFC8F169);
-const _documentPanel = Color(0xFF191C18);
-const _documentLine = Color(0xFF343A2D);
+const _documentAccent = Color(0xFF00D2FF);
+const _documentPanel = Color(0xFF0F1320);
+const _documentLine = Color(0xFF273044);
 
 class CampaignDocumentsPanel extends StatefulWidget {
   const CampaignDocumentsPanel({

@@ -15,6 +15,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'campaign_access_screen.dart';
 import 'campaign_documents_panel.dart';
 import 'campaign_notebook_screen.dart';
+import 'homedice_settings.dart';
+import 'homedice_landing.dart';
+import 'homedice_account_screen.dart';
+import 'homedice_theme.dart';
+import 'homedice_favicon_stub.dart'
+    if (dart.library.js_interop) 'homedice_favicon_web.dart' as home_dice_favicon;
 import 'addam_chat_dialog.dart';
 import 'board_viewport.dart';
 import 'token_crop_dialog.dart';
@@ -30,47 +36,134 @@ import 'pdf_editor_frame_stub.dart'
 import 'syndicate_frame_stub.dart'
     if (dart.library.js_interop) 'syndicate_frame_web.dart' as syndicate_frame;
 
-const _bg = Color(0xFF10120F);
-const _panel = Color(0xFF191C18);
-const _line = Color(0xFF2A2E28);
-const _accent = Color(0xFFC8F169);
+const _bg = Color(0xFF090B12);
+const _panel = Color(0xFF0F1320);
+const _line = Color(0xFF252B3A);
+const _accent = Color(0xFF00D2FF);
 
 void main() => runApp(const RpgTableApp());
 
-class RpgTableApp extends StatelessWidget {
+class RpgTableApp extends StatefulWidget {
   const RpgTableApp({super.key});
 
   @override
+  State<RpgTableApp> createState() => _RpgTableAppState();
+}
+
+class _RpgTableAppState extends State<RpgTableApp> {
+  static const _themePreference = 'homedice_theme_id';
+  int _homeDiceThemeId = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restoreHomeDicePreferences());
+  }
+
+  Future<void> _restoreHomeDicePreferences() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() => _homeDiceThemeId = preferences.getInt(_themePreference) ?? 1);
+      home_dice_favicon.updateHomeDiceFavicon(_homeDiceThemeId);
+    } catch (_) {
+      home_dice_favicon.updateHomeDiceFavicon(_homeDiceThemeId);
+    }
+  }
+
+  Future<void> _setHomeDiceTheme(int themeId) async {
+    setState(() => _homeDiceThemeId = themeId);
+    home_dice_favicon.updateHomeDiceFavicon(themeId);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setInt(_themePreference, themeId);
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Mesa — RPG virtual',
+    title: 'HomeDice',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
+    theme: _buildTheme(),
+    home: HomePage(
+      homeDiceThemeId: _homeDiceThemeId,
+      onHomeDiceThemeChanged: _setHomeDiceTheme,
+    ),
+  );
+
+  ThemeData _buildTheme() {
+    final selected = HomeDiceThemeOption.byId(_homeDiceThemeId);
+    return ThemeData(
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: _bg,
+      scaffoldBackgroundColor: const Color(0xFF090B12),
       colorScheme: ColorScheme.fromSeed(
-        seedColor: _accent,
+        seedColor: selected.primary,
         brightness: Brightness.dark,
+        surface: const Color(0xFF0F1320),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStatePropertyAll(selected.primary),
+        trackColor: WidgetStatePropertyAll(selected.primary.withValues(alpha: .35)),
       ),
       fontFamily: 'Arial',
       useMaterial3: true,
-    ),
-    home: const HomePage(),
-  );
+    );
+  }
 }
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+class HomePage extends StatefulWidget {
+  const HomePage({
+    super.key,
+    required this.homeDiceThemeId,
+    required this.onHomeDiceThemeChanged,
+  });
 
+  final int homeDiceThemeId;
+  final ValueChanged<int> onHomeDiceThemeChanged;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
   String get _api => kIsWeb ? '${Uri.base.origin}/api' : 'http://localhost:5080/api';
 
-  void _enterRoom(BuildContext context, {required bool isMaster}) {
+  void _enterRoom(BuildContext context, {required bool isMaster}) =>
+      _openAccount(context, initialIsMaster: isMaster);
+
+  void _openAccount(BuildContext context, {bool? initialIsMaster}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CampaignAccessScreen(
+        builder: (_) => HomeDiceAccountScreen(
           apiBase: _api,
-          initialIsMaster: isMaster,
-          onAccess: (access) => Navigator.of(context).pushReplacement(
-            MaterialPageRoute<void>(builder: (_) => GameRoomPage(access: access)),
+          themeId: widget.homeDiceThemeId,
+          initialIsMaster: initialIsMaster,
+          onAccess: _openGameRoom,
+        ),
+      ),
+    );
+  }
+
+  void _openGameRoom(CampaignAccess access) {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => GameRoomPage(
+          access: access,
+          homeDiceThemeId: widget.homeDiceThemeId,
+          onHomeDiceThemeChanged: widget.onHomeDiceThemeChanged,
+        ),
+      ),
+    );
+  }
+
+  void _openSettings(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Configurações HomeDice')),
+          body: HomeDiceSettingsView(
+            selectedThemeId: widget.homeDiceThemeId,
+            onThemeChanged: widget.onHomeDiceThemeChanged,
           ),
         ),
       ),
@@ -78,385 +171,17 @@ class HomePage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 950;
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0.65, -0.65),
-            radius: 1.25,
-            colors: [Color(0xFF252C1D), _bg, _bg],
-            stops: [0, .48, 1],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: compact ? 22 : 48,
-                  vertical: compact ? 24 : 34,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF2B3422),
-                            borderRadius: BorderRadius.circular(13),
-                            border: Border.all(color: const Color(0xFF465336)),
-                          ),
-                          child: const Icon(
-                            Icons.auto_awesome,
-                            color: _accent,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Text(
-                          'MESA',
-                          style: TextStyle(
-                            fontSize: 16,
-                            letterSpacing: 2,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const _SyndicateStandalonePage(),
-                            ),
-                          ),
-                          icon: const Icon(Icons.tune_rounded, size: 17),
-                          label: Text(
-                            compact ? 'Sindicato' : 'Sindicato · Criador de sistemas',
-                          ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: Colors.white70,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: compact ? 54 : 82),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF20291A),
-                        borderRadius: BorderRadius.circular(30),
-                        border: Border.all(color: const Color(0xFF3E4C2D)),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.circle, size: 7, color: _accent),
-                          SizedBox(width: 8),
-                          Text(
-                            'PORTAL DE CAMPANHAS · RPG ONLINE',
-                            style: TextStyle(
-                              fontSize: 9,
-                              letterSpacing: 1.1,
-                              color: Colors.white70,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    Text(
-                      'Aventureiros,\na mesa está aberta.',
-                      style: TextStyle(
-                        fontSize: compact ? 42 : 64,
-                        height: 1.04,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -2,
-                      ),
-                    ),
-                    const SizedBox(height: 17),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 500),
-                      child: const Text(
-                        'Crie um mundo como mestre ou entre na campanha do seu grupo com um código de convite. Ordem Paranormal, D&D e sistemas do Sindicato.',
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: 1.65,
-                          color: Colors.white60,
-                        ),
-                      ),
-                    ),
-                    SizedBox(height: compact ? 35 : 48),
-                    Container(
-                      width: double.infinity,
-                      padding: EdgeInsets.all(compact ? 18 : 26),
-                      decoration: BoxDecoration(
-                        color: const Color(0xDD191C18),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFF343A2D)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x33000000),
-                            blurRadius: 35,
-                            offset: Offset(0, 16),
-                          ),
-                        ],
-                      ),
-                      child: compact
-                          ? _sessionCard(context, compact: true)
-                          : Row(
-                              children: [
-                                Expanded(
-                                  child: _sessionCard(context, compact: false),
-                                ),
-                                const SizedBox(width: 24),
-                                _MapPreview(),
-                              ],
-                            ),
-                    ),
-                    const SizedBox(height: 30),
-                    if (!compact)
-                      const Row(
-                        children: [
-                          _HomeFeature(
-                            icon: Icons.map_outlined,
-                            title: 'Mesa tática',
-                            detail: 'Mapas, móveis, tokens e fog of war.',
-                          ),
-                          SizedBox(width: 26),
-                          _HomeFeature(
-                            icon: Icons.casino_outlined,
-                            title: 'Fichas por sistema',
-                            detail: 'Personagens, NPCs e criaturas.',
-                          ),
-                          SizedBox(width: 26),
-                          _HomeFeature(
-                            icon: Icons.graphic_eq_rounded,
-                            title: 'Diário da aventura',
-                            detail: 'Anotações e documentos da campanha.',
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+  Widget build(BuildContext context) => HomeDiceLandingPage(
+    themeId: widget.homeDiceThemeId,
+    onThemeChanged: widget.onHomeDiceThemeChanged,
+    onOpenSettings: () => _openSettings(context),
+    onOpenAccount: () => _openAccount(context),
+    onCreateCampaign: () => _enterRoom(context, isMaster: true),
+    onJoinCampaign: () => _enterRoom(context, isMaster: false),
+    onOpenSyndicate: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const _SyndicateStandalonePage(),
       ),
-    );
-  }
-
-  Widget _sessionCard(BuildContext context, {required bool compact}) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Row(
-        children: [
-          Icon(Icons.local_fire_department_outlined, color: _accent, size: 18),
-          SizedBox(width: 7),
-          Text(
-            'ACESSO À CAMPANHA',
-            style: TextStyle(
-              fontSize: 10,
-              letterSpacing: 1.2,
-              color: Colors.white54,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 15),
-      const Text(
-        'Reúna sua guilda',
-        style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 6),
-      const Text(
-        'Crie uma mesa ou continue sua aventura',
-        style: TextStyle(fontSize: 12, color: Colors.white54),
-      ),
-      const SizedBox(height: 20),
-      Wrap(
-        spacing: 9,
-        runSpacing: 9,
-        children: [
-          _EntryButton(
-            label: 'Criar campanha · Mestre',
-            icon: Icons.shield_outlined,
-            primary: true,
-            onPressed: () => _enterRoom(context, isMaster: true),
-          ),
-          _EntryButton(
-            label: 'Entrar com convite · Jogador',
-            icon: Icons.person_outline,
-            onPressed: () => _enterRoom(context, isMaster: false),
-          ),
-        ],
-      ),
-    ],
-  );
-}
-
-class _EntryButton extends StatelessWidget {
-  const _EntryButton({
-    required this.label,
-    required this.icon,
-    required this.onPressed,
-    this.primary = false,
-  });
-  final String label;
-  final IconData icon;
-  final VoidCallback onPressed;
-  final bool primary;
-
-  @override
-  Widget build(BuildContext context) => primary
-      ? FilledButton.icon(
-          onPressed: onPressed,
-          icon: Icon(icon, size: 17),
-          label: Text(label),
-          style: FilledButton.styleFrom(
-            backgroundColor: _accent,
-            foregroundColor: const Color(0xFF1D2414),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            textStyle: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        )
-      : OutlinedButton.icon(
-          onPressed: onPressed,
-          icon: Icon(icon, size: 17),
-          label: Text(label),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
-            side: const BorderSide(color: Color(0xFF41463D)),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          ),
-        );
-}
-
-class _MapPreview extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 220,
-    height: 142,
-    decoration: BoxDecoration(
-      color: const Color(0xFF20251C),
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: const Color(0xFF39412F)),
-    ),
-    child: Stack(
-      children: [
-        Positioned.fill(child: CustomPaint(painter: _DungeonGridPainter())),
-        const Positioned(
-          left: 49,
-          top: 37,
-          child: _PreviewMapToken(color: Color(0xFFC8F169)),
-        ),
-        Positioned(
-          right: 48,
-          top: 71,
-          child: _PreviewMapToken(color: Color(0xFFB78AF2)),
-        ),
-        Positioned(
-          left: 117,
-          bottom: 24,
-          child: _PreviewMapToken(color: Color(0xFFE7A36E)),
-        ),
-        Center(
-          child: Icon(Icons.castle_outlined, color: Colors.white12, size: 64),
-        ),
-      ],
-    ),
-  );
-}
-
-class _DungeonGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF9CA889).withValues(alpha: .14)
-      ..strokeWidth = 1;
-    for (var x = 12.0; x < size.width; x += 24) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (var y = 12.0; y < size.height; y += 24) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _PreviewMapToken extends StatelessWidget {
-  const _PreviewMapToken({required this.color});
-  final Color color;
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 15,
-    height: 15,
-    decoration: BoxDecoration(
-      color: color,
-      shape: BoxShape.circle,
-      border: Border.all(color: Colors.white70, width: 2),
-      boxShadow: [
-        BoxShadow(
-          color: color.withValues(alpha: .45),
-          blurRadius: 12,
-          spreadRadius: 2,
-        ),
-      ],
-    ),
-  );
-}
-
-class _HomeFeature extends StatelessWidget {
-  const _HomeFeature({
-    required this.icon,
-    required this.title,
-    required this.detail,
-  });
-  final IconData icon;
-  final String title, detail;
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 19, color: _accent),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                detail,
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: Colors.white54,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     ),
   );
 }
@@ -1032,7 +757,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                color: const Color(0xFF2B3422),
+                color: const Color(0xFF101522),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(Icons.badge_outlined, color: _accent),
@@ -1057,9 +782,9 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
-                color: const Color(0xFF20291A),
+                color: const Color(0xFF0F1320),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFF3E4C2D)),
+                border: Border.all(color: const Color(0xFF273044)),
               ),
               child: Text(
                 '${widget.characters.length} FICHAS',
@@ -1075,13 +800,13 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
             onPressed: _importing ? null : _createCharacter,
             icon: const Icon(Icons.add_circle_outline, size: 18),
             label: Text(widget.isMaster ? 'Criar personagem, NPC ou criatura' : 'Criar personagem'),
-            style: FilledButton.styleFrom(backgroundColor: _accent, foregroundColor: const Color(0xFF1D2414), padding: const EdgeInsets.symmetric(vertical: 13)),
+            style: FilledButton.styleFrom(backgroundColor: _accent, foregroundColor: const Color(0xFF061018), padding: const EdgeInsets.symmetric(vertical: 13)),
           ),
         ),
         const SizedBox(height: 7),
         SizedBox(
           width: double.infinity,
-          child: OutlinedButton.icon(
+         child: OutlinedButton.icon(
             onPressed: () => showAddamChat(
               context,
               apiBase: widget.apiBase,
@@ -1090,10 +815,33 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
               onCharacterCreated: widget.onImported,
             ),
             icon: const Icon(Icons.auto_awesome, size: 16),
-            label: const Text('Falar com o Addam'),
-            style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF485339)), padding: const EdgeInsets.symmetric(vertical: 11)),
+           label: Text(addamEnabled ? 'Falar com o Addam' : 'Addam · desativado nos testes'),
+            style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF273044)), padding: const EdgeInsets.symmetric(vertical: 11)),
+         ),
+       ),
+        if (!addamEnabled) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF221A2A),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: const Color(0xFF5C3D70)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline, color: Color(0xFFE6C9FF), size: 17),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Addam está desativado durante a fase de testes.',
+                    style: TextStyle(color: Color(0xFFE6C9FF), fontSize: 11),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
         const SizedBox(height: 10),
         _importPanel(),
         const SizedBox(height: 19),
@@ -1164,7 +912,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
             hintText: 'Cole aqui o endereço da ficha',
             prefixIcon: const Icon(Icons.link, size: 18),
             filled: true,
-            fillColor: const Color(0xFF121410),
+            fillColor: const Color(0xFF090B12),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _line)),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: _line)),
           ),
@@ -1178,7 +926,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                 ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.cloud_download_outlined, size: 17),
             label: Text(_loadingLink ? 'Lendo ficha do site…' : 'Ler ficha pelo link'),
-            style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF485339)), padding: const EdgeInsets.symmetric(vertical: 12)),
+            style: OutlinedButton.styleFrom(foregroundColor: _accent, side: const BorderSide(color: Color(0xFF273044)), padding: const EdgeInsets.symmetric(vertical: 12)),
           ),
         ),
         const SizedBox(height: 8),
@@ -1190,7 +938,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
             label: const Text('Escolher arquivo JSON ou CSV'),
             style: OutlinedButton.styleFrom(
               foregroundColor: _accent,
-              side: const BorderSide(color: Color(0xFF485339)),
+              side: const BorderSide(color: Color(0xFF273044)),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
           ),
@@ -1205,7 +953,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
             hintText: '{ "name": "Aria", "class": "Ladina", "level": 4, "hp": 24, "maxHp": 30 }\n\nOu cole CSV com cabeçalho e uma linha.',
             hintStyle: const TextStyle(fontSize: 10, color: Colors.white30),
             filled: true,
-            fillColor: const Color(0xFF121410),
+            fillColor: const Color(0xFF090B12),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(9),
               borderSide: const BorderSide(color: _line),
@@ -1321,7 +1069,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
               ),
               style: FilledButton.styleFrom(
                 backgroundColor: _accent,
-                foregroundColor: const Color(0xFF1D2414),
+                foregroundColor: const Color(0xFF061018),
               ),
             ),
           ),
@@ -1504,9 +1252,9 @@ class _ImportedSheetDetails extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF29321F),
+            color: const Color(0xFF101522),
             borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: const Color(0xFF536638)),
+            border: Border.all(color: const Color(0xFF273044)),
           ),
           child: Text(
             '${dice == null ? '—' : '${dice}d20'}  ${bonus >= 0 ? '+' : ''}$bonus',
@@ -1523,7 +1271,7 @@ class _ImportedSheetDetails extends StatelessWidget {
             message: 'Esta perícia pode sofrer penalidade de carga.',
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: Color(0xFF3A2B20),
+                color: Color(0xFF101522),
                 borderRadius: BorderRadius.all(Radius.circular(6)),
               ),
               child: Padding(
@@ -1656,7 +1404,7 @@ class _ImportedSheetDetails extends StatelessWidget {
             children: attributes.where((item) => _field(item.$2).isNotEmpty).map((item) => Container(
               width: 66,
               padding: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(color: const Color(0xFF22261F), borderRadius: BorderRadius.circular(9), border: Border.all(color: _line)),
+              decoration: BoxDecoration(color: const Color(0xFF0F1320), borderRadius: BorderRadius.circular(9), border: Border.all(color: _line)),
               child: Column(children: [
                 Text(_field(item.$2), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _accent)),
                 Text(item.$1, style: const TextStyle(fontSize: 9, letterSpacing: .7, color: Colors.white60, fontWeight: FontWeight.bold)),
@@ -1795,7 +1543,7 @@ class _ImportedSheetDetails extends StatelessWidget {
     if (value.isEmpty) return null;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-      decoration: BoxDecoration(color: const Color(0xFF22261F), borderRadius: BorderRadius.circular(7), border: Border.all(color: _line)),
+      decoration: BoxDecoration(color: const Color(0xFF0F1320), borderRadius: BorderRadius.circular(7), border: Border.all(color: _line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: const TextStyle(fontSize: 8, letterSpacing: .6, color: Colors.white54, fontWeight: FontWeight.bold)),
         const SizedBox(height: 2), Text(value, style: const TextStyle(fontSize: 10, color: Colors.white70)),
@@ -1810,7 +1558,7 @@ class _ImportedSheetDetails extends StatelessWidget {
 
   Widget _rowCard(String title, String subtitle, {String detail = '', Widget? trailing}) => Container(
     margin: const EdgeInsets.only(bottom: 5),
-    decoration: BoxDecoration(color: const Color(0xFF1D201B), borderRadius: BorderRadius.circular(8)),
+    decoration: BoxDecoration(color: const Color(0xFF0F1320), borderRadius: BorderRadius.circular(8)),
     child: ExpansionTile(
       dense: true,
       tilePadding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1824,9 +1572,16 @@ class _ImportedSheetDetails extends StatelessWidget {
 }
 
 class GameRoomPage extends StatefulWidget {
-  const GameRoomPage({super.key, required this.access});
+  const GameRoomPage({
+    super.key,
+    required this.access,
+    required this.homeDiceThemeId,
+    required this.onHomeDiceThemeChanged,
+  });
 
   final CampaignAccess access;
+  final int homeDiceThemeId;
+  final ValueChanged<int> onHomeDiceThemeChanged;
 
   @override
   State<GameRoomPage> createState() => _GameRoomPageState();
@@ -1857,15 +1612,22 @@ class _GameRoomPageState extends State<GameRoomPage> {
   Map<String, dynamic>? _lastRoll;
   bool _rolling = false;
   String _selectedPage = 'board';
+  late int _homeDiceThemeId;
 
   @override
   void initState() {
     super.initState();
+    _homeDiceThemeId = widget.homeDiceThemeId;
     _loadSession();
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 4),
       (_) => _loadSession(quiet: true),
     );
+  }
+
+  void _setHomeDiceTheme(int themeId) {
+    setState(() => _homeDiceThemeId = themeId);
+    widget.onHomeDiceThemeChanged(themeId);
   }
 
   @override
@@ -2141,6 +1903,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
               compact: compact,
               selectedPage: _selectedPage,
               isMaster: _isMaster,
+              homeDiceThemeId: _homeDiceThemeId,
               onSelectPage: (page) => setState(() => _selectedPage = page),
             ),
             Expanded(
@@ -2181,6 +1944,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                             ? 4
                             : _selectedPage == 'mapEditor'
                             ? 5
+                            : _selectedPage == 'settings'
+                            ? 6
                             : 0,
                       children: [
                         SizedBox.expand(
@@ -2300,6 +2065,12 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                 )
                               : const SizedBox.shrink(),
                         ),
+                        SizedBox.expand(
+                          child: HomeDiceSettingsView(
+                            selectedThemeId: _homeDiceThemeId,
+                            onThemeChanged: _setHomeDiceTheme,
+                          ),
+                        ),
                         ],
                         ),
                         if (_selectedPage == 'board')
@@ -2327,18 +2098,22 @@ class _NavigationRail extends StatelessWidget {
     required this.compact,
     required this.selectedPage,
     required this.isMaster,
+    required this.homeDiceThemeId,
     required this.onSelectPage,
   });
   final bool compact;
   final String selectedPage;
   final bool isMaster;
+  final int homeDiceThemeId;
   final ValueChanged<String> onSelectPage;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final selectedTheme = HomeDiceThemeOption.byId(homeDiceThemeId);
+    return Container(
     width: compact ? 62 : 218,
     decoration: const BoxDecoration(
-      color: Color(0xFF151713),
+      color: Color(0xFF070A11),
       border: Border(right: BorderSide(color: _line)),
     ),
     child: Column(
@@ -2351,12 +2126,12 @@ class _NavigationRail extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const Icon(Icons.auto_awesome, color: _accent, size: 25),
+              SizedBox(width: 30, height: 30, child: Image.asset(selectedTheme.iconAsset)),
               if (!compact) ...[
                 const SizedBox(width: 10),
-                const Text(
-                  'MESA',
-                  style: TextStyle(
+                Text(
+                  'HOMEDICE',
+                  style: const TextStyle(
                     fontWeight: FontWeight.w900,
                     letterSpacing: 2,
                     fontSize: 16,
@@ -2370,7 +2145,7 @@ class _NavigationRail extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 14, 12, 10),
             child: Text(
-              'SUA MESA',
+              'CAMPANHA',
               style: TextStyle(
                 color: Colors.white38,
                 fontSize: 10,
@@ -2428,25 +2203,25 @@ class _NavigationRail extends StatelessWidget {
             margin: const EdgeInsets.all(14),
             padding: const EdgeInsets.all(13),
             decoration: BoxDecoration(
-              color: const Color(0xFF20241C),
+              color: const Color(0xFF0F1320),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF343C2C)),
+              border: Border.all(color: selectedTheme.primary.withValues(alpha: .35)),
             ),
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.tips_and_updates_outlined, color: _accent, size: 18),
+                Icon(Icons.auto_awesome, color: selectedTheme.primary, size: 18),
                 SizedBox(height: 8),
                 Text(
-                  'Dica da mesa',
+                  'CRISTAL ATIVO',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Arraste os tokens para mover seus personagens pelo mapa.',
+                  selectedTheme.name,
                   style: TextStyle(
                     fontSize: 11,
-                    color: Colors.white54,
+                    color: selectedTheme.primary,
                     height: 1.4,
                   ),
                 ),
@@ -2456,12 +2231,15 @@ class _NavigationRail extends StatelessWidget {
         _NavItem(
           icon: Icons.settings_outlined,
           label: 'Configurações',
+          active: selectedPage == 'settings',
           compact: compact,
+          onTap: () => onSelectPage('settings'),
         ),
         const SizedBox(height: 10),
       ],
     ),
-  );
+    );
+  }
 }
 
 class _SyndicateStandalonePage extends StatelessWidget {
@@ -2471,7 +2249,7 @@ class _SyndicateStandalonePage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: _bg,
         appBar: AppBar(
-          backgroundColor: const Color(0xFF151713),
+          backgroundColor: const Color(0xFF090B12),
           title: const Text('Sindicato · Criador de sistemas'),
         ),
         body: Padding(
@@ -2515,7 +2293,7 @@ class _PdfEditorSessionScreenState extends State<_PdfEditorSessionScreen> {
         Container(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
           decoration: const BoxDecoration(
-            color: Color(0xFF151713),
+            color: Color(0xFF070A11),
             border: Border(bottom: BorderSide(color: _line)),
           ),
           child: Row(
@@ -2608,7 +2386,9 @@ class _NavItem extends StatelessWidget {
       child: Container(
         height: 42,
         decoration: BoxDecoration(
-          color: active ? const Color(0xFF2B3422) : Colors.transparent,
+          color: active
+              ? Theme.of(context).colorScheme.primary.withValues(alpha: .14)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
         ),
         child: Row(
@@ -2621,7 +2401,7 @@ class _NavItem extends StatelessWidget {
               child: Icon(
                 icon,
                 size: 19,
-                color: active ? _accent : Colors.white54,
+                 color: active ? Theme.of(context).colorScheme.primary : Colors.white54,
               ),
             ),
             if (!compact)
@@ -3018,7 +2798,7 @@ class _MusicScreenState extends State<_MusicScreen> {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF2B3422),
+                  color: const Color(0xFF101522),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(Icons.graphic_eq_rounded, color: _accent),
@@ -3049,16 +2829,16 @@ class _MusicScreenState extends State<_MusicScreen> {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF20291A),
+                  color: const Color(0xFF0F1320),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFF3E4C2D)),
+                  border: Border.all(color: const Color(0xFF273044)),
                 ),
                 child: const Row(
                   children: [
                     Icon(Icons.sync, size: 14, color: _accent),
                     SizedBox(width: 6),
                     Text(
-                      'MESA SINCRONIZADA',
+                       'HOMEDICE SINCRONIZADO',
                       style: TextStyle(
                         fontSize: 9,
                         letterSpacing: .8,
@@ -3077,15 +2857,15 @@ class _MusicScreenState extends State<_MusicScreen> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: const Color(0xFF24231A),
+                color: const Color(0xFF0F1320),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFF51472D)),
+                border: Border.all(color: const Color(0xFF273044)),
               ),
               child: Row(
                 children: [
                   const Icon(
                     Icons.volume_up_outlined,
-                    color: Color(0xFFE5C77C),
+                     color: _accent,
                     size: 18,
                   ),
                   const SizedBox(width: 10),
@@ -3199,10 +2979,10 @@ class _MusicScreenState extends State<_MusicScreen> {
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF404B31), Color(0xFF25291F)],
+                colors: [Color(0xFF15213A), Color(0xFF0F1320)],
               ),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: const Color(0xFF586743)),
+              border: Border.all(color: const Color(0xFF273044)),
               boxShadow: const [
                 BoxShadow(
                   color: Color(0x33212A17),
@@ -3255,7 +3035,7 @@ class _MusicScreenState extends State<_MusicScreen> {
                 ? 1
                 : _duration.inMilliseconds.toDouble(),
             activeColor: _accent,
-            inactiveColor: const Color(0xFF3A3E36),
+            inactiveColor: const Color(0xFF252B3A),
             onChanged: widget.isMaster && activeTrack != null
                 ? (value) => setState(
                     () => _position = Duration(milliseconds: value.round()),
@@ -3306,7 +3086,7 @@ class _MusicScreenState extends State<_MusicScreen> {
                     : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: _accent,
-                  foregroundColor: const Color(0xFF1D2414),
+                  foregroundColor: const Color(0xFF061018),
                   shape: const CircleBorder(),
                   padding: EdgeInsets.zero,
                 ),
@@ -3352,7 +3132,7 @@ class _MusicScreenState extends State<_MusicScreen> {
                   _player.setVolume(value);
                 },
                 activeColor: Colors.white70,
-                inactiveColor: const Color(0xFF3A3E36),
+                inactiveColor: const Color(0xFF252B3A),
               ),
             ),
             const Icon(
@@ -3407,7 +3187,7 @@ class _MusicScreenState extends State<_MusicScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF252921),
+                  color: const Color(0xFF151B2E),
                   borderRadius: BorderRadius.circular(7),
                 ),
                 child: Text(
@@ -3436,7 +3216,7 @@ class _MusicScreenState extends State<_MusicScreen> {
                 label: Text(_uploading ? 'Enviando MP3…' : 'Adicionar MP3'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: _accent,
-                  side: const BorderSide(color: Color(0xFF485339)),
+                  side: const BorderSide(color: Color(0xFF273044)),
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
@@ -3511,12 +3291,12 @@ class _MusicScreenState extends State<_MusicScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: selected
-                              ? const Color(0xFF283020)
+                              ? const Color(0xFF10233A)
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: selected
-                                ? const Color(0xFF465336)
+                                ? const Color(0xFF2F5970)
                                 : Colors.transparent,
                           ),
                         ),
@@ -3527,8 +3307,8 @@ class _MusicScreenState extends State<_MusicScreen> {
                               height: 34,
                               decoration: BoxDecoration(
                                 color: active
-                                    ? const Color(0xFF3A482B)
-                                    : const Color(0xFF252821),
+                                    ? const Color(0xFF101E32)
+                                    : const Color(0xFF111522),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Icon(
@@ -3605,7 +3385,9 @@ class _TopBar extends StatelessWidget {
   final int members;
   final VoidCallback onLeave;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Container(
     height: 72,
     padding: const EdgeInsets.symmetric(horizontal: 22),
     decoration: const BoxDecoration(
@@ -3640,14 +3422,14 @@ class _TopBar extends StatelessWidget {
           height: 36,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFF272D21),
+            color: const Color(0xFF101522),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF46513A)),
+            border: Border.all(color: const Color(0xFF273044)),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(isMaster ? Icons.shield_outlined : Icons.person_outline, color: _accent, size: 17),
+            Icon(isMaster ? Icons.shield_outlined : Icons.person_outline, color: accent, size: 17),
             const SizedBox(width: 7),
-            Text(isMaster ? 'MESTRE' : 'JOGADOR', style: const TextStyle(fontSize: 10, letterSpacing: .8, color: _accent, fontWeight: FontWeight.bold)),
+            Text(isMaster ? 'MESTRE' : 'JOGADOR', style: TextStyle(fontSize: 10, letterSpacing: .8, color: accent, fontWeight: FontWeight.bold)),
           ]),
         ),
         if (MediaQuery.sizeOf(context).width > 820) ...[
@@ -3671,7 +3453,7 @@ class _TopBar extends StatelessWidget {
               },
               icon: const Icon(Icons.link, size: 15),
               label: Text(inviteCode, style: const TextStyle(fontSize: 10, letterSpacing: 1.1)),
-              style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE9D8B2), side: const BorderSide(color: _line)),
+              style: OutlinedButton.styleFrom(foregroundColor: accent, side: const BorderSide(color: _line)),
             ),
           ),
         const SizedBox(width: 10),
@@ -3680,14 +3462,15 @@ class _TopBar extends StatelessWidget {
           height: 34,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: const Color(0xFF42352A),
+            color: const Color(0xFF101522),
             borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: accent.withValues(alpha: .4)),
           ),
           child: Text(
             displayName.isEmpty ? '?' : displayName.substring(0, 1).toUpperCase(),
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.bold,
-              color: Color(0xFFE4B47B),
+              color: accent,
             ),
           ),
         ),
@@ -3699,7 +3482,8 @@ class _TopBar extends StatelessWidget {
         ),
       ],
     ),
-  );
+    );
+  }
 }
 
 class _Board extends StatefulWidget {
@@ -3797,12 +3581,12 @@ class _BoardState extends State<_Board> {
     showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          backgroundColor: const Color(0xFF191C18),
+           backgroundColor: _panel,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(character.name, style: const TextStyle(color: Color(0xFFE9D8B2))),
+               Text(character.name, style: TextStyle(color: Theme.of(context).colorScheme.primary)),
               const SizedBox(height: 3),
               Text('${character.system} · ${_kindLabel(character.kind)}', style: const TextStyle(fontSize: 12, color: Colors.white54)),
             ],
@@ -3839,7 +3623,7 @@ class _BoardState extends State<_Board> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF191C18),
+         backgroundColor: _panel,
         title: Row(children: [
           Icon(inventory ? Icons.backpack_outlined : Icons.accessibility_new, color: _accent),
           const SizedBox(width: 9),
@@ -4642,7 +4426,7 @@ class _BoardState extends State<_Board> {
       required VoidCallback onTap, bool prominent = false}) => Tooltip(
     message: tooltip,
     child: Material(
-      color: prominent ? const Color(0xFF29321F) : const Color(0xFF171A16),
+      color: prominent ? const Color(0xFF101522) : const Color(0xFF070A11),
       shape: const CircleBorder(),
       elevation: 8,
       shadowColor: Colors.black87,
@@ -4929,7 +4713,7 @@ class _BoardState extends State<_Board> {
                   borderRadius: BorderRadius.circular(14),
                   child: Stack(
                   children: [
-                    const Positioned.fill(child: ColoredBox(color: Color(0xFF171A16))),
+                    const Positioned.fill(child: ColoredBox(color: Color(0xFF070A11))),
                     Positioned.fill(
                       child: ClipRect(
                         child: GestureDetector(
@@ -4963,7 +4747,7 @@ class _BoardState extends State<_Board> {
                                         '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets/$backgroundAssetId',
                                         headers: {'Authorization': 'Bearer ${widget.token}'},
                                         fit: BoxFit.contain,
-                                        errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF242820)),
+                                        errorBuilder: (context, error, stackTrace) => const ColoredBox(color: Color(0xFF0F1320)),
                                       ),
                                     )
                                   else
@@ -4973,7 +4757,7 @@ class _BoardState extends State<_Board> {
                                           gradient: RadialGradient(
                                             center: Alignment(-.25, -.3),
                                             radius: 1.25,
-                                            colors: [Color(0xFF454333), Color(0xFF28291F), Color(0xFF1D211C)],
+                                             colors: [Color(0xFF15213A), Color(0xFF0F1320), Color(0xFF090B12)],
                                           ),
                                         ),
                                       ),
@@ -5298,7 +5082,7 @@ class _GridResolutionDialogState extends State<_GridResolutionDialog> {
               : null,
           style: FilledButton.styleFrom(
             backgroundColor: _accent,
-            foregroundColor: const Color(0xFF1D2414),
+            foregroundColor: const Color(0xFF061018),
           ),
           child: const Text('Aplicar'),
         ),
@@ -5442,7 +5226,7 @@ class _ScenarioImportDialogState extends State<_ScenarioImportDialog> {
               : null,
           style: FilledButton.styleFrom(
             backgroundColor: _accent,
-            foregroundColor: const Color(0xFF1D2414),
+            foregroundColor: const Color(0xFF061018),
           ),
           child: const Text('Importar'),
         ),
@@ -5679,7 +5463,7 @@ class _ScenarioCardState extends State<_ScenarioCard> {
         borderRadius: BorderRadius.circular(11),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF10120F),
+            color: const Color(0xFF090B12),
             border: Border.all(
               color: widget.isActive ? _accent : _line,
               width: widget.isActive ? 2 : 1,
@@ -5966,7 +5750,7 @@ class _MapToken extends StatelessWidget {
           decoration: BoxDecoration(
             color: character.color,
             shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFE9D8B2), width: 2),
+             border: Border.all(color: _accent, width: 2),
             boxShadow: [
               BoxShadow(
                 color: character.color.withValues(alpha: .38),
@@ -6040,7 +5824,7 @@ class _RightPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: const BoxDecoration(
-      color: Color(0xFF151713),
+      color: Color(0xFF070A11),
       border: Border(left: BorderSide(color: _line)),
     ),
     child: compact
@@ -6169,7 +5953,7 @@ class _CharacterList extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: ratio,
                         minHeight: 4,
-                        backgroundColor: const Color(0xFF343832),
+                        backgroundColor: const Color(0xFF252B3A),
                         color: ratio < .35 ? const Color(0xFFE27D6F) : _accent,
                       ),
                     ),
@@ -6231,9 +6015,9 @@ class _DicePanelState extends State<_DicePanel> {
               margin: const EdgeInsets.only(bottom: 7),
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFF22291B),
+                color: const Color(0xFF0F1320),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFF465135)),
+                border: Border.all(color: const Color(0xFF273044)),
               ),
               child: Row(
                 children: [
@@ -6290,7 +6074,7 @@ class _DicePanelState extends State<_DicePanel> {
                 height: 25,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF252921),
+                  color: const Color(0xFF151B2E),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -6328,9 +6112,9 @@ class _DicePanelState extends State<_DicePanel> {
                 labelStyle: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: selected ? const Color(0xFF1D2414) : Colors.white70,
+                  color: selected ? const Color(0xFF061018) : Colors.white70,
                 ),
-                backgroundColor: const Color(0xFF20231E),
+                backgroundColor: const Color(0xFF111522),
                 selectedColor: _accent,
                 side: BorderSide(color: selected ? _accent : _line),
                 onSelected: (_) => setState(() => _selectedSides = sides),
@@ -6359,7 +6143,7 @@ class _DicePanelState extends State<_DicePanel> {
               ),
               style: FilledButton.styleFrom(
                 backgroundColor: _accent,
-                foregroundColor: const Color(0xFF1D2414),
+                foregroundColor: const Color(0xFF061018),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -6429,7 +6213,7 @@ class _BottomBar extends StatelessWidget {
     height: 34,
     padding: const EdgeInsets.symmetric(horizontal: 19),
     decoration: const BoxDecoration(
-      color: Color(0xFF151713),
+      color: Color(0xFF070A11),
       border: Border(top: BorderSide(color: _line)),
     ),
     child: const Row(

@@ -5,7 +5,7 @@ import 'dart:js_util' as js_util;
 
 import 'package:flutter/material.dart';
 
-const _diceGreen = Color(0xFFC8F169);
+const _diceGreen = Color(0xFF00D2FF);
 
 void playDiceRollSound() {
   try {
@@ -235,7 +235,7 @@ class _DiceRollerDockState extends State<DiceRollerDock> {
                 ),
                 const _Divider(),
                 IconButton(
-                  tooltip: 'Limpar mesa',
+                  tooltip: 'Limpar rolagens',
                   onPressed: _clearTray,
                   icon: const Icon(Icons.refresh_rounded, size: 20),
                 ),

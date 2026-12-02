@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
-const _diceGreen = Color(0xFFC8F169);
+const _diceGreen = Color(0xFF00D2FF);
 final AudioPlayer _diceSoundPlayer = AudioPlayer();
 final Uint8List _diceSoundWave = _makeDiceSoundWave();
 
@@ -453,7 +453,7 @@ class _DockButton extends StatelessWidget {
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w900,
-            color: selected ? const Color(0xFF1D2414) : Colors.white70,
+            color: selected ? const Color(0xFF061018) : Colors.white70,
           ),
         ),
       ),

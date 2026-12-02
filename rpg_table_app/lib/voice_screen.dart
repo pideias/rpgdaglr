@@ -7,9 +7,9 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-const _voiceAccent = Color(0xFFC8F169);
-const _voicePanel = Color(0xFF191C18);
-const _voiceLine = Color(0xFF2A2E28);
+const _voiceAccent = Color(0xFF00D2FF);
+const _voicePanel = Color(0xFF0F1320);
+const _voiceLine = Color(0xFF252B3A);
 
 class VoiceScreen extends StatefulWidget {
   const VoiceScreen({super.key, required this.apiBase, required this.campaignId, required this.token, required this.displayName});
@@ -356,11 +356,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xFF2B3422), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.headset_mic_outlined, color: _voiceAccent)),
+            Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xFF101522), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.headset_mic_outlined, color: _voiceAccent)),
             const SizedBox(width: 12),
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Voz da sessão', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-              SizedBox(height: 3), Text('Chamada P2P entre os jogadores da mesa.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+              SizedBox(height: 3), Text('Chamada P2P da campanha.', style: TextStyle(fontSize: 11, color: Colors.white54)),
             ])),
             _VoiceStatusBadge(status: _status, connected: _connected),
           ]),
@@ -400,7 +400,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('SUA CONEXÃO', style: TextStyle(fontSize: 10, letterSpacing: 1.1, color: Colors.white54, fontWeight: FontWeight.bold)),
           const Spacer(),
-          Center(child: Container(width: 92, height: 92, decoration: BoxDecoration(color: _connected ? const Color(0xFF2B3422) : const Color(0xFF242720), shape: BoxShape.circle, border: Border.all(color: _connected ? _voiceAccent : _voiceLine, width: 2)), child: Icon(_connected ? (_muted ? Icons.mic_off_rounded : Icons.mic_rounded) : Icons.headset_mic_outlined, size: 40, color: _connected && !_muted ? _voiceAccent : Colors.white54))),
+          Center(child: Container(width: 92, height: 92, decoration: BoxDecoration(color: _connected ? const Color(0xFF101522) : const Color(0xFF0A0D15), shape: BoxShape.circle, border: Border.all(color: _connected ? _voiceAccent : _voiceLine, width: 2)), child: Icon(_connected ? (_muted ? Icons.mic_off_rounded : Icons.mic_rounded) : Icons.headset_mic_outlined, size: 40, color: _connected && !_muted ? _voiceAccent : Colors.white54))),
           const SizedBox(height: 17),
           Center(child: Text(widget.displayName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
           const SizedBox(height: 5),
@@ -411,7 +411,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
               onPressed: _connecting ? null : _connected ? _toggleMute : _connect,
               icon: _connecting ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(_connected ? (_muted ? Icons.mic_off_rounded : Icons.mic_rounded) : Icons.call_rounded, size: 17),
               label: Text(_connecting ? 'Conectando…' : _connected ? (_muted ? 'Ativar microfone' : 'Silenciar microfone') : 'Entrar na chamada'),
-              style: FilledButton.styleFrom(backgroundColor: _connected && !_muted ? const Color(0xFF353B2D) : _voiceAccent, foregroundColor: _connected && !_muted ? Colors.white : const Color(0xFF1D2414), padding: const EdgeInsets.symmetric(vertical: 13)),
+              style: FilledButton.styleFrom(backgroundColor: _connected && !_muted ? const Color(0xFF101522) : _voiceAccent, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13)),
             )),
             if (_connected || _connecting) ...[
               const SizedBox(width: 8),
@@ -432,7 +432,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
           ])),
           const Divider(height: 1, color: _voiceLine),
           Expanded(child: !_connected
-              ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('Entre na chamada para conversar com a mesa.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Colors.white54))))
+              ? const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('Entre na chamada para conversar com o grupo.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Colors.white54))))
               : ListView(padding: const EdgeInsets.all(12), children: [
                   _participantRow(widget.displayName, local: true, muted: _muted, connected: true),
                   ..._peers.values.map((peer) => _participantRow(peer.name, local: false, muted: peer.muted, connected: peer.connected)),
@@ -460,7 +460,7 @@ class _VoiceStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-        decoration: BoxDecoration(color: connected ? const Color(0xFF20291A) : const Color(0xFF22241F), borderRadius: BorderRadius.circular(8), border: Border.all(color: connected ? const Color(0xFF3E4C2D) : _voiceLine)),
+        decoration: BoxDecoration(color: connected ? const Color(0xFF101522) : const Color(0xFF0F1320), borderRadius: BorderRadius.circular(8), border: Border.all(color: connected ? const Color(0xFF273044) : _voiceLine)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.circle, size: 7, color: connected ? _voiceAccent : Colors.white30), const SizedBox(width: 6), Text(status.toUpperCase(), style: const TextStyle(fontSize: 8, letterSpacing: .6, color: Colors.white70))]),
       );
 }

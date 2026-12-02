@@ -11,6 +11,14 @@ public sealed record JoinCampaignRequest(string InviteCode, string PlayerName);
 
 public sealed record MasterCampaignLoginRequest(string InviteCode, string Password);
 
+public sealed record CreateHomeDiceAccountRequest(string Email, string DisplayName, string Password);
+
+public sealed record HomeDiceAccountLoginRequest(string Email, string Password);
+
+public sealed record HomeDiceAccountSessionDto(string Token, string AccountId, string Email, string DisplayName);
+
+public sealed record HomeDiceAccountDto(string AccountId, string Email, string DisplayName);
+
 public sealed record CampaignAccessDto(
     string Token,
     string CampaignId,

@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:image/image.dart' as image;
 
-const _cropAccent = Color(0xFFC8F169);
+const _cropAccent = Color(0xFF00D2FF);
 
 Future<Uint8List?> showTokenCropDialog(
   BuildContext context,
@@ -147,7 +147,7 @@ class _TokenCropDialogState extends State<_TokenCropDialog> {
     final imageWidth = aspect >= 1 ? side * aspect : side;
     final imageHeight = aspect >= 1 ? side : side / aspect;
     return AlertDialog(
-      backgroundColor: const Color(0xFF191C18),
+      backgroundColor: const Color(0xFF0F1320),
       title: const Text('Recortar token'),
       content: SizedBox(
         width: side + 20,
@@ -226,7 +226,7 @@ class _TokenCropDialogState extends State<_TokenCropDialog> {
           label: Text(_cropping ? 'Recortando…' : 'Usar token'),
           style: FilledButton.styleFrom(
             backgroundColor: _cropAccent,
-            foregroundColor: const Color(0xFF1D2414),
+            foregroundColor: const Color(0xFF061018),
           ),
         ),
       ],

@@ -24,6 +24,7 @@ RpgTable.Api/App_Data/campaigns/
 RpgTable.Api/App_Data/campaign-documents/
 RpgTable.Api/App_Data/campaign-music/
 RpgTable.Api/App_Data/addam-images/
+RpgTable.Api/App_Data/accounts/
 
 # OS files
 Thumbs.db

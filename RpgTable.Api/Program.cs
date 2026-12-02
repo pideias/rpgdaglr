@@ -9,6 +9,7 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DemoSessionStore>();
 builder.Services.AddSingleton<CampaignAccessStore>();
+builder.Services.AddSingleton<HomeDiceAccountStore>();
 builder.Services.AddSingleton<CampaignDocumentsStore>();
 builder.Services.AddSingleton<CampaignNotebookStore>();
 builder.Services.AddSingleton<CampaignDocumentsRealtimeHub>();

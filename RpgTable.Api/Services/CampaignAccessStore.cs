@@ -29,7 +29,8 @@ public sealed class CampaignAccessStore
         _campaigns = ReadCampaigns();
     }
 
-    public (bool Success, string? Error, CampaignAccessDto? Access) Create(CreateCampaignRequest request)
+    public (bool Success, string? Error, CampaignAccessDto? Access) Create(
+        CreateCampaignRequest request, string? accountId = null)
     {
         var name = Clean(request.Name, 100);
         var masterName = Clean(request.MasterName, 60);
@@ -77,6 +78,7 @@ public sealed class CampaignAccessStore
                         Id = Guid.NewGuid().ToString("N"),
                         DisplayName = masterName,
                         Role = "Mestre",
+                        AccountId = accountId,
                         JoinedAt = DateTimeOffset.UtcNow,
                     },
                 ],
@@ -93,7 +95,8 @@ public sealed class CampaignAccessStore
         }
     }
 
-    public (bool Success, string? Error, CampaignAccessDto? Access) Join(JoinCampaignRequest request)
+    public (bool Success, string? Error, CampaignAccessDto? Access) Join(
+        JoinCampaignRequest request, string? accountId = null)
     {
         var inviteCode = Clean(request.InviteCode, 12).ToUpperInvariant();
         var playerName = Clean(request.PlayerName, 60);
@@ -105,6 +108,16 @@ public sealed class CampaignAccessStore
             var campaign = _campaigns.FirstOrDefault(item =>
                 string.Equals(item.InviteCode, inviteCode, StringComparison.OrdinalIgnoreCase));
             if (campaign is null) return (false, "Não encontrei uma campanha com esse código.", null);
+            if (!string.IsNullOrWhiteSpace(accountId))
+            {
+                var existingMember = campaign.Members.FirstOrDefault(member => member.AccountId == accountId);
+                if (existingMember is not null)
+                {
+                    var existingToken = IssueToken(campaign, existingMember);
+                    Persist();
+                    return (true, null, ToAccess(campaign, existingMember, existingToken));
+                }
+            }
             if (campaign.Members.Any(member => string.Equals(member.DisplayName, playerName, StringComparison.OrdinalIgnoreCase)))
                 return (false, "Esse nome já está sendo usado nesta campanha. Escolha outro.", null);
             if (campaign.Members.Count >= 32) return (false, "A campanha já atingiu o limite de 32 participantes.", null);
@@ -114,6 +127,7 @@ public sealed class CampaignAccessStore
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = playerName,
                 Role = "Jogador",
+                AccountId = accountId,
                 JoinedAt = DateTimeOffset.UtcNow,
             };
             var token = IssueToken(campaign, member);
@@ -124,7 +138,8 @@ public sealed class CampaignAccessStore
         }
     }
 
-    public (bool Success, string? Error, CampaignAccessDto? Access) LoginMaster(MasterCampaignLoginRequest request)
+    public (bool Success, string? Error, CampaignAccessDto? Access) LoginMaster(
+        MasterCampaignLoginRequest request, string? accountId = null)
     {
         var inviteCode = Clean(request.InviteCode, 12).ToUpperInvariant();
         lock (_gate)
@@ -137,9 +152,27 @@ public sealed class CampaignAccessStore
             if (master is null || !VerifyPassword(request.Password, campaign.PasswordSalt, campaign.PasswordHash))
                 return (false, "Código ou senha inválidos.", null);
 
+            if (!string.IsNullOrWhiteSpace(accountId)) master.AccountId = accountId;
             var token = IssueToken(campaign, master);
             Persist();
             return (true, null, ToAccess(campaign, master, token));
+        }
+    }
+
+    public IReadOnlyList<CampaignAccessDto> GetAccountCampaigns(string accountId)
+    {
+        lock (_gate)
+        {
+            var result = new List<CampaignAccessDto>();
+            foreach (var campaign in _campaigns.OrderByDescending(item => item.CreatedAt))
+            {
+                var member = campaign.Members.FirstOrDefault(item => item.AccountId == accountId);
+                if (member is null) continue;
+                var token = IssueToken(campaign, member);
+                result.Add(ToAccess(campaign, member, token));
+            }
+            if (result.Count > 0) Persist();
+            return result;
         }
     }
 
@@ -688,6 +721,7 @@ public sealed class CampaignAccessStore
         public string Id { get; init; } = string.Empty;
         public string DisplayName { get; init; } = string.Empty;
         public string Role { get; init; } = string.Empty;
+        public string? AccountId { get; set; }
         public DateTimeOffset JoinedAt { get; init; }
     }
 

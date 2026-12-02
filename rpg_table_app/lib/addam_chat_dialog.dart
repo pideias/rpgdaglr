@@ -9,8 +9,12 @@ import 'package:image/image.dart' as img;
 
 import 'campaign_access_screen.dart';
 
-const _addamAccent = Color(0xFFC8F169);
-const _addamPanel = Color(0xFF191C18);
+const _addamAccent = Color(0xFF00D2FF);
+const _addamPanel = Color(0xFF0F1320);
+const bool addamEnabled = bool.fromEnvironment(
+  'ADDAM_ENABLED',
+  defaultValue: false,
+);
 
 class _AddamImage {
   const _AddamImage({
@@ -37,7 +41,12 @@ class _AddamImage {
 }
 
 class _AddamMessage {
-  _AddamMessage(this.role, this.content, {this.image, this.pendingImage = false});
+  _AddamMessage(
+    this.role,
+    this.content, {
+    this.image,
+    this.pendingImage = false,
+  });
   final String role;
   final String content;
   final _AddamImage? image;
@@ -70,6 +79,7 @@ Future<void> showAddamChat(
     access: access,
     gameSystem: gameSystem,
     onCharacterCreated: onCharacterCreated,
+    enabled: addamEnabled,
   ),
 );
 
@@ -79,11 +89,13 @@ class _AddamChatDialog extends StatefulWidget {
     required this.access,
     required this.gameSystem,
     required this.onCharacterCreated,
+    required this.enabled,
   });
   final String apiBase;
   final CampaignAccess access;
   final String gameSystem;
   final Future<void> Function() onCharacterCreated;
+  final bool enabled;
 
   @override
   State<_AddamChatDialog> createState() => _AddamChatDialogState();
@@ -92,18 +104,21 @@ class _AddamChatDialog extends StatefulWidget {
 class _AddamChatDialogState extends State<_AddamChatDialog> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  final List<_AddamMessage> _messages = [
-    _AddamMessage(
-      'assistant',
-      'Olá! Sou o Addam. Posso ajudar com personagens, NPCs e criaturas. Peça para criar uma ficha; '
-          'se também pedir para colocar no mapa, preparo o retrato e posiciono o token. No modo Imagem, descreva a cena que quer ver.',
-    ),
-  ];
-  List<String> _suggestions = const [
-    'Me ajude a criar um personagem',
-    'Crie um conceito de NPC',
-    'Pinte o vilão da campanha',
-  ];
+  final List<_AddamMessage> _messages = addamEnabled
+      ? [
+          _AddamMessage(
+            'assistant',
+            'Olá! Sou o Addam. Posso ajudar com personagens, NPCs e criaturas.',
+          ),
+        ]
+      : [];
+  List<String> _suggestions = addamEnabled
+      ? const [
+          'Me ajude a criar um personagem',
+          'Crie um conceito de NPC',
+          'Pinte o vilão da campanha',
+        ]
+      : const [];
   bool _sending = false;
   bool _imageMode = false;
   _ImageSize _imageSize = _imageSizes.first;
@@ -127,6 +142,7 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
   }
 
   Future<void> _send([String? suggested]) async {
+    if (!widget.enabled) return;
     final text = (suggested ?? _input.text).trim();
     if (text.isEmpty || _sending) return;
     if (_imageMode) {
@@ -199,18 +215,26 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
     return hasCreationVerb && hasCharacterSubject;
   }
 
-  Future<void> _createCharacterFromRequest(String description, {required bool spawn}) async {
+  Future<void> _createCharacterFromRequest(
+    String description, {
+    required bool spawn,
+  }) async {
+    if (!widget.enabled) return;
     _input.clear();
     final index = _messages.length + 1;
     setState(() {
       _sending = true;
       _error = null;
       _messages.add(_AddamMessage('user', description));
-      _messages.add(_AddamMessage(
-        'assistant',
-        spawn ? 'Preparando a ficha e o retrato do token…' : 'Preparando a ficha…',
-        pendingImage: spawn,
-      ));
+      _messages.add(
+        _AddamMessage(
+          'assistant',
+          spawn
+              ? 'Preparando a ficha e o retrato do token…'
+              : 'Preparando a ficha…',
+          pendingImage: spawn,
+        ),
+      );
     });
     _jumpToBottom();
     try {
@@ -223,12 +247,15 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
           .timeout(const Duration(seconds: 90));
       final draft = _decode(draftResponse);
       if (draftResponse.statusCode >= 400) {
-        throw Exception(draft['error'] ?? 'O Addam não conseguiu preparar a ficha.');
+        throw Exception(
+          draft['error'] ?? 'O Addam não conseguiu preparar a ficha.',
+        );
       }
 
       String? tokenImage;
       if (spawn) {
-        final visualDescription = (draft['visualDescription'] as String? ?? '').trim();
+        final visualDescription = (draft['visualDescription'] as String? ?? '')
+            .trim();
         final portraitSubject = visualDescription.isEmpty
             ? 'a faithful portrait of the character exactly as described by the user'
             : visualDescription;
@@ -238,14 +265,20 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
             .post(
               Uri.parse('$_route/image'),
               headers: {..._authHeaders, 'Content-Type': 'application/json'},
-              body: jsonEncode({'prompt': imagePrompt, 'width': 768, 'height': 1024}),
+              body: jsonEncode({
+                'prompt': imagePrompt,
+                'width': 768,
+                'height': 1024,
+              }),
             )
             .timeout(const Duration(seconds: 150));
         final imageResult = _decode(imageResponse);
         if (imageResponse.statusCode >= 400) {
           final retry = (imageResult['retryAfterSeconds'] as num?)?.toInt();
           if (retry != null && retry > 0) _startCooldown(retry);
-          throw Exception(imageResult['error'] ?? 'Não consegui gerar o retrato do token.');
+          throw Exception(
+            imageResult['error'] ?? 'Não consegui gerar o retrato do token.',
+          );
         }
         tokenImage = await _downloadTokenImage(imageResult['id'] as String);
       }
@@ -258,7 +291,9 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
       };
       final rawFields = draft['fields'];
       final fields = rawFields is Map
-          ? rawFields.map((key, value) => MapEntry(key.toString(), value.toString()))
+          ? rawFields.map(
+              (key, value) => MapEntry(key.toString(), value.toString()),
+            )
           : <String, String>{};
       final characterRequest = <String, dynamic>{
         'name': name,
@@ -277,7 +312,9 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
       };
       final createResponse = await http
           .post(
-            Uri.parse('${widget.apiBase}/campaigns/${widget.access.campaignId}/characters'),
+            Uri.parse(
+              '${widget.apiBase}/campaigns/${widget.access.campaignId}/characters',
+            ),
             headers: {..._authHeaders, 'Content-Type': 'application/json'},
             body: jsonEncode(characterRequest),
           )
@@ -301,7 +338,10 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
       if (!mounted) return;
       final message = error.toString().replaceFirst('Exception: ', '');
       setState(() {
-        _messages[index] = _AddamMessage('assistant', 'Não consegui concluir a criação: $message');
+        _messages[index] = _AddamMessage(
+          'assistant',
+          'Não consegui concluir a criação: $message',
+        );
       });
       _jumpToBottom();
     } finally {
@@ -310,11 +350,18 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
   }
 
   Future<String> _downloadTokenImage(String imageId) async {
-    final response = await http.get(Uri.parse(_imageUrl(imageId)), headers: _authHeaders);
-    if (response.statusCode >= 400) throw Exception('Não consegui baixar o retrato gerado.');
+    final response = await http.get(
+      Uri.parse(_imageUrl(imageId)),
+      headers: _authHeaders,
+    );
+    if (response.statusCode >= 400)
+      throw Exception('Não consegui baixar o retrato gerado.');
     final decoded = img.decodeImage(response.bodyBytes);
-    if (decoded == null) throw Exception('O serviço de imagens retornou um formato inválido.');
-    final side = decoded.width < decoded.height ? decoded.width : decoded.height;
+    if (decoded == null)
+      throw Exception('O serviço de imagens retornou um formato inválido.');
+    final side = decoded.width < decoded.height
+        ? decoded.width
+        : decoded.height;
     final cropped = img.copyCrop(
       decoded,
       x: (decoded.width - side) ~/ 2,
@@ -324,11 +371,13 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
     );
     final token = img.copyResize(cropped, width: 256, height: 256);
     final png = Uint8List.fromList(img.encodePng(token));
-    if (png.length > 2 * 1024 * 1024) throw Exception('O retrato ficou grande demais para usar como token.');
+    if (png.length > 2 * 1024 * 1024)
+      throw Exception('O retrato ficou grande demais para usar como token.');
     return base64Encode(png);
   }
 
   Future<void> _generateImage(String prompt) async {
+    if (!widget.enabled) return;
     _input.clear();
     final index = _messages.length + 1;
     setState(() {
@@ -474,10 +523,7 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
                     image.prompt,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Colors.white60,
-                    ),
+                    style: const TextStyle(fontSize: 11, color: Colors.white60),
                   ),
                 ),
                 IconButton(
@@ -501,14 +547,17 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
     ),
   );
 
-  Future<void> _openGallery() => showDialog<void>(
-    context: context,
-    builder: (_) => _AddamGalleryDialog(
-      apiBase: widget.apiBase,
-      access: widget.access,
-      onPreview: _previewImage,
-    ),
-  );
+  Future<void> _openGallery() async {
+    if (!widget.enabled) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _AddamGalleryDialog(
+        apiBase: widget.apiBase,
+        access: widget.access,
+        onPreview: _previewImage,
+      ),
+    );
+  }
 
   void _jumpToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -523,11 +572,11 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
 
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: const Color(0xFF11130F),
+    backgroundColor: _addamPanel,
     insetPadding: const EdgeInsets.all(18),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFF414B32)),
+      side: const BorderSide(color: Color(0xFF273044)),
     ),
     child: SizedBox(
       width: 620,
@@ -542,7 +591,7 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF273020),
+                    color: const Color(0xFF101522),
                     borderRadius: BorderRadius.circular(11),
                   ),
                   child: const Icon(Icons.auto_awesome, color: _addamAccent),
@@ -553,10 +602,10 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Addam · conselheiro da mesa',
+                        'Addam · conselheiro HomeDice',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFFE9D8B2),
+                          color: Color(0xFFF3F6FF),
                         ),
                       ),
                       Text(
@@ -573,7 +622,7 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
                 ),
                 IconButton(
                   tooltip: 'Galeria da campanha',
-                  onPressed: _openGallery,
+                  onPressed: widget.enabled ? _openGallery : null,
                   icon: const Icon(
                     Icons.photo_library_outlined,
                     color: Colors.white60,
@@ -587,22 +636,33 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
               ],
             ),
           ),
-          const Divider(height: 1, color: Color(0xFF2A2E28)),
+          const Divider(height: 1, color: Color(0xFF252B3A)),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
-            color: const Color(0xFF20241C),
-            child: const Text(
-              'Imagens são geradas pelo Pollinations (serviço externo, grátis) e ficam salvas nesta campanha.',
-              style: TextStyle(fontSize: 10, color: Colors.white60),
+            color: widget.enabled
+                ? _addamAccent.withValues(alpha: .08)
+                : const Color(0xFF221A2A),
+            child: Text(
+              widget.enabled
+                  ? 'Imagens geradas para esta campanha ficam na galeria HomeDice.'
+                  : 'Addam está desativado durante a fase de testes. Chat, criação assistida e imagens estão indisponíveis.',
+              style: TextStyle(
+                fontSize: 10,
+                color: widget.enabled
+                    ? Colors.white60
+                    : const Color(0xFFE6C9FF),
+                fontWeight: widget.enabled
+                    ? FontWeight.normal
+                    : FontWeight.w700,
+              ),
             ),
           ),
           Expanded(
             child: ListView.builder(
               controller: _scroll,
               padding: const EdgeInsets.all(16),
-              itemCount:
-                  _messages.length + (_sending && !_imageMode ? 1 : 0),
+              itemCount: _messages.length + (_sending && !_imageMode ? 1 : 0),
               itemBuilder: (context, index) {
                 if (_sending && !_imageMode && index == _messages.length) {
                   return const Align(
@@ -653,10 +713,13 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
                             suggestion,
                             style: const TextStyle(fontSize: 10),
                           ),
-                          onPressed: _sending || (_imageMode && _cooldownLeft > 0)
+                          onPressed:
+                              !widget.enabled ||
+                                  _sending ||
+                                  (_imageMode && _cooldownLeft > 0)
                               ? null
                               : () => _send(suggestion),
-                          side: const BorderSide(color: Color(0xFF3B4630)),
+                          side: const BorderSide(color: Color(0xFF273044)),
                           backgroundColor: _addamPanel,
                         ),
                       ),
@@ -671,23 +734,26 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
               children: [
                 Expanded(
                   child: TextField(
+                    enabled: widget.enabled,
                     controller: _input,
                     minLines: 1,
                     maxLines: 4,
                     onSubmitted: (_) => _send(),
                     decoration: InputDecoration(
-                      hintText: _imageMode
+                      hintText: !widget.enabled
+                          ? 'Addam desativado nesta fase de testes'
+                          : _imageMode
                           ? 'Descreva a cena que o Addam deve pintar…'
                           : 'Peça uma ideia para a campanha…',
                       filled: true,
                       fillColor: _addamPanel,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(11),
-                        borderSide: const BorderSide(color: Color(0xFF3A4035)),
+                        borderSide: const BorderSide(color: Color(0xFF273044)),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(11),
-                        borderSide: const BorderSide(color: Color(0xFF3A4035)),
+                        borderSide: const BorderSide(color: Color(0xFF273044)),
                       ),
                     ),
                   ),
@@ -695,13 +761,15 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
                 const SizedBox(width: 8),
                 IconButton.filled(
                   tooltip: _imageMode ? 'Gerar imagem' : 'Enviar',
-                  onPressed: _sending || _cooldownLeft > 0 ? null : _send,
+                  onPressed: !widget.enabled || _sending || _cooldownLeft > 0
+                      ? null
+                      : _send,
                   icon: Icon(
                     _imageMode ? Icons.brush_outlined : Icons.send_rounded,
                   ),
                   style: IconButton.styleFrom(
                     backgroundColor: _addamAccent,
-                    foregroundColor: const Color(0xFF1D2414),
+                    foregroundColor: const Color(0xFF061018),
                   ),
                 ),
               ],
@@ -727,10 +795,7 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
         if (_imageMode && _cooldownLeft > 0)
           Text(
             'Aguarde ${_cooldownLeft}s',
-            style: const TextStyle(
-              fontSize: 10,
-              color: Color(0xFFFFD08A),
-            ),
+            style: const TextStyle(fontSize: 10, color: Color(0xFFFFD08A)),
           )
         else if (_imageMode)
           DropdownButtonHideUnderline(
@@ -746,13 +811,11 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
               ),
               items: _imageSizes
                   .map(
-                    (size) => DropdownMenuItem(
-                      value: size,
-                      child: Text(size.label),
-                    ),
+                    (size) =>
+                        DropdownMenuItem(value: size, child: Text(size.label)),
                   )
                   .toList(),
-              onChanged: _sending
+              onChanged: !widget.enabled || _sending
                   ? null
                   : (size) {
                       if (size != null) setState(() => _imageSize = size);
@@ -769,25 +832,21 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
     bool selected,
     VoidCallback onTap,
   ) => InkWell(
-    onTap: _sending ? null : onTap,
+    onTap: !widget.enabled || _sending ? null : onTap,
     borderRadius: BorderRadius.circular(9),
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: selected ? const Color(0xFF2B3622) : _addamPanel,
+        color: selected ? const Color(0xFF101522) : _addamPanel,
         borderRadius: BorderRadius.circular(9),
         border: Border.all(
-          color: selected ? _addamAccent : const Color(0xFF3A4035),
+          color: selected ? _addamAccent : const Color(0xFF273044),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
-            size: 13,
-            color: selected ? _addamAccent : Colors.white54,
-          ),
+          Icon(icon, size: 13, color: selected ? _addamAccent : Colors.white54),
           const SizedBox(width: 5),
           Text(
             label,
@@ -809,10 +868,10 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
       margin: const EdgeInsets.only(bottom: 9),
       padding: EdgeInsets.all(hasImage ? 9 : 12),
       decoration: BoxDecoration(
-        color: own ? const Color(0xFF29331F) : _addamPanel,
+        color: own ? const Color(0xFF101522) : _addamPanel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: own ? const Color(0xFF455637) : const Color(0xFF2E332B),
+          color: own ? const Color(0xFF273044) : const Color(0xFF252B3A),
         ),
       ),
       child: message.pendingImage
@@ -917,9 +976,9 @@ class _AddamChatDialogState extends State<_AddamChatDialog> {
           aspectRatio: _imageSize.width / _imageSize.height,
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF11130F),
+              color: _addamPanel,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFF2E332B)),
+              border: Border.all(color: const Color(0xFF252B3A)),
             ),
             child: const Center(
               child: Column(
@@ -1073,11 +1132,11 @@ class _AddamGalleryDialogState extends State<_AddamGalleryDialog> {
 
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: const Color(0xFF11130F),
+    backgroundColor: _addamPanel,
     insetPadding: const EdgeInsets.all(24),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: Color(0xFF414B32)),
+      side: const BorderSide(color: Color(0xFF273044)),
     ),
     child: SizedBox(
       width: 720,
@@ -1099,7 +1158,7 @@ class _AddamGalleryDialogState extends State<_AddamGalleryDialog> {
                     'Imagens da campanha',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFFE9D8B2),
+                      color: Color(0xFFF3F6FF),
                     ),
                   ),
                 ),
@@ -1111,7 +1170,7 @@ class _AddamGalleryDialogState extends State<_AddamGalleryDialog> {
               ],
             ),
           ),
-          const Divider(height: 1, color: Color(0xFF2A2E28)),
+          const Divider(height: 1, color: Color(0xFF252B3A)),
           Expanded(child: _body()),
         ],
       ),
@@ -1124,10 +1183,7 @@ class _AddamGalleryDialogState extends State<_AddamGalleryDialog> {
         child: SizedBox(
           width: 22,
           height: 22,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: _addamAccent,
-          ),
+          child: CircularProgressIndicator(strokeWidth: 2, color: _addamAccent),
         ),
       );
     if (_error != null)
@@ -1160,7 +1216,7 @@ class _AddamGalleryDialogState extends State<_AddamGalleryDialog> {
           decoration: BoxDecoration(
             color: _addamPanel,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF2E332B)),
+            border: Border.all(color: const Color(0xFF252B3A)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

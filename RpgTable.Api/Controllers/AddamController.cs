@@ -18,6 +18,7 @@ public sealed class AddamController(
     public async Task<IActionResult> Chat(
         string campaignId, AddamChatRequest request, CancellationToken cancellationToken)
     {
+        if (!configuration.GetValue<bool>("Addam:Enabled")) return AddamDisabled();
         var identity = CurrentIdentity(campaignId);
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para conversar com Addam." });
         if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 1_500)
@@ -72,6 +73,7 @@ public sealed class AddamController(
     public async Task<IActionResult> DraftCharacter(
         string campaignId, AddamCharacterDraftRequest request, CancellationToken cancellationToken)
     {
+        if (!configuration.GetValue<bool>("Addam:Enabled")) return AddamDisabled();
         var identity = CurrentIdentity(campaignId);
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para criar uma ficha com Addam." });
         if (string.IsNullOrWhiteSpace(request.Description) || request.Description.Trim().Length > 1_500)
@@ -123,6 +125,7 @@ public sealed class AddamController(
     public async Task<IActionResult> GenerateImage(
         string campaignId, AddamImageRequest request, CancellationToken cancellationToken)
     {
+        if (!configuration.GetValue<bool>("Addam:Enabled")) return AddamDisabled();
         var identity = CurrentIdentity(campaignId);
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para gerar imagens com Addam." });
         if (!Guid.TryParseExact(campaignId, "N", out _))
@@ -204,6 +207,7 @@ public sealed class AddamController(
     [HttpGet("images")]
     public IActionResult ListImages(string campaignId)
     {
+        if (!configuration.GetValue<bool>("Addam:Enabled")) return AddamDisabled();
         var identity = CurrentIdentity(campaignId, allowQueryToken: true);
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para ver as imagens." });
         return Ok(imagesStore.List(campaignId));
@@ -212,6 +216,7 @@ public sealed class AddamController(
     [HttpGet("images/{imageId}")]
     public IActionResult GetImage(string campaignId, string imageId, [FromQuery] bool download = false)
     {
+        if (!configuration.GetValue<bool>("Addam:Enabled")) return AddamDisabled();
         var identity = CurrentIdentity(campaignId, allowQueryToken: true);
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para ver as imagens." });
         var image = imagesStore.Find(campaignId, imageId);
@@ -224,6 +229,7 @@ public sealed class AddamController(
     [HttpDelete("images/{imageId}")]
     public IActionResult DeleteImage(string campaignId, string imageId)
     {
+        if (!configuration.GetValue<bool>("Addam:Enabled")) return AddamDisabled();
         var identity = CurrentIdentity(campaignId);
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para remover imagens." });
         if (!Guid.TryParseExact(imageId, "N", out _)) return NotFound();
@@ -232,6 +238,10 @@ public sealed class AddamController(
         if (identity.Role != "Mestre" && image.CreatedBy != identity.ParticipantId) return Forbid();
         return imagesStore.Delete(campaignId, imageId) ? NoContent() : NotFound();
     }
+
+    private IActionResult AddamDisabled() => StatusCode(
+        StatusCodes.Status503ServiceUnavailable,
+        new { error = "Addam está desativado durante a fase de testes." });
 
     private bool TryBuildImageUri(
         string prompt, int width, int height, int? seed, out Uri imageUri, out string? error)

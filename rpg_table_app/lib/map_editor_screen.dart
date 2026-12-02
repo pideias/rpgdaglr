@@ -7,9 +7,9 @@ import 'package:http/http.dart' as http;
 
 import 'map_editor_models.dart';
 
-const _editorAccent = Color(0xFFC8F169);
-const _editorPanel = Color(0xFF191C18);
-const _editorLine = Color(0xFF2A2E28);
+const _editorAccent = Color(0xFF00D2FF);
+const _editorPanel = Color(0xFF0F1320);
+const _editorLine = Color(0xFF252B3A);
 
 class MapEditorScreen extends StatefulWidget {
   const MapEditorScreen({super.key, required this.apiBase, required this.campaignId, required this.token});
@@ -426,9 +426,9 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
   Widget build(BuildContext context) {
     final project = _project;
     return Scaffold(
-      backgroundColor: const Color(0xFF10120F),
+      backgroundColor: const Color(0xFF090B12),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF151713),
+        backgroundColor: const Color(0xFF070A11),
         title: const Text('Criador de mapas'),
         actions: [
           if (project != null)
@@ -474,7 +474,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
   Widget _toolBar() => Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: const BoxDecoration(color: Color(0xFF151713), border: Border(bottom: BorderSide(color: _editorLine), top: BorderSide(color: _editorLine))),
+        decoration: const BoxDecoration(color: Color(0xFF070A11), border: Border(bottom: BorderSide(color: _editorLine), top: BorderSide(color: _editorLine))),
         child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
           _toolButton(Icons.image_outlined, 'Imagem de fundo', _setBackground),
           _toolButton(Icons.add_photo_alternate_outlined, _uploading ? 'Enviando…' : 'Adicionar asset/GIF', _addUploadedAsset),
@@ -487,17 +487,17 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
           _toolButton(Icons.lightbulb_outline, 'Luz dinâmica', () => _addElement('light', 'Luz')),
           _toolButton(Icons.chair_outlined, 'Móveis', _addFurniture),
           FilterChip(
-            avatar: Icon(Icons.blur_on, size: 16, color: _project!.fogEnabled ? const Color(0xFF1D2414) : _editorAccent),
+            avatar: Icon(Icons.blur_on, size: 16, color: _project!.fogEnabled ? const Color(0xFF061018) : _editorAccent),
             label: Text(_project!.fogEnabled ? 'Fog ativado' : 'Fog desativado'),
             selected: _project!.fogEnabled,
             onSelected: (value) => _changeProject(_project!.copyWith(fogEnabled: value)),
             selectedColor: _editorAccent,
-            checkmarkColor: const Color(0xFF1D2414),
-            labelStyle: TextStyle(fontSize: 10, color: _project!.fogEnabled ? const Color(0xFF1D2414) : Colors.white70),
+            checkmarkColor: const Color(0xFF061018),
+            labelStyle: TextStyle(fontSize: 10, color: _project!.fogEnabled ? const Color(0xFF061018) : Colors.white70),
           ),
           IconButton(tooltip: 'Configurar fog of war', onPressed: _configureFog, icon: const Icon(Icons.tune, color: _editorAccent, size: 18)),
           const SizedBox(width: 8),
-          FilterChip(avatar: Icon(Icons.gesture, size: 16, color: _drawingRoad ? const Color(0xFF1D2414) : _editorAccent), label: Text(_drawingRoad ? 'Desenhe no mapa…' : 'Desenhar estrada'), selected: _drawingRoad, onSelected: (value) => setState(() { _drawingRoad = value; _currentRoad = []; }), selectedColor: _editorAccent, checkmarkColor: const Color(0xFF1D2414), labelStyle: TextStyle(fontSize: 10, color: _drawingRoad ? const Color(0xFF1D2414) : Colors.white70)),
+          FilterChip(avatar: Icon(Icons.gesture, size: 16, color: _drawingRoad ? const Color(0xFF061018) : _editorAccent), label: Text(_drawingRoad ? 'Desenhe no mapa…' : 'Desenhar estrada'), selected: _drawingRoad, onSelected: (value) => setState(() { _drawingRoad = value; _currentRoad = []; }), selectedColor: _editorAccent, checkmarkColor: const Color(0xFF061018), labelStyle: TextStyle(fontSize: 10, color: _drawingRoad ? const Color(0xFF061018) : Colors.white70)),
         ])),
       );
 
@@ -629,7 +629,7 @@ class _EditorRoadPainter extends CustomPainter {
       _draw(canvas, road.points.map((point) => Offset(point.x, point.y)).toList(), road.color, road.width);
     }
     if (drawing && current.length > 1) {
-      _draw(canvas, current.map((point) => Offset(point.x, point.y)).toList(), '#C8F169', .012);
+      _draw(canvas, current.map((point) => Offset(point.x, point.y)).toList(), '#00D2FF', .012);
     }
     final grid = Paint()..color = const Color(0x12FFFFFF)..strokeWidth = 1;
     for (var x = 0.0; x < canvasSize.width; x += 32) canvas.drawLine(Offset(x, 0), Offset(x, canvasSize.height), grid);

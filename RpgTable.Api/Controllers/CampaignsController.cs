@@ -6,12 +6,16 @@ namespace RpgTable.Api.Controllers;
 
 [ApiController]
 [Route("api/campaigns")]
-public sealed class CampaignsController(CampaignAccessStore store) : ControllerBase
+public sealed class CampaignsController(
+    CampaignAccessStore store,
+    HomeDiceAccountStore accounts) : ControllerBase
 {
     [HttpPost]
     public IActionResult Create(CreateCampaignRequest request)
     {
-        var result = store.Create(request);
+        var accountId = CurrentAccountId();
+        if (accountId is null) return Unauthorized(new { error = "Entre na sua conta HomeDice para criar uma campanha." });
+        var result = store.Create(request, accountId);
         return result.Success ? Created($"/api/campaigns/{result.Access!.CampaignId}", result.Access)
             : BadRequest(new { error = result.Error });
     }
@@ -19,14 +23,18 @@ public sealed class CampaignsController(CampaignAccessStore store) : ControllerB
     [HttpPost("join")]
     public IActionResult Join(JoinCampaignRequest request)
     {
-        var result = store.Join(request);
+        var accountId = CurrentAccountId();
+        if (accountId is null) return Unauthorized(new { error = "Entre na sua conta HomeDice para acessar uma campanha." });
+        var result = store.Join(request, accountId);
         return result.Success ? Ok(result.Access) : BadRequest(new { error = result.Error });
     }
 
     [HttpPost("master-login")]
     public IActionResult MasterLogin(MasterCampaignLoginRequest request)
     {
-        var result = store.LoginMaster(request);
+        var accountId = CurrentAccountId();
+        if (accountId is null) return Unauthorized(new { error = "Entre na sua conta HomeDice para acessar uma campanha." });
+        var result = store.LoginMaster(request, accountId);
         return result.Success ? Ok(result.Access) : Unauthorized(new { error = result.Error });
     }
 
@@ -157,5 +165,12 @@ public sealed class CampaignsController(CampaignAccessStore store) : ControllerB
         var authorization = Request.Headers.Authorization.ToString();
         if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
         return store.Resolve(authorization[7..].Trim());
+    }
+
+    private string? CurrentAccountId()
+    {
+        var authorization = Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        return accounts.Resolve(authorization[7..].Trim())?.AccountId;
     }
 }

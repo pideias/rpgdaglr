@@ -4,15 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'homedice_theme.dart';
 import 'syndicate_frame_stub.dart'
     if (dart.library.js_interop) 'syndicate_frame_web.dart'
     as syndicate_frame;
 
-const _accessBackground = Color(0xFF10120F);
-const _accessPanel = Color(0xFF191C18);
-const _accessLine = Color(0xFF343A2D);
-const _accessAccent = Color(0xFFC8F169);
-const _accessParchment = Color(0xFFE9D8B2);
+const _accessBackground = Color(0xFF05060B);
+const _accessPanel = Color(0xFF0F1320);
+const _accessLine = Color(0xFF273044);
+const _accessParchment = Color(0xFFF3F6FF);
 
 class CampaignAccess {
   CampaignAccess(Map<String, dynamic> json)
@@ -53,11 +53,17 @@ class CampaignAccessScreen extends StatefulWidget {
     super.key,
     required this.apiBase,
     required this.initialIsMaster,
+    required this.themeId,
+    this.accountToken,
+    this.initialDisplayName,
     required this.onAccess,
   });
 
   final String apiBase;
   final bool initialIsMaster;
+  final int themeId;
+  final String? accountToken;
+  final String? initialDisplayName;
   final ValueChanged<CampaignAccess> onAccess;
 
   @override
@@ -78,6 +84,8 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
   CampaignAccess? _savedAccess;
   bool _checkingSavedAccess = true;
 
+  Color get _accessAccent => HomeDiceThemeOption.byId(widget.themeId).primary;
+
   List<String> _availableSystems() {
     String? customName;
     try {
@@ -88,11 +96,7 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
         if (name.isNotEmpty) customName = name;
       }
     } catch (_) {}
-    return {
-      'Ordem Paranormal',
-      'D&D 5e',
-      ?customName,
-    }.toList();
+    return {'Ordem Paranormal', 'D&D 5e', ?customName}.toList();
   }
 
   String? _customSystemDefinition() {
@@ -112,7 +116,8 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
   void initState() {
     super.initState();
     _isMaster = widget.initialIsMaster;
-    _displayName.text = _isMaster ? 'Mestre' : '';
+    _displayName.text =
+        widget.initialDisplayName ?? (_isMaster ? 'Mestre' : '');
     _loadSavedAccess();
   }
 
@@ -221,7 +226,11 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
       final response = await http
           .post(
             uri,
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              if (widget.accountToken != null)
+                'Authorization': 'Bearer ${widget.accountToken}',
+            },
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 20));
@@ -248,162 +257,173 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: _accessBackground,
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(.55, -.8),
-          radius: 1.25,
-          colors: [Color(0xFF2A3322), _accessBackground, _accessBackground],
-          stops: [0, .55, 1],
+  Widget build(BuildContext context) {
+    final theme = HomeDiceThemeOption.byId(widget.themeId);
+    return Scaffold(
+      backgroundColor: _accessBackground,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(.55, -.8),
+            radius: 1.25,
+            colors: [
+              theme.primary.withValues(alpha: .16),
+              _accessBackground,
+              const Color(0xFF090B12),
+            ],
+            stops: const [0, .55, 1],
+          ),
         ),
-      ),
-      child: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 540),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Voltar',
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(
-                          Icons.arrow_back,
-                          color: Colors.white70,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Voltar',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(
+                            Icons.arrow_back,
+                            color: Colors.white70,
+                          ),
                         ),
-                      ),
-                      const Spacer(),
-                      const _RunesDecoration(),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: 64,
-                    height: 64,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF252D1E),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFF596A3E)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x332C3B1F),
-                          blurRadius: 28,
-                          spreadRadius: 5,
-                        ),
+                        const Spacer(),
+                        _RunesDecoration(color: theme.primary),
                       ],
                     ),
-                    child: const Icon(
-                      Icons.auto_stories_rounded,
-                      color: _accessAccent,
-                      size: 31,
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  const Text(
-                    'A próxima aventura\ncomeça na mesa.',
-                    style: TextStyle(
-                      fontSize: 38,
-                      height: 1.04,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Prepare uma campanha ou reúna-se ao grupo com seu código de convite.',
-                    style: TextStyle(
-                      color: Colors.white60,
-                      fontSize: 14,
-                      height: 1.55,
-                    ),
-                  ),
-                  const SizedBox(height: 25),
-                  if (_savedAccess != null) ...[
-                    OutlinedButton.icon(
-                      onPressed: _resumeSavedAccess,
-                      icon: const Icon(Icons.history_rounded),
-                      label: Text(
-                        'Retomar ${_savedAccess!.campaignName} · ${_savedAccess!.role}',
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _accessParchment,
-                        side: const BorderSide(color: _accessLine),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ] else if (_checkingSavedAccess) ...[
-                    const LinearProgressIndicator(
-                      minHeight: 2,
-                      color: _accessAccent,
-                      backgroundColor: _accessLine,
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-                  _rolePicker(),
-                  const SizedBox(height: 14),
-                  _formCard(),
-                  if (_error != null) ...[
                     const SizedBox(height: 12),
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      width: 64,
+                      height: 64,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF492C25),
-                        borderRadius: BorderRadius.circular(10),
+                        color: const Color(0xFF0F1320),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: theme.primary.withValues(alpha: .5),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: theme.primary.withValues(alpha: .18),
+                            blurRadius: 28,
+                            spreadRadius: 2,
+                          ),
+                        ],
                       ),
-                      child: Text(
-                        _error!,
-                        style: const TextStyle(
-                          color: Color(0xFFFFB4A6),
-                          fontSize: 12,
+                      child: Image.asset(theme.iconAsset),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      'ACESSO HOMEDICE',
+                      style: TextStyle(
+                        color: theme.primary,
+                        fontSize: 11,
+                        letterSpacing: 1.8,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Crie ou retome uma campanha.',
+                      style: TextStyle(
+                        fontFamily: 'Georgia',
+                        color: Color(0xFFF3F6FF),
+                        fontSize: 31,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Mestre: crie uma campanha. Jogador: use o código de convite.',
+                      style: TextStyle(color: Color(0xFF9BA5C9), fontSize: 12),
+                    ),
+                    const SizedBox(height: 25),
+                    if (_savedAccess != null) ...[
+                      OutlinedButton.icon(
+                        onPressed: _resumeSavedAccess,
+                        icon: const Icon(Icons.history_rounded),
+                        label: Text(
+                          'Retomar ${_savedAccess!.campaignName} · ${_savedAccess!.role}',
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: _accessLine),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ] else if (_checkingSavedAccess) ...[
+                      LinearProgressIndicator(
+                        minHeight: 2,
+                        color: _accessAccent,
+                        backgroundColor: _accessLine,
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    _rolePicker(),
+                    const SizedBox(height: 14),
+                    _formCard(),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF492C25),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(
+                            color: Color(0xFFFFB4A6),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton.icon(
+                        onPressed: _busy ? null : _submit,
+                        icon: _busy
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                _isMaster
+                                    ? Icons.shield_moon_outlined
+                                    : Icons.group_add_outlined,
+                              ),
+                        label: Text(
+                          _busy ? 'Preparando a campanha…' : _buttonLabel,
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _accessAccent,
+                          foregroundColor: const Color(0xFF061018),
                         ),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 48,
-                    child: FilledButton.icon(
-                      onPressed: _busy ? null : _submit,
-                      icon: _busy
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              _isMaster
-                                  ? Icons.shield_moon_outlined
-                                  : Icons.group_add_outlined,
-                            ),
-                      label: Text(_busy ? 'Preparando a mesa…' : _buttonLabel),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _accessAccent,
-                        foregroundColor: const Color(0xFF1D2414),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 13),
-                  const Text(
-                    'Sua ficha e seus arquivos continuam vinculados à campanha.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white38, fontSize: 11),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   String get _buttonLabel {
     if (!_isMaster) return 'Entrar como jogador';
@@ -422,7 +442,10 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
     final selected = _isMaster == isMaster;
     return InkWell(
       onTap: () => setState(() {
-        if (_isMaster != isMaster) _displayName.text = isMaster ? 'Mestre' : '';
+        if (_isMaster != isMaster) {
+          _displayName.text =
+              widget.initialDisplayName ?? (isMaster ? 'Mestre' : '');
+        }
         _isMaster = isMaster;
         _error = null;
         if (!isMaster) _creatingCampaign = false;
@@ -432,7 +455,7 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF273020) : _accessPanel,
+          color: selected ? _accessAccent.withValues(alpha: .12) : _accessPanel,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: selected ? _accessAccent : _accessLine),
         ),
@@ -448,7 +471,7 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
               isMaster ? 'Mestre' : 'Jogador',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
-                color: selected ? _accessParchment : Colors.white60,
+                color: selected ? Colors.white : Colors.white60,
               ),
             ),
           ],
@@ -489,7 +512,7 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
             style: ButtonStyle(
               foregroundColor: WidgetStateProperty.resolveWith(
                 (states) => states.contains(WidgetState.selected)
-                    ? const Color(0xFF1D2414)
+                    ? const Color(0xFF061018)
                     : Colors.white70,
               ),
               backgroundColor: WidgetStateProperty.resolveWith(
@@ -585,7 +608,7 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
     labelStyle: const TextStyle(color: Colors.white60, fontSize: 12),
     prefixIcon: Icon(icon, color: _accessAccent, size: 18),
     filled: true,
-    fillColor: const Color(0xFF11130F),
+    fillColor: const Color(0xFF080B12),
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(9),
@@ -597,22 +620,28 @@ class _CampaignAccessScreenState extends State<CampaignAccessScreen> {
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(9),
-      borderSide: const BorderSide(color: _accessAccent),
+      borderSide: BorderSide(color: _accessAccent),
     ),
   );
 }
 
 class _RunesDecoration extends StatelessWidget {
-  const _RunesDecoration();
+  const _RunesDecoration({required this.color});
+
+  final Color color;
 
   @override
-  Widget build(BuildContext context) => const Row(
+  Widget build(BuildContext context) => Row(
     children: [
-      Icon(Icons.auto_awesome, color: Color(0x6699AA70), size: 15),
-      SizedBox(width: 8),
-      Icon(Icons.circle_outlined, color: Color(0x6699AA70), size: 13),
-      SizedBox(width: 8),
-      Icon(Icons.auto_awesome, color: Color(0x6699AA70), size: 15),
+      Icon(Icons.auto_awesome, color: color.withValues(alpha: .65), size: 15),
+      const SizedBox(width: 8),
+      Icon(
+        Icons.circle_outlined,
+        color: color.withValues(alpha: .65),
+        size: 13,
+      ),
+      const SizedBox(width: 8),
+      Icon(Icons.auto_awesome, color: color.withValues(alpha: .65), size: 15),
     ],
   );
 }
