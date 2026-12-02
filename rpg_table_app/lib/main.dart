@@ -1815,20 +1815,31 @@ class _GameRoomPageState extends State<GameRoomPage> {
     try {
       final text = raw is String ? raw : utf8.decode(raw as List<int>);
       final event = jsonDecode(text) as Map<String, dynamic>;
-      if (event['type'] != 'character-moved') return;
+      final type = event['type'];
       final characterId = event['characterId'] as String?;
-      final x = (event['x'] as num?)?.toDouble();
-      final y = (event['y'] as num?)?.toDouble();
-      if (characterId == null || x == null || y == null || !mounted) return;
+      if (characterId == null || !mounted) return;
       final character = _characters.cast<GameCharacter?>().firstWhere(
         (item) => item?.id == characterId,
         orElse: () => null,
       );
       if (character == null) return;
-      setState(() {
-        character.x = x.clamp(5, 95);
-        character.y = y.clamp(8, 92);
-      });
+      if (type == 'character-moved') {
+        final x = (event['x'] as num?)?.toDouble();
+        final y = (event['y'] as num?)?.toDouble();
+        if (x == null || y == null) return;
+        setState(() {
+          character.x = x.clamp(5, 95);
+          character.y = y.clamp(8, 92);
+        });
+      } else if (type == 'character-appearance-updated') {
+        final tokenScale = (event['tokenScale'] as num?)?.toDouble();
+        final tokenRotation = (event['tokenRotation'] as num?)?.toDouble();
+        if (tokenScale == null || tokenRotation == null) return;
+        setState(() {
+          character.tokenScale = tokenScale;
+          character.tokenRotation = tokenRotation;
+        });
+      }
     } catch (_) {
       // Ignore malformed live events; the regular session refresh will recover.
     }
@@ -2260,13 +2271,14 @@ class _GameRoomPageState extends State<GameRoomPage> {
       body: SafeArea(
         child: Row(
           children: [
-            _NavigationRail(
-              compact: compact,
-              selectedPage: _selectedPage,
-              isMaster: _isMaster,
-              homeDiceThemeId: _homeDiceThemeId,
-              onSelectPage: (page) => setState(() => _selectedPage = page),
-            ),
+            if (!compact)
+              _NavigationRail(
+                compact: false,
+                selectedPage: _selectedPage,
+                isMaster: _isMaster,
+                homeDiceThemeId: _homeDiceThemeId,
+                onSelectPage: (page) => setState(() => _selectedPage = page),
+              ),
             Expanded(
               child: Column(
                 children: [
@@ -2348,7 +2360,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                           ),
                                         ),
                                         SizedBox(
-                                          height: 245,
+                                          height: 190,
                                           child: _RightPanel(
                                             characters: _characters,
                                             activity: _activity,
@@ -2473,7 +2485,15 @@ class _GameRoomPageState extends State<GameRoomPage> {
                       ],
                     ),
                   ),
-                  if (!compact) const _BottomBar(),
+                  if (compact)
+                    _MobileNavigationBar(
+                      selectedPage: _selectedPage,
+                      isMaster: _isMaster,
+                      onSelectPage: (page) =>
+                          setState(() => _selectedPage = page),
+                    )
+                  else
+                    const _BottomBar(),
                 ],
               ),
             ),
@@ -2821,6 +2841,111 @@ class _NavItem extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _MobileNavigationBar extends StatelessWidget {
+  const _MobileNavigationBar({
+    required this.selectedPage,
+    required this.isMaster,
+    required this.onSelectPage,
+  });
+
+  final String selectedPage;
+  final bool isMaster;
+  final ValueChanged<String> onSelectPage;
+
+  void _showMore(BuildContext context) {
+    final items = <(String, String, IconData)>[
+      if (isMaster) ('mapEditor', 'Criador de mapas', Icons.map_outlined),
+      ('settings', 'Configurações', Icons.settings_outlined),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0F1320),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (page, label, icon) in items)
+              ListTile(
+                minTileHeight: 56,
+                leading: Icon(icon, color: _accent),
+                title: Text(label),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  onSelectPage(page);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final moreSelected =
+        selectedPage == 'settings' || selectedPage == 'mapEditor';
+
+    Widget item(IconData icon, String label, String page) => Expanded(
+      child: Semantics(
+        button: true,
+        label: label,
+        child: InkWell(
+          onTap: page == 'more'
+              ? () => _showMore(context)
+              : () => onSelectPage(page),
+          child: SizedBox(
+            height: 62,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 21,
+                  color: (page == selectedPage ||
+                          (page == 'more' && moreSelected))
+                      ? _accent
+                      : Colors.white60,
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: (page == selectedPage ||
+                            (page == 'more' && moreSelected))
+                        ? _accent
+                        : Colors.white60,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Container(
+      height: 64,
+      decoration: const BoxDecoration(
+        color: Color(0xFF070A11),
+        border: Border(top: BorderSide(color: _line)),
+      ),
+      child: Row(
+        children: [
+          item(Icons.grid_view_rounded, 'Mesa', 'board'),
+          item(Icons.badge_outlined, 'Fichas', 'characters'),
+          item(Icons.picture_as_pdf_outlined, 'PDF', 'pdf'),
+          item(Icons.library_music_outlined, 'Música', 'music'),
+          item(Icons.headset_mic_outlined, 'Voz', 'voice'),
+          item(Icons.more_horiz, 'Mais', 'more'),
+        ],
+      ),
+    );
+  }
 }
 
 class _MusicTrack {
@@ -3798,6 +3923,98 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
+    final mobile = MediaQuery.sizeOf(context).width < 600;
+    Future<void> copyInviteCode() async {
+      await Clipboard.setData(ClipboardData(text: inviteCode));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Código da campanha copiado.')),
+        );
+      }
+    }
+
+    if (mobile) {
+      return Container(
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: const BoxDecoration(
+          color: _bg,
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    roomName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    gameSystem,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10, color: Colors.white54),
+                  ),
+                ],
+              ),
+            ),
+            if (isMaster)
+              IconButton(
+                tooltip: 'Copiar convite $inviteCode',
+                onPressed: copyInviteCode,
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.link, color: accent),
+              ),
+            Tooltip(
+              message: isMaster ? 'Mestre' : 'Jogador',
+              child: SizedBox(
+                width: 30,
+                height: 36,
+                child: Icon(
+                  isMaster ? Icons.shield_outlined : Icons.person_outline,
+                  color: accent,
+                  size: 19,
+                ),
+              ),
+            ),
+            const SizedBox(width: 3),
+            Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFF101522),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                displayName.isEmpty ? '?' : displayName[0].toUpperCase(),
+                style: TextStyle(fontWeight: FontWeight.bold, color: accent),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Sair da campanha',
+              onPressed: onLeave,
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.logout_rounded, color: Colors.white70),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
     height: 72,
     padding: const EdgeInsets.symmetric(horizontal: 22),
@@ -3872,16 +4089,7 @@ class _TopBar extends StatelessWidget {
           Tooltip(
             message: 'Copiar código de convite',
             child: OutlinedButton.icon(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: inviteCode));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Código da campanha copiado.'),
-                    ),
-                  );
-                }
-              },
+              onPressed: copyInviteCode,
               icon: const Icon(Icons.link, size: 15),
               label: Text(
                 inviteCode,
@@ -6249,8 +6457,8 @@ class _BoardState extends State<_Board> {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(7),
           child: Container(
-            width: 27,
-            height: 27,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
               color: _panel,
               borderRadius: BorderRadius.circular(7),
@@ -6272,7 +6480,9 @@ class _BoardState extends State<_Board> {
           onTap: onTap,
           borderRadius: BorderRadius.circular(7),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+            constraints: const BoxConstraints(minWidth: 50, minHeight: 44),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 7),
             decoration: BoxDecoration(
               color: _panel,
               borderRadius: BorderRadius.circular(7),
@@ -6285,6 +6495,78 @@ class _BoardState extends State<_Board> {
           ),
         ),
       );
+
+  Widget _mobileMapToolbar() => Column(
+    children: [
+      Row(
+        children: [
+          const Icon(Icons.map_outlined, size: 18, color: _accent),
+          const SizedBox(width: 4),
+          _scaleButton(
+            Icons.remove,
+            'Diminuir zoom do mapa',
+            _mapZoom > .5 ? () => _changeMapZoom(_mapZoom - .1) : null,
+          ),
+          _scaleLabel(
+            _mapZoom,
+            'Zoom do mapa',
+            () => setState(() {
+              _mapZoom = 1;
+              _mapOffset = Offset.zero;
+            }),
+          ),
+          _scaleButton(
+            Icons.add,
+            'Aumentar zoom do mapa',
+            _mapZoom < 3 ? () => _changeMapZoom(_mapZoom + .1) : null,
+          ),
+          const Spacer(),
+          _scaleButton(
+            Icons.center_focus_strong_outlined,
+            'Centralizar e redefinir escalas',
+            () => setState(() {
+              _mapZoom = 1;
+              _tokenScale = 1;
+              _mapOffset = Offset.zero;
+            }),
+          ),
+        ],
+      ),
+      Row(
+        children: [
+          const Icon(Icons.person_pin_circle_outlined, size: 18, color: _accent),
+          const SizedBox(width: 4),
+          _scaleButton(
+            Icons.remove,
+            'Diminuir tamanho dos tokens',
+            _tokenScale > .5
+                ? () => setState(
+                    () => _tokenScale = (_tokenScale - .1)
+                        .clamp(.5, 2)
+                        .toDouble(),
+                  )
+                : null,
+          ),
+          _scaleLabel(
+            _tokenScale,
+            'Escala dos tokens',
+            () => setState(() => _tokenScale = 1),
+          ),
+          _scaleButton(
+            Icons.add,
+            'Aumentar tamanho dos tokens',
+            _tokenScale < 2
+                ? () => setState(
+                    () => _tokenScale = (_tokenScale + .1)
+                        .clamp(.5, 2)
+                        .toDouble(),
+                  )
+                : null,
+          ),
+        ],
+      ),
+    ],
+  );
 
   Widget _toolIconButton({
     required Widget icon,
@@ -6309,7 +6591,7 @@ class _BoardState extends State<_Board> {
         borderRadius: BorderRadius.circular(8),
         hoverColor: _accent.withValues(alpha: .14),
         splashColor: _accent.withValues(alpha: .2),
-        child: SizedBox(width: 34, height: 34, child: Center(child: icon)),
+        child: SizedBox(width: 48, height: 48, child: Center(child: icon)),
       ),
     ),
   );
@@ -6359,11 +6641,16 @@ class _BoardState extends State<_Board> {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 18, 12, 14),
+    padding: MediaQuery.sizeOf(context).width < 600
+        ? const EdgeInsets.fromLTRB(8, 8, 8, 8)
+        : const EdgeInsets.fromLTRB(18, 18, 12, 14),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        if (MediaQuery.sizeOf(context).width < 600)
+          _mobileMapToolbar()
+        else
+          Row(
           children: [
             const Icon(Icons.map_outlined, size: 17, color: _accent),
             const SizedBox(width: 8),
@@ -6448,7 +6735,7 @@ class _BoardState extends State<_Board> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: MediaQuery.sizeOf(context).width < 600 ? 6 : 12),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -6722,9 +7009,22 @@ class _BoardState extends State<_Board> {
                           );
                           final tokenScale = _tokenScale * character.tokenScale;
                           final tokenDiameter = 46 * tokenScale;
-                          return Positioned(
+                          final isAdjusting =
+                              _tokenAdjustment?.characterId == character.id;
+                          final animateToken =
+                              _draggingCharacterId != character.id &&
+                              !isAdjusting;
+                          final animationDuration = animateToken
+                              ? const Duration(milliseconds: 320)
+                              : Duration.zero;
+                          return AnimatedPositioned(
+                            key: ValueKey('token-${character.id}'),
+                            duration: animationDuration,
+                            curve: Curves.easeInOutCubic,
                             left: center.dx - tokenDiameter / 2,
                             top: center.dy - tokenDiameter / 2,
+                            width: tokenDiameter,
+                            height: tokenDiameter,
                             child: MouseRegion(
                               onEnter: (_) => setState(
                                 () => _hoveredCharacterId = character.id,
@@ -6797,13 +7097,20 @@ class _BoardState extends State<_Board> {
                                   );
                                   setState(() => _draggingCharacterId = null);
                                 },
-                                child: _MapToken(
-                                  character: character,
-                                  rotation: character.tokenRotation,
-                                  scale: tokenScale,
-                                  showName:
-                                      _hoveredCharacterId == character.id ||
-                                      _draggingCharacterId == character.id,
+                                child: Center(
+                                  child: AnimatedScale(
+                                    scale: tokenScale,
+                                    duration: animationDuration,
+                                    curve: Curves.easeInOutCubic,
+                                    child: _MapToken(
+                                      character: character,
+                                      rotation: character.tokenRotation,
+                                      scale: 1,
+                                      showName:
+                                          _hoveredCharacterId == character.id ||
+                                          _draggingCharacterId == character.id,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),

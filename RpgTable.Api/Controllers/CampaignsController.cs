@@ -152,12 +152,31 @@ public sealed class CampaignsController(
     }
 
     [HttpPut("{id}/characters/{characterId}/appearance")]
-    public IActionResult UpdateCharacterAppearance(string id, string characterId, CharacterAppearanceRequest request)
+    public async Task<IActionResult> UpdateCharacterAppearance(
+        string id,
+        string characterId,
+        CharacterAppearanceRequest request,
+        CancellationToken cancellationToken)
     {
         var identity = CurrentIdentity();
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para atualizar o token." });
         var result = store.UpdateCharacterAppearance(id, characterId, identity, request);
-        return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+        if (!result.Success || result.Character is null)
+            return BadRequest(new { error = result.Error });
+
+        var members = store.GetMembers(id, identity) ?? [];
+        await realtimeHub.NotifyAsync(
+            id,
+            members.Select(member => member.Id),
+            new
+            {
+                type = "character-appearance-updated",
+                characterId = result.Character.Id,
+                tokenScale = result.Character.TokenScale,
+                tokenRotation = result.Character.TokenRotation,
+            },
+            cancellationToken);
+        return Ok(result.Character);
     }
 
     [HttpPost("{id}/board-texts")]
