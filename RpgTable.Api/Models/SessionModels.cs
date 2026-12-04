@@ -18,6 +18,8 @@ public sealed record CharacterImportRequest(
 
 public sealed record CharacterAppearanceRequest(double TokenScale, double TokenRotation);
 
+public sealed record SetCharacterHpRequest(int Hp);
+
 public sealed record ActivityDto(string Id, string Text, string Time, string Type);
 
 public sealed record SessionDto(

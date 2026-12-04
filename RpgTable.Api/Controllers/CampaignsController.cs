@@ -141,6 +141,36 @@ public sealed class CampaignsController(
         return Ok(result.Character);
     }
 
+    [HttpPut("{id}/characters/{characterId}/hp")]
+    public async Task<IActionResult> SetCharacterHp(
+        string id,
+        string characterId,
+        SetCharacterHpRequest request,
+        CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para ajustar os PV." });
+        var result = store.SetCharacterHp(id, characterId, identity, request);
+        if (!result.Success || result.Character is null)
+        {
+            if (identity.Role != "Mestre") return Forbid();
+            return BadRequest(new { error = result.Error });
+        }
+
+        var members = store.GetMembers(id, identity) ?? [];
+        await realtimeHub.NotifyAsync(
+            id,
+            members.Select(member => member.Id),
+            new
+            {
+                type = "character-hp-updated",
+                characterId = result.Character.Id,
+                hp = result.Character.Hp,
+            },
+            cancellationToken);
+        return Ok(result.Character);
+    }
+
     [HttpPost("{id}/realtime-ticket")]
     public IActionResult CreateRealtimeTicket(string id)
     {

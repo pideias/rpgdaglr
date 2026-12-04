@@ -548,6 +548,27 @@ public sealed class CampaignAccessStore
         }
     }
 
+    public (bool Success, string? Error, CharacterDto? Character) SetCharacterHp(
+        string campaignId, string characterId, CampaignIdentity identity, SetCharacterHpRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            if (identity.Role != "Mestre")
+                return (false, "Somente o mestre pode ajustar os pontos de vida.", null);
+            var index = campaign.Characters.FindIndex(item => item.Id == characterId);
+            if (index < 0) return (false, "Personagem não encontrado.", null);
+
+            var current = campaign.Characters[index];
+            var updated = current with { Hp = Math.Clamp(request.Hp, 0, 100_000) };
+            campaign.Characters[index] = updated;
+            AddActivity(campaign, $"Mestre ajustou os PV de {current.Name}: {updated.Hp}/{updated.MaxHp}", "person");
+            Persist();
+            return (true, null, updated);
+        }
+    }
+
     public (bool Success, string? Error, CharacterDto? Character) UpdateCharacterAppearance(
         string campaignId, string characterId, CampaignIdentity identity, CharacterAppearanceRequest request)
     {

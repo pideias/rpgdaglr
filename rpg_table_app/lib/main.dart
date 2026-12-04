@@ -230,7 +230,8 @@ class GameCharacter {
   final String? tokenImage;
   final MemoryImage? tokenImageProvider;
   final bool canViewSheet, visibleToPlayers, visibleOnBoard;
-  final int level, hp, maxHp;
+  final int level, maxHp;
+  int hp;
   double x, y, tokenScale, tokenRotation;
   final Color color;
   final Map<String, String> sheetFields;
@@ -2229,6 +2230,10 @@ class _GameRoomPageState extends State<GameRoomPage> {
           character.tokenScale = tokenScale;
           character.tokenRotation = tokenRotation;
         });
+      } else if (type == 'character-hp-updated') {
+        final hp = (event['hp'] as num?)?.toInt();
+        if (hp == null) return;
+        setState(() => character.hp = hp.clamp(0, character.maxHp));
       }
     } catch (_) {
       // Ignore malformed live events; the regular session refresh will recover.
@@ -2625,6 +2630,34 @@ class _GameRoomPageState extends State<GameRoomPage> {
     }
   }
 
+  Future<void> _updateCharacterHp(GameCharacter character, int hp) async {
+    if (!_isMaster) return;
+    final previousHp = character.hp;
+    final updatedHp = hp.clamp(0, character.maxHp);
+    setState(() => character.hp = updatedHp);
+    try {
+      final response = await _client.put(
+        Uri.parse(
+          '$_campaignApi/characters/${character.id}/hp',
+        ),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
+        body: jsonEncode({'hp': updatedHp}),
+      );
+      if (response.statusCode >= 400) {
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(body['error'] ?? 'Não foi possível ajustar os PV.');
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => character.hp = previousHp);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    }
+  }
+
   Future<Map<String, dynamic>?> _rollDice(String notation) async {
     if (_rolling) return null;
     setState(() => _rolling = true);
@@ -2742,6 +2775,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                             onDeleteBoardText: _deleteBoardText,
                                             onAppearanceChanged:
                                                 _updateCharacterAppearance,
+                                            onUpdateHitPoints:
+                                                _updateCharacterHp,
                                             nowUtc: _serverNowUtc,
                                             pings: _pings,
                                             onPing: _createMapPing,
@@ -2791,6 +2826,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                             onDeleteBoardText: _deleteBoardText,
                                             onAppearanceChanged:
                                                 _updateCharacterAppearance,
+                                            onUpdateHitPoints:
+                                                _updateCharacterHp,
                                             nowUtc: _serverNowUtc,
                                             pings: _pings,
                                             onPing: _createMapPing,
@@ -4554,6 +4591,7 @@ class _Board extends StatefulWidget {
     required this.onUpdateBoardText,
     required this.onDeleteBoardText,
     required this.onAppearanceChanged,
+    required this.onUpdateHitPoints,
     required this.nowUtc,
     required this.pings,
     required this.onPing,
@@ -4580,6 +4618,7 @@ class _Board extends StatefulWidget {
   final Future<void> Function(String) onDeleteBoardText;
   final Future<void> Function(GameCharacter, double, double)
   onAppearanceChanged;
+  final Future<void> Function(GameCharacter, int) onUpdateHitPoints;
   final DateTime Function() nowUtc;
   final List<_MapPingInfo> pings;
   final Future<void> Function(double, double, bool) onPing;
@@ -4741,6 +4780,123 @@ class _BoardState extends State<_Board> {
           .play(BytesSource(_penClickWave, mimeType: 'audio/wav'))
           .catchError((_) {}),
     );
+  }
+
+  Future<void> _showCharacterHpDialog(GameCharacter character) async {
+    if (!widget.isMaster) return;
+    final controller = TextEditingController(text: '${character.hp}');
+    final updatedHp = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final parsedHp = int.tryParse(controller.text);
+          final canSave = parsedHp != null && parsedHp >= 0 && parsedHp <= 100000;
+
+          void adjust(int amount) {
+            final current = int.tryParse(controller.text) ?? character.hp;
+            final next = (current + amount).clamp(0, 100000);
+            controller.value = TextEditingValue(
+              text: '$next',
+              selection: TextSelection.collapsed(offset: '$next'.length),
+            );
+            setDialogState(() {});
+          }
+
+          Widget stepButton(String label, int amount) => OutlinedButton(
+            onPressed: () => adjust(amount),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(44, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: Text(label),
+          );
+
+          return AlertDialog(
+            backgroundColor: _panel,
+            title: Row(
+              children: [
+                const Icon(Icons.favorite_outline, color: Color(0xFFE57373)),
+                const SizedBox(width: 9),
+                Expanded(child: Text('Pontos de vida · ${character.name}')),
+              ],
+            ),
+            content: SizedBox(
+              width: (MediaQuery.sizeOf(context).width - 72)
+                  .clamp(0, 360)
+                  .toDouble(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'PV atual: ${character.hp}/${character.maxHp}',
+                    style: const TextStyle(color: Colors.white60),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      stepButton('−5', -5),
+                      const SizedBox(width: 5),
+                      stepButton('−1', -1),
+                      const SizedBox(width: 5),
+                      stepButton('+1', 1),
+                      const SizedBox(width: 5),
+                      stepButton('+5', 5),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    textAlign: TextAlign.center,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: const InputDecoration(
+                      labelText: 'PV atual',
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  if (parsedHp == null || parsedHp > 100000)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Digite um valor entre 0 e 100.000.',
+                          style: TextStyle(
+                            color: Color(0xFFE58C7E),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton.icon(
+                onPressed: canSave
+                    ? () => Navigator.pop(dialogContext, parsedHp)
+                    : null,
+                icon: const Icon(Icons.check_rounded),
+                label: const Text('Salvar PV'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+    if (updatedHp != null) {
+      await widget.onUpdateHitPoints(character, updatedHp);
+    }
   }
 
   void _showCharacterSheet(GameCharacter character) {
@@ -5818,7 +5974,7 @@ class _BoardState extends State<_Board> {
     double height,
   ) {
     final tokenRadius = _tokenScreenRadius(character);
-    final infoRadius = math.max(44.0, tokenRadius + 19);
+    final infoRadius = math.max(52.0, tokenRadius + 23);
     final center = _orbitMenuCenter(character, width, height);
     final adjustment = _tokenAdjustment;
     final rotationAngle =
@@ -5922,6 +6078,15 @@ class _BoardState extends State<_Board> {
                 closeThen(() => _showCharacterData(character, inventory: true)),
             prominent: true,
           ),
+          if (widget.isMaster)
+            place(
+              3.93,
+              42,
+              Icons.favorite_outline,
+              'Ajustar pontos de vida',
+              () => closeThen(() => _showCharacterHpDialog(character)),
+              prominent: true,
+            ),
           placeDrag(
             rotationAngle,
             Icons.rotate_right_rounded,
