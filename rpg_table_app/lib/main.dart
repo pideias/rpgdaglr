@@ -193,6 +193,22 @@ class HomePage extends StatelessWidget {
   );
 }
 
+class CharacterBoardPlacement {
+  CharacterBoardPlacement({
+    required this.x,
+    required this.y,
+    required this.isVisible,
+  });
+
+  CharacterBoardPlacement.fromJson(Map<String, dynamic> json)
+    : x = (json['x'] as num).toDouble(),
+      y = (json['y'] as num).toDouble(),
+      isVisible = json['isVisible'] != false;
+
+  double x, y;
+  bool isVisible;
+}
+
 class GameCharacter {
   GameCharacter(
     Map<String, dynamic> json, {
@@ -219,10 +235,19 @@ class GameCharacter {
        y = (json['y'] as num).toDouble(),
        tokenScale = (json['tokenScale'] as num?)?.toDouble() ?? 1,
        tokenRotation = (json['tokenRotation'] as num?)?.toDouble() ?? 0,
-       color = Color(
-         int.parse((json['color'] as String).replaceFirst('#', '0xFF')),
-       ),
-       sheetFields = (json['sheetFields'] as Map<String, dynamic>? ?? {}).map(
+        color = Color(
+          int.parse((json['color'] as String).replaceFirst('#', '0xFF')),
+        ),
+        boardPlacements =
+            (json['boardPlacements'] as Map<String, dynamic>? ?? {}).map(
+              (sceneId, placement) => MapEntry(
+                sceneId,
+                CharacterBoardPlacement.fromJson(
+                  Map<String, dynamic>.from(placement as Map),
+                ),
+              ),
+            ),
+        sheetFields = (json['sheetFields'] as Map<String, dynamic>? ?? {}).map(
          (key, value) => MapEntry(key, value.toString()),
        );
 
@@ -234,7 +259,27 @@ class GameCharacter {
   int hp;
   double x, y, tokenScale, tokenRotation;
   final Color color;
+  final Map<String, CharacterBoardPlacement> boardPlacements;
   final Map<String, String> sheetFields;
+
+  double xForScene(String sceneId) => boardPlacements[sceneId]?.x ?? x;
+  double yForScene(String sceneId) => boardPlacements[sceneId]?.y ?? y;
+  bool isVisibleInScene(String sceneId) =>
+      boardPlacements[sceneId]?.isVisible ?? visibleOnBoard;
+
+  void setScenePlacement(
+    String sceneId, {
+    double? x,
+    double? y,
+    bool? isVisible,
+  }) {
+    final previous = boardPlacements[sceneId];
+    boardPlacements[sceneId] = CharacterBoardPlacement(
+      x: (x ?? previous?.x ?? this.x).clamp(5, 95).toDouble(),
+      y: (y ?? previous?.y ?? this.y).clamp(8, 92).toDouble(),
+      isVisible: isVisible ?? previous?.isVisible ?? visibleOnBoard,
+    );
+  }
 }
 
 class ActivityItem {
@@ -816,11 +861,11 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(
-                        'Exibir token no tabuleiro',
+                        'Exibir por padrão em novos cenários',
                         style: TextStyle(fontSize: 12),
                       ),
                       subtitle: const Text(
-                        'Ocultar não apaga a ficha; você pode exibi-la novamente depois.',
+                        'Cada cenário pode ter sua própria seleção e posição de tokens.',
                         style: TextStyle(fontSize: 10, color: Colors.white54),
                       ),
                       value: visibleOnBoard,
@@ -2218,10 +2263,22 @@ class _GameRoomPageState extends State<GameRoomPage> {
         final x = (event['x'] as num?)?.toDouble();
         final y = (event['y'] as num?)?.toDouble();
         if (x == null || y == null) return;
-        setState(() {
-          character.x = x.clamp(5, 95);
-          character.y = y.clamp(8, 92);
-        });
+        final sceneId = event['sceneId'] as String?;
+        if (sceneId == null) {
+          setState(() {
+            character.x = x.clamp(5, 95);
+            character.y = y.clamp(8, 92);
+          });
+        } else {
+          setState(
+            () => character.setScenePlacement(
+              sceneId,
+              x: x,
+              y: y,
+              isVisible: event['isVisible'] as bool?,
+            ),
+          );
+        }
       } else if (type == 'character-appearance-updated') {
         final tokenScale = (event['tokenScale'] as num?)?.toDouble();
         final tokenRotation = (event['tokenRotation'] as num?)?.toDouble();
@@ -2270,7 +2327,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
         if (_activeTokenDragId == id && previous != null) {
           character
             ..x = previous.x
-            ..y = previous.y;
+            ..y = previous.y
+            ..boardPlacements.addAll(previous.boardPlacements);
         }
         return character;
       }).toList();
@@ -2453,9 +2511,15 @@ class _GameRoomPageState extends State<GameRoomPage> {
     GameCharacter character,
     double x,
     double y,
-  ) async {
-    character.x = x.clamp(5, 95);
-    character.y = y.clamp(8, 92);
+    String sceneId, {
+    bool? isVisible,
+  }) async {
+    character.setScenePlacement(
+      sceneId,
+      x: x,
+      y: y,
+      isVisible: isVisible,
+    );
     setState(() {});
     try {
       final response = await _client.post(
@@ -2464,8 +2528,10 @@ class _GameRoomPageState extends State<GameRoomPage> {
         body: jsonEncode({
           'role': _isMaster ? 'Mestre' : 'Jogador',
           'playerName': 'Você',
-          'x': character.x.round(),
-          'y': character.y.round(),
+          'x': character.xForScene(sceneId).round(),
+          'y': character.yForScene(sceneId).round(),
+          'sceneId': sceneId,
+          if (isVisible != null) 'isVisible': isVisible,
         }),
       );
       if (response.statusCode >= 400 && mounted) {
@@ -4579,6 +4645,14 @@ class _TopBar extends StatelessWidget {
   }
 }
 
+typedef _CharacterMove = Future<void> Function(
+  GameCharacter character,
+  double x,
+  double y,
+  String sceneId, {
+  bool? isVisible,
+});
+
 class _Board extends StatefulWidget {
   const _Board({
     required this.characters,
@@ -4610,7 +4684,7 @@ class _Board extends StatefulWidget {
   final List<GameCharacter> characters;
   final List<_BoardTextInfo> boardTexts;
   final List<Offset> fogReveals;
-  final Future<void> Function(GameCharacter, double, double) onMove;
+  final _CharacterMove onMove;
   final ValueChanged<String?> onTokenDragStateChanged;
   final ValueChanged<String?> onBoardTextInteractionChanged;
   final Future<void> Function(double, double) onCreateBoardText;
@@ -4899,6 +4973,111 @@ class _BoardState extends State<_Board> {
     }
   }
 
+  Future<void> _showSceneTokenRoster() async {
+    if (!widget.isMaster) return;
+    final sceneId = _currentSceneId;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: _panel,
+          title: Text('Tokens · $_currentSceneName'),
+          content: SizedBox(
+            width: (MediaQuery.sizeOf(context).width - 72)
+                .clamp(0, 420)
+                .toDouble(),
+            height: (MediaQuery.sizeOf(context).height * .62)
+                .clamp(180, 520)
+                .toDouble(),
+            child: widget.characters.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Ainda não há personagens nesta campanha.',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Escolha quem aparece nesta cena. Arraste os tokens visíveis para salvar a formação do cenário.',
+                          style: TextStyle(
+                            color: Colors.white60,
+                            fontSize: 11,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView(
+                          children: [
+                            for (final character in widget.characters)
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                secondary: CircleAvatar(
+                                  backgroundColor: character.color.withValues(
+                                    alpha: .2,
+                                  ),
+                                  child: Icon(
+                                    character.kind == 'npc'
+                                        ? Icons.person_search_outlined
+                                        : character.kind == 'creature'
+                                        ? Icons.pest_control_rodent
+                                        : Icons.person_outline,
+                                    color: character.color,
+                                  ),
+                                ),
+                                title: Text(
+                                  character.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  '${character.className} · PV ${character.hp}/${character.maxHp}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 10),
+                                ),
+                                value: character.isVisibleInScene(sceneId),
+                                onChanged: (visible) async {
+                                  setState(() {
+                                    character.setScenePlacement(
+                                      sceneId,
+                                      isVisible: visible,
+                                    );
+                                  });
+                                  setDialogState(() {});
+                                  await widget.onMove(
+                                    character,
+                                    character.xForScene(sceneId),
+                                    character.yForScene(sceneId),
+                                    sceneId,
+                                    isVisible: visible,
+                                  );
+                                  if (dialogContext.mounted) {
+                                    setDialogState(() {});
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showCharacterSheet(GameCharacter character) {
     showDialog<void>(
       context: context,
@@ -5027,7 +5206,8 @@ class _BoardState extends State<_Board> {
     if (_orbitalCharacterId != null &&
         !widget.characters.any(
           (character) =>
-              character.id == _orbitalCharacterId && character.visibleOnBoard,
+              character.id == _orbitalCharacterId &&
+              character.isVisibleInScene(_currentSceneId),
         )) {
       _orbitalCharacterId = null;
     }
@@ -5174,8 +5354,8 @@ class _BoardState extends State<_Board> {
     final mapBox = mapContext?.findRenderObject();
     if (mapBox is! RenderBox || !mapBox.hasSize) return;
     final centerLocal = Offset(
-      _screenMapX(_mapSize.width, character.x),
-      _screenMapY(_mapSize.height, character.y),
+      _screenMapX(_mapSize.width, character.xForScene(_currentSceneId)),
+      _screenMapY(_mapSize.height, character.yForScene(_currentSceneId)),
     );
     final centerGlobal = mapBox.localToGlobal(centerLocal);
     final pointerAngle = math.atan2(
@@ -5304,14 +5484,19 @@ class _BoardState extends State<_Board> {
       final scenarioLibrary = MapScenarioLibrary.fromJson(
         jsonDecode(scenariosResponse.body) as Map<String, dynamic>,
       );
+      final nextSceneId = scenarioLibrary.activeScenarioId != null
+          ? 'scenario:${scenarioLibrary.activeScenarioId}'
+          : project != null
+          ? 'project:${project.id}'
+          : 'default';
       final fingerprint = '${projectResponse.body}|${scenariosResponse.body}';
       if (!mounted || fingerprint == _lastMapFingerprint) return;
       _lastMapFingerprint = fingerprint;
       setState(() {
-        if (_scenarioLibrary?.activeScenarioId !=
-            scenarioLibrary.activeScenarioId) {
+        if (_currentSceneId != nextSceneId) {
           _mapZoom = 1;
           _mapOffset = Offset.zero;
+          _orbitalCharacterId = null;
         }
         _publishedProject = project;
         _scenarioLibrary = scenarioLibrary;
@@ -5769,10 +5954,10 @@ class _BoardState extends State<_Board> {
 
   bool _isTokenAt(Offset position, double width, double height) =>
       widget.characters.any((character) {
-        if (!character.visibleOnBoard) return false;
+        if (!character.isVisibleInScene(_currentSceneId)) return false;
         final center = Offset(
-          _screenMapX(width, character.x),
-          _screenMapY(height, character.y),
+          _screenMapX(width, character.xForScene(_currentSceneId)),
+          _screenMapY(height, character.yForScene(_currentSceneId)),
         );
         final scale = _tokenScale * character.tokenScale;
         return BoardViewport.isWithinTokenBounds(position, center, scale);
@@ -5893,14 +6078,27 @@ class _BoardState extends State<_Board> {
       (height * percent / 100 - height / 2) * _mapZoom +
       _mapOffset.dy;
 
+  String get _currentSceneId {
+    final scenarioId = _scenarioLibrary?.activeScenarioId;
+    if (scenarioId != null) return 'scenario:$scenarioId';
+    final projectId = _publishedProject?.id;
+    if (projectId != null) return 'project:$projectId';
+    return 'default';
+  }
+
+  String get _currentSceneName =>
+      _scenarioLibrary?.activeScenario?.name ??
+      _publishedProject?.name ??
+      'Mapa padrão';
+
   Offset _orbitMenuCenter(
     GameCharacter character,
     double width,
     double height,
   ) {
     return Offset(
-      _screenMapX(width, character.x),
-      _screenMapY(height, character.y),
+      _screenMapX(width, character.xForScene(_currentSceneId)),
+      _screenMapY(height, character.yForScene(_currentSceneId)),
     );
   }
 
@@ -7312,10 +7510,11 @@ class _BoardState extends State<_Board> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final w = constraints.maxWidth, h = constraints.maxHeight;
+              final sceneId = _currentSceneId;
               _mapSize = Size(w, h);
               GameCharacter? orbitalCharacter;
               for (final character in widget.characters) {
-                if (character.visibleOnBoard &&
+                if (character.isVisibleInScene(sceneId) &&
                     character.id == _orbitalCharacterId) {
                   orbitalCharacter = character;
                   break;
@@ -7576,11 +7775,11 @@ class _BoardState extends State<_Board> {
                           ),
                         ),
                         ...widget.characters
-                            .where((character) => character.visibleOnBoard)
+                            .where((character) => character.isVisibleInScene(sceneId))
                             .map((character) {
                           final center = Offset(
-                            _screenMapX(w, character.x),
-                            _screenMapY(h, character.y),
+                            _screenMapX(w, character.xForScene(sceneId)),
+                            _screenMapY(h, character.yForScene(sceneId)),
                           );
                           final tokenScale = _tokenScale * character.tokenScale;
                           final tokenDiameter = 46 * tokenScale;
@@ -7634,10 +7833,13 @@ class _BoardState extends State<_Board> {
                                         _mapZoom,
                                       );
                                   setState(() {
-                                    character.x = (character.x + mapDelta.dx)
-                                        .clamp(5, 95);
-                                    character.y = (character.y + mapDelta.dy)
-                                        .clamp(8, 92);
+                                    character.setScenePlacement(
+                                      sceneId,
+                                      x: character.xForScene(sceneId) +
+                                          mapDelta.dx,
+                                      y: character.yForScene(sceneId) +
+                                          mapDelta.dy,
+                                    );
                                   });
                                 },
                                 onPanEnd: (_) {
@@ -7645,8 +7847,9 @@ class _BoardState extends State<_Board> {
                                     widget
                                         .onMove(
                                           character,
-                                          character.x,
-                                          character.y,
+                                          character.xForScene(sceneId),
+                                          character.yForScene(sceneId),
+                                          sceneId,
                                         )
                                         .whenComplete(
                                           () => widget.onTokenDragStateChanged(
@@ -7661,8 +7864,9 @@ class _BoardState extends State<_Board> {
                                     widget
                                         .onMove(
                                           character,
-                                          character.x,
-                                          character.y,
+                                          character.xForScene(sceneId),
+                                          character.yForScene(sceneId),
+                                          sceneId,
                                         )
                                         .whenComplete(
                                           () => widget.onTokenDragStateChanged(
@@ -7836,6 +8040,16 @@ class _BoardState extends State<_Board> {
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              if (widget.isMaster) ...[
+                                                _toolbeltButton(
+                                                  Icons.groups_2_outlined,
+                                                  'Tokens do cenário',
+                                                  () => unawaited(
+                                                    _showSceneTokenRoster(),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 6),
+                                              ],
                                               _toolbeltButton(
                                                 Icons.image_outlined,
                                                 'Cenário',

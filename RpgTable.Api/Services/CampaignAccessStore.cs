@@ -539,10 +539,50 @@ public sealed class CampaignAccessStore
                 !string.Equals(character.Player, identity.DisplayName, StringComparison.OrdinalIgnoreCase))
                 return (false, "Jogadores só podem mover o próprio token.", null);
 
-            var moved = character with { X = Math.Clamp(request.X, 5, 95), Y = Math.Clamp(request.Y, 8, 92) };
+            if (request.IsVisible is not null && identity.Role != "Mestre")
+                return (false, "Somente o mestre pode escolher os tokens deste cenário.", null);
+
+            if (string.IsNullOrWhiteSpace(request.SceneId))
+            {
+                var movedOnCampaign = character with
+                {
+                    X = Math.Clamp(request.X, 5, 95),
+                    Y = Math.Clamp(request.Y, 8, 92),
+                };
+                campaign.Characters[index] = movedOnCampaign;
+                AddRevealForOwner(campaign, movedOnCampaign, movedOnCampaign.X, movedOnCampaign.Y);
+                AddActivity(campaign, $"{character.Name} se moveu no mapa", "move");
+                Persist();
+                return (true, null, movedOnCampaign);
+            }
+
+            var sceneId = request.SceneId.Trim();
+            if (sceneId.Length > 120 ||
+                !Regex.IsMatch(sceneId, "^(default|scenario:[A-Za-z0-9_-]+|project:[A-Za-z0-9_-]+)$"))
+                return (false, "Cenário inválido.", null);
+            var placements = character.BoardPlacements is null
+                ? new Dictionary<string, CharacterBoardPlacementDto>(StringComparer.Ordinal)
+                : character.BoardPlacements.ToDictionary(
+                    item => item.Key,
+                    item => item.Value,
+                    StringComparer.Ordinal);
+            var currentPlacement = placements.GetValueOrDefault(sceneId);
+            if (currentPlacement is null && placements.Count >= 100)
+                return (false, "A ficha atingiu o limite de cenários com posições salvas.", null);
+            placements[sceneId] = new CharacterBoardPlacementDto(
+                Math.Clamp(request.X, 5, 95),
+                Math.Clamp(request.Y, 8, 92),
+                request.IsVisible ?? currentPlacement?.IsVisible ?? character.VisibleOnBoard);
+            var moved = character with { BoardPlacements = placements };
             campaign.Characters[index] = moved;
-            AddRevealForOwner(campaign, moved, moved.X, moved.Y);
-            AddActivity(campaign, $"{character.Name} se moveu no mapa", "move");
+            AddActivity(
+                campaign,
+                request.IsVisible is null
+                    ? $"{character.Name} foi movido neste cenário"
+                    : request.IsVisible.Value
+                        ? $"{character.Name} foi incluído neste cenário"
+                        : $"{character.Name} foi ocultado neste cenário",
+                request.IsVisible is null ? "move" : "person");
             Persist();
             return (true, null, moved);
         }

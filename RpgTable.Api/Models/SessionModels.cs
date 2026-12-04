@@ -7,7 +7,10 @@ public sealed record CharacterDto(
     string System = "D&D 5e", string Kind = "character", bool VisibleToPlayers = false,
     bool CanViewSheet = true, string? TokenImage = null,
     double TokenScale = 1, double TokenRotation = 0,
-    bool VisibleOnBoard = true);
+    bool VisibleOnBoard = true,
+    IReadOnlyDictionary<string, CharacterBoardPlacementDto>? BoardPlacements = null);
+
+public sealed record CharacterBoardPlacementDto(double X, double Y, bool IsVisible = true);
 
 public sealed record CharacterImportRequest(
     string Name, string Player, string ClassName, int Level, int Hp, int MaxHp,
@@ -37,7 +40,8 @@ public sealed record SessionDto(
 public sealed record FogRevealDto(string ParticipantId, double X, double Y);
 
 public sealed record MoveCharacterRequest(
-    string Role, string PlayerName, int X, int Y);
+    string Role, string PlayerName, int X, int Y,
+    string? SceneId = null, bool? IsVisible = null);
 
 public sealed record SetGridActiveRequest(string Role, bool Active, int GridCellSize);
 

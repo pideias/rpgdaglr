@@ -126,6 +126,12 @@ public sealed class CampaignsController(
             return BadRequest(new { error = result.Error });
 
         var members = store.GetMembers(id, identity) ?? [];
+        var sceneId = string.IsNullOrWhiteSpace(request.SceneId)
+            ? null
+            : request.SceneId.Trim();
+        var scenePlacement = sceneId is null
+            ? null
+            : result.Character.BoardPlacements?.GetValueOrDefault(sceneId);
         await realtimeHub.NotifyAsync(
             id,
             members.Select(member => member.Id),
@@ -133,8 +139,10 @@ public sealed class CampaignsController(
             {
                 type = "character-moved",
                 characterId = result.Character.Id,
-                x = result.Character.X,
-                y = result.Character.Y,
+                sceneId,
+                isVisible = request.IsVisible,
+                x = scenePlacement?.X ?? result.Character.X,
+                y = scenePlacement?.Y ?? result.Character.Y,
                 movedBy = identity.ParticipantId,
             },
             cancellationToken);
