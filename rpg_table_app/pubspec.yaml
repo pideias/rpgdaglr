@@ -68,6 +68,8 @@ flutter:
 
   assets:
     - assets/homedice/
+    - assets/map_tiles/
+    - assets/map_props/
     - web/icons/board_text_pen.png
     - web/icons/board_text_pen_pressed.png
 

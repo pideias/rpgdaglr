@@ -14,6 +14,7 @@ void main() {
     var selectedThemeId = 1;
     var createPressed = false;
     var joinPressed = false;
+    var mapEditorPressed = false;
 
     Widget buildPage() => MaterialApp(
       home: HomeDiceLandingPage(
@@ -24,6 +25,7 @@ void main() {
         onCreateCampaign: () => createPressed = true,
         onJoinCampaign: () => joinPressed = true,
         onOpenSyndicate: () {},
+        onOpenMapEditor: () => mapEditorPressed = true,
       ),
     );
 
@@ -34,12 +36,15 @@ void main() {
     expect(find.text('Minha conta HomeDice'), findsOneWidget);
     expect(find.text('Trono do Mestre'), findsOneWidget);
     expect(find.text('Entrar com convite'), findsOneWidget);
+    expect(find.text('Editor de mapa'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Criar campanha · Mestre'));
     await tester.tap(find.text('Entrar como jogador'));
+    await tester.tap(find.text('Editor de mapa'));
     expect(createPressed, isTrue);
     expect(joinPressed, isTrue);
+    expect(mapEditorPressed, isTrue);
 
     await tester.tap(find.byTooltip('02 · Índigo Abissal'));
     await tester.pumpWidget(buildPage());

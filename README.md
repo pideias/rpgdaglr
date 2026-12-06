@@ -12,6 +12,10 @@ Requisitos básicos: Flutter e .NET 10.
 
 O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, instale Node.js 22.12+ e npm e execute `build-pdf-editor.ps1`.
 
+## Executar localmente (Linux)
+
+Requisitos: Flutter 3.50.2 ou superior, .NET SDK 10 e `curl`. Na raiz do projeto, execute `./start-local.sh` e abra **http://localhost:5080**. O script compila o app Flutter, inicia a API e abre o navegador; encerre com `Ctrl+C`.
+
 ## Deploy de teste (Netlify + Render)
 
 - No Render, crie um **Web Service** usando **Docker**, com o diretório raiz do repositório. O `Dockerfile` publica somente a API; não use os comandos Node/Yarn sugeridos automaticamente.

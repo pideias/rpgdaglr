@@ -1,19 +1,77 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'map_3d_scene.dart';
 import 'map_editor_models.dart';
+import 'map_visuals.dart';
 
 const _editorAccent = Color(0xFF00D2FF);
 const _editorPanel = Color(0xFF0F1320);
 const _editorLine = Color(0xFF252B3A);
+const _terrainBrushes = <(String, String)>[
+  ('Grama', 'rpgTile039.png'),
+  ('Grama clara', 'rpgTile003.png'),
+  ('Grama alta', 'rpgTile040.png'),
+  ('Terra', 'rpgTile008.png'),
+  ('Água', 'rpgTile013.png'),
+  ('Terra batida', 'rpgTile023.png'),
+  ('Pedra', 'rpgTile047.png'),
+  ('Ardósia', 'rpgTile056.png'),
+  ('Pedra clara', 'rpgTile065.png'),
+  ('Laje cinza', 'rpgTile074.png'),
+  ('Ladrilho', 'rpgTile083.png'),
+];
+const _propBrushes = <(String, String)>[
+  ('Árvore', 'kenney_tree_green.png'),
+  ('Árvore outono', 'kenney_tree_orange.png'),
+  ('Árvore azul', 'kenney_tree_teal.png'),
+  ('Pinheiro', 'kenney_pine_green.png'),
+  ('Pinheiro outono', 'kenney_pine_orange.png'),
+  ('Pinheiro azul', 'kenney_pine_teal.png'),
+  ('Arbusto', 'kenney_bush_green.png'),
+  ('Arbusto outono', 'kenney_bush_orange.png'),
+  ('Sebe', 'kenney_hedge_green.png'),
+  ('Fogueira', 'kenney_campfire.png'),
+  ('Caldeirão', 'kenney_cauldron.png'),
+  ('Mesa', 'kenney_table_wood.png'),
+  ('Baú', 'kenney_chest_green.png'),
+  ('Barril', 'kenney_barrel.png'),
+  ('Lápide', 'kenney_tombstone.png'),
+  ('Cruz', 'kenney_tombstone_cross.png'),
+  ('Pedras', 'kenney_rocks.png'),
+  ('Moedas', 'kenney_coins.png'),
+];
+
+double _defaultPropScale(String assetName) {
+  if (assetName.contains('tree') || assetName.contains('pine')) return 1;
+  if (assetName.contains('bush') || assetName.contains('table')) return .75;
+  if (assetName.contains('hedge')) return 1;
+  return .5;
+}
 
 class MapEditorScreen extends StatefulWidget {
-  const MapEditorScreen({super.key, required this.apiBase, required this.campaignId, required this.token});
+  const MapEditorScreen({
+    super.key,
+    required this.apiBase,
+    required this.campaignId,
+    required this.token,
+  }) : standalone = false;
+
+  const MapEditorScreen.standalone({super.key})
+    : apiBase = '',
+      campaignId = '',
+      token = '',
+      standalone = true;
+
   final String apiBase, campaignId, token;
+  final bool standalone;
 
   @override
   State<MapEditorScreen> createState() => _MapEditorScreenState();
@@ -30,18 +88,34 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
   String _saveState = 'Salvo';
   bool _loading = true;
   bool _saving = false;
-  bool _drawingRoad = false;
+  String _activeTool = 'select';
   bool _uploading = false;
   bool _publishing = false;
   List<MapEditorPoint> _currentRoad = [];
+  String _paletteMode = 'terrain';
+  String _selectedTerrain = 'rpgTile039.png';
+  String _selectedProp = 'kenney_tree_green.png';
+  String? _lastPaintedCell;
+  int _gridSize = 32;
+  double _zoom = 1;
+  Offset _pan = Offset.zero;
+  String _viewMode = '2d';
+  MapCamera? _camera3d;
+  bool _panningWithMouse = false;
   Timer? _saveDebounce;
 
-  String get _editorApi => '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor';
-  Map<String, String> get _authHeaders => {'Authorization': 'Bearer ${widget.token}'};
+  String get _editorApi =>
+      '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor';
+  Map<String, String> get _authHeaders => widget.standalone
+      ? const {}
+      : {'Authorization': 'Bearer ${widget.token}'};
+
+  static const _localProjectsKey = 'rpgdaglr.map-editor.local-projects';
 
   @override
   void initState() {
     super.initState();
+    if (widget.standalone) _activeTool = 'tile';
     _loadProjects();
   }
 
@@ -55,18 +129,31 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
 
   Future<void> _loadProjects() async {
     try {
+      if (widget.standalone) {
+        await _loadLocalProjects();
+        return;
+      }
       final responses = await Future.wait([
         _client.get(Uri.parse('$_editorApi/projects'), headers: _authHeaders),
         _client.get(Uri.parse('$_editorApi/assets'), headers: _authHeaders),
       ]);
       if (responses.any((response) => response.statusCode != 200)) {
-        throw Exception('A API respondeu ${responses.firstWhere((r) => r.statusCode != 200).statusCode}.');
+        throw Exception(
+          'A API respondeu ${responses.firstWhere((r) => r.statusCode != 200).statusCode}.',
+        );
       }
       final projects = (jsonDecode(responses[0].body) as List)
-          .map((item) => MapEditorProject.fromJson(Map<String, dynamic>.from(item as Map)))
+          .map(
+            (item) => MapEditorProject.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
           .toList();
       final assets = (jsonDecode(responses[1].body) as List)
-          .map((item) => MapEditorAsset.fromJson(Map<String, dynamic>.from(item as Map)))
+          .map(
+            (item) =>
+                MapEditorAsset.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
           .toList();
       if (!mounted) return;
       setState(() {
@@ -93,11 +180,87 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     }
   }
 
+  Future<void> _loadLocalProjects() async {
+    final preferences = await SharedPreferences.getInstance();
+    final savedProjects = preferences.getString(_localProjectsKey);
+    final projects = savedProjects == null
+        ? <MapEditorProject>[]
+        : (jsonDecode(savedProjects) as List)
+              .map(
+                (item) => MapEditorProject.fromJson(
+                  Map<String, dynamic>.from(item as Map),
+                ),
+              )
+              .toList();
+    final project = projects.isEmpty
+        ? MapEditorProject(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            name: 'Mapa sem título',
+            elements: const [],
+            roads: const [],
+          )
+        : projects.first;
+    if (!mounted) return;
+    setState(() {
+      _projects = projects;
+      _assets = _embeddedAssets(projects);
+      _project = project;
+      _nameController.text = project.name;
+      _loading = false;
+      _error = null;
+    });
+    if (projects.isEmpty) await _saveProject(quiet: true);
+  }
+
+  List<MapEditorAsset> _embeddedAssets(List<MapEditorProject> projects) {
+    final ids = <String>{};
+    for (final project in projects) {
+      if (project.backgroundAssetId?.startsWith('data:image/') == true) {
+        ids.add(project.backgroundAssetId!);
+      }
+      for (final element in project.elements) {
+        if (element.assetId?.startsWith('data:image/') == true) {
+          ids.add(element.assetId!);
+        }
+      }
+    }
+    return ids.map((id) {
+      final header = id.substring(0, id.indexOf(';'));
+      final extension = switch (header) {
+        'data:image/jpeg' => '.jpg',
+        'data:image/webp' => '.webp',
+        'data:image/gif' => '.gif',
+        _ => '.png',
+      };
+      final encodedLength = id.length - id.indexOf(',') - 1;
+      return MapEditorAsset(
+        id: id,
+        name: 'Imagem local',
+        extension: extension,
+        sizeBytes: (encodedLength * .75).round(),
+      );
+    }).toList();
+  }
+
   Future<void> _selectProject(String id) async {
     try {
-      final response = await _client.get(Uri.parse('$_editorApi/projects/$id'), headers: _authHeaders);
+      if (widget.standalone) {
+        final project = _projects.firstWhere((item) => item.id == id);
+        setState(() {
+          _project = project;
+          _nameController.text = project.name;
+          _selectedElementId = null;
+          _error = null;
+        });
+        return;
+      }
+      final response = await _client.get(
+        Uri.parse('$_editorApi/projects/$id'),
+        headers: _authHeaders,
+      );
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Não consegui abrir esse mapa.');
+      if (response.statusCode >= 400)
+        throw Exception(body['error'] ?? 'Não consegui abrir esse mapa.');
       final project = MapEditorProject.fromJson(body);
       if (!mounted) return;
       setState(() {
@@ -107,7 +270,10 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
         _error = null;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+      if (mounted)
+        setState(
+          () => _error = error.toString().replaceFirst('Exception: ', ''),
+        );
     }
   }
 
@@ -117,7 +283,10 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       _saveState = 'Salvando…';
     });
     _saveDebounce?.cancel();
-    _saveDebounce = Timer(const Duration(milliseconds: 700), () => _saveProject(quiet: true));
+    _saveDebounce = Timer(
+      const Duration(milliseconds: 700),
+      () => _saveProject(quiet: true),
+    );
   }
 
   Future<void> _saveProject({bool quiet = false}) async {
@@ -125,18 +294,40 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     if (project == null || _saving) return;
     _saving = true;
     try {
-      final response = await _client.post(
-        Uri.parse('$_editorApi/projects'),
-        headers: {..._authHeaders, 'Content-Type': 'application/json'},
-        body: jsonEncode(project.toJson()),
-      );
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Falha ao salvar o mapa.');
-      final saved = MapEditorProject.fromJson(body);
+      late final MapEditorProject saved;
+      if (widget.standalone) {
+        final preferences = await SharedPreferences.getInstance();
+        final projects = [
+          project,
+          ..._projects.where((item) => item.id != project.id),
+        ];
+        final stored = await preferences.setString(
+          _localProjectsKey,
+          jsonEncode(projects.map((item) => item.toJson()).toList()),
+        );
+        if (!stored) {
+          throw Exception(
+            'Não foi possível salvar no navegador. Exporte o mapa como JSON para manter uma cópia.',
+          );
+        }
+        saved = project;
+      } else {
+        final response = await _client.post(
+          Uri.parse('$_editorApi/projects'),
+          headers: {..._authHeaders, 'Content-Type': 'application/json'},
+          body: jsonEncode(project.toJson()),
+        );
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        if (response.statusCode >= 400) {
+          throw Exception(body['error'] ?? 'Falha ao salvar o mapa.');
+        }
+        saved = MapEditorProject.fromJson(body);
+      }
       if (!mounted) return;
       setState(() {
         _project = saved;
         _projects = [saved, ..._projects.where((item) => item.id != saved.id)];
+        if (widget.standalone) _assets = _embeddedAssets(_projects);
         _saveState = 'Salvo';
         _error = null;
       });
@@ -168,6 +359,60 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     await _saveProject();
   }
 
+  Future<void> _importProject() async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (file == null) return;
+      final decoded = jsonDecode(utf8.decode(await file.readAsBytes()));
+      if (decoded is! Map)
+        throw Exception('O arquivo não contém um mapa válido.');
+      final imported = MapEditorProject.fromJson(
+        Map<String, dynamic>.from(decoded),
+      );
+      final project = MapEditorProject(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        name: imported.name,
+        backgroundAssetId: imported.backgroundAssetId,
+        elements: imported.elements,
+        roads: imported.roads,
+        fogEnabled: imported.fogEnabled,
+        fogOpacity: imported.fogOpacity,
+        visionRadius: imported.visionRadius,
+      );
+      if (!mounted) return;
+      setState(() {
+        _project = project;
+        _nameController.text = project.name;
+        _selectedElementId = null;
+      });
+      await _saveProject();
+    } catch (error) {
+      _showMessage(error.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _exportProject() async {
+    final project = _project;
+    if (project == null) return;
+    try {
+      final fileName =
+          '${project.name.trim().replaceAll(RegExp(r'[^\w-]+'), '_')}.json';
+      final saved = await FilePicker.saveFile(
+        fileName: fileName == '.json' ? 'mapa.json' : fileName,
+        bytes: Uint8List.fromList(
+          utf8.encode(JsonEncoder.withIndent('  ').convert(project.toJson())),
+        ),
+        mimeType: 'application/json',
+      );
+      if (saved != null) _showMessage('Cópia JSON exportada.');
+    } catch (error) {
+      _showMessage(error.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<MapEditorAsset?> _uploadAsset() async {
     if (_uploading) return null;
     final file = await FilePicker.pickFile(
@@ -177,19 +422,61 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     if (file == null) return null;
     final length = await file.length();
     if (length == null || length == 0) throw Exception('O arquivo está vazio.');
-    if (length > 20 * 1024 * 1024) throw Exception('Cada asset pode ter até 20 MB.');
+    final maxBytes = widget.standalone ? 1024 * 1024 : 20 * 1024 * 1024;
+    if (length > maxBytes) {
+      throw Exception(
+        widget.standalone
+            ? 'No editor local, cada imagem pode ter até 1 MB para caber no armazenamento do navegador.'
+            : 'Cada asset pode ter até 20 MB.',
+      );
+    }
     final bytes = await file.readAsBytes();
     if (!mounted) return null;
     setState(() => _uploading = true);
     try {
-      final request = http.MultipartRequest('POST', Uri.parse('$_editorApi/assets'))
-        ..headers.addAll(_authHeaders)
-        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: file.name));
-      final response = await http.Response.fromStream(await request.send().timeout(const Duration(minutes: 2)));
+      if (widget.standalone) {
+        final extension = file.name.split('.').last.toLowerCase();
+        final mimeType = switch (extension) {
+          'jpg' || 'jpeg' => 'image/jpeg',
+          'webp' => 'image/webp',
+          'gif' => 'image/gif',
+          _ => 'image/png',
+        };
+        final dataUri = 'data:$mimeType;base64,${base64Encode(bytes)}';
+        final asset = MapEditorAsset(
+          id: dataUri,
+          name: file.name,
+          extension: '.$extension',
+          sizeBytes: length,
+        );
+        setState(
+          () => _assets = [
+            asset,
+            ..._assets.where((item) => item.id != asset.id),
+          ],
+        );
+        return asset;
+      }
+      final request =
+          http.MultipartRequest('POST', Uri.parse('$_editorApi/assets'))
+            ..headers.addAll(_authHeaders)
+            ..files.add(
+              http.MultipartFile.fromBytes('file', bytes, filename: file.name),
+            );
+      final response = await http.Response.fromStream(
+        await request.send().timeout(const Duration(minutes: 2)),
+      );
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode >= 400) throw Exception(body['error'] ?? 'Falha ao enviar o asset.');
+      if (response.statusCode >= 400)
+        throw Exception(body['error'] ?? 'Falha ao enviar o asset.');
       final asset = MapEditorAsset.fromJson(body);
-      if (mounted) setState(() => _assets = [asset, ..._assets.where((item) => item.id != asset.id)]);
+      if (mounted)
+        setState(
+          () => _assets = [
+            asset,
+            ..._assets.where((item) => item.id != asset.id),
+          ],
+        );
       return asset;
     } finally {
       if (mounted) setState(() => _uploading = false);
@@ -232,11 +519,13 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
           shrinkWrap: true,
           children: [
             const ListTile(title: Text('Adicionar móvel')),
-            ...options.map((option) => ListTile(
-                  leading: Icon(option.$2, color: _editorAccent),
-                  title: Text(option.$1),
-                  onTap: () => Navigator.pop(context, option.$1),
-                )),
+            ...options.map(
+              (option) => ListTile(
+                leading: Icon(option.$2, color: _editorAccent),
+                title: Text(option.$1),
+                onTap: () => Navigator.pop(context, option.$1),
+              ),
+            ),
           ],
         ),
       ),
@@ -289,14 +578,27 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.pop(context, (enabled, opacity, radius)), child: const Text('Salvar')),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(context, (enabled, opacity, radius)),
+              child: const Text('Salvar'),
+            ),
           ],
         ),
       ),
     );
     if (result != null && mounted) {
-      _changeProject(project.copyWith(fogEnabled: result.$1, fogOpacity: result.$2, visionRadius: result.$3));
+      _changeProject(
+        project.copyWith(
+          fogEnabled: result.$1,
+          fogOpacity: result.$2,
+          visionRadius: result.$3,
+        ),
+      );
     }
   }
 
@@ -312,13 +614,23 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Padding(padding: EdgeInsets.all(16), child: Text('Assets enviados', style: TextStyle(fontWeight: FontWeight.bold))),
-            ..._assets.map((item) => ListTile(
-                  leading: const Icon(Icons.image_outlined, color: _editorAccent),
-                  title: Text(item.name),
-                  subtitle: Text('${item.extension} · ${(item.sizeBytes / 1024).ceil()} KB'),
-                  onTap: () => Navigator.pop(context, item),
-                )),
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Assets enviados',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            ..._assets.map(
+              (item) => ListTile(
+                leading: const Icon(Icons.image_outlined, color: _editorAccent),
+                title: Text(item.name),
+                subtitle: Text(
+                  '${item.extension} · ${(item.sizeBytes / 1024).ceil()} KB',
+                ),
+                onTap: () => Navigator.pop(context, item),
+              ),
+            ),
           ],
         ),
       ),
@@ -341,37 +653,58 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       isOn: kind == 'light',
     );
     _selectedElementId = element.id;
+    _activeTool = 'select';
     _changeProject(project.copyWith(elements: [...project.elements, element]));
   }
 
   void _updateElement(MapEditorElement element) {
     final project = _project;
     if (project == null) return;
-    _changeProject(project.copyWith(
-      elements: project.elements.map((item) => item.id == element.id ? element : item).toList(),
-    ));
+    _changeProject(
+      project.copyWith(
+        elements: project.elements
+            .map((item) => item.id == element.id ? element : item)
+            .toList(),
+      ),
+    );
   }
 
   void _deleteSelected() {
     final project = _project;
     final selected = _selectedElementId;
     if (project == null || selected == null) return;
-    _changeProject(project.copyWith(elements: project.elements.where((item) => item.id != selected).toList()));
+    _changeProject(
+      project.copyWith(
+        elements: project.elements
+            .where((item) => item.id != selected)
+            .toList(),
+      ),
+    );
     setState(() => _selectedElementId = null);
   }
 
   void _startRoad(Offset global, BuildContext context, Size size) {
-    if (!_drawingRoad) return;
+    if (_activeTool == 'select') return;
     final box = context.findRenderObject() as RenderBox;
     final local = box.globalToLocal(global);
-    setState(() => _currentRoad = [MapEditorPoint((local.dx / size.width).clamp(0, 1).toDouble(), (local.dy / size.height).clamp(0, 1).toDouble())]);
+    setState(
+      () => _currentRoad = [
+        MapEditorPoint(
+          (local.dx / size.width).clamp(0, 1).toDouble(),
+          (local.dy / size.height).clamp(0, 1).toDouble(),
+        ),
+      ],
+    );
   }
 
   void _extendRoad(Offset global, BuildContext context, Size size) {
-    if (!_drawingRoad || _currentRoad.isEmpty) return;
+    if (_activeTool == 'select' || _currentRoad.isEmpty) return;
     final box = context.findRenderObject() as RenderBox;
     final local = box.globalToLocal(global);
-    final point = MapEditorPoint((local.dx / size.width).clamp(0, 1).toDouble(), (local.dy / size.height).clamp(0, 1).toDouble());
+    final point = MapEditorPoint(
+      (local.dx / size.width).clamp(0, 1).toDouble(),
+      (local.dy / size.height).clamp(0, 1).toDouble(),
+    );
     final last = _currentRoad.last;
     if ((last.x - point.x).abs() + (last.y - point.y).abs() < .004) return;
     setState(() => _currentRoad = [..._currentRoad, point]);
@@ -382,17 +715,164 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       setState(() => _currentRoad = []);
       return;
     }
+    if (_activeTool == 'room' &&
+        ((_currentRoad.first.x - _currentRoad.last.x).abs() < .01 ||
+            (_currentRoad.first.y - _currentRoad.last.y).abs() < .01)) {
+      setState(() => _currentRoad = []);
+      return;
+    }
+    final points = _activeTool == 'room'
+        ? [
+            _currentRoad.first,
+            MapEditorPoint(_currentRoad.last.x, _currentRoad.first.y),
+            _currentRoad.last,
+            MapEditorPoint(_currentRoad.first.x, _currentRoad.last.y),
+            _currentRoad.first,
+          ]
+        : _currentRoad;
     final road = MapEditorRoad(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
-      points: _currentRoad,
-      width: .018,
-      color: '#76664F',
+      points: points,
+      width: _activeTool == 'room'
+          ? .008
+          : (_activeTool == 'wall' ? .012 : .018),
+      color: _activeTool == 'road' ? '#76664F' : '#343434',
     );
     setState(() {
       _currentRoad = [];
-      _drawingRoad = false;
+      _activeTool = 'select';
     });
     _changeProject(_project!.copyWith(roads: [..._project!.roads, road]));
+  }
+
+  void _selectTool(String tool) {
+    setState(() {
+      _activeTool = tool;
+      if (tool == 'tile') _paletteMode = 'terrain';
+      if (tool == 'prop') _paletteMode = 'props';
+      _currentRoad = [];
+    });
+  }
+
+  void _selectTerrain(String assetName) {
+    setState(() {
+      _selectedTerrain = assetName;
+      _activeTool = 'tile';
+      _paletteMode = 'terrain';
+      _currentRoad = [];
+      _lastPaintedCell = null;
+    });
+  }
+
+  void _selectProp(String assetName) {
+    setState(() {
+      _selectedProp = assetName;
+      _activeTool = 'prop';
+      _paletteMode = 'props';
+      _currentRoad = [];
+    });
+  }
+
+  void _placePropAt(Offset global, BuildContext context, Size size) {
+    final box = context.findRenderObject() as RenderBox;
+    _placePropAtLocal(box.globalToLocal(global), size);
+  }
+
+  void _placePropAtLocal(Offset local, Size size) {
+    final project = _project;
+    if (project == null || _propBrushes.isEmpty) return;
+    final element = MapEditorElement(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      kind: 'asset',
+      name: _propBrushes.firstWhere((brush) => brush.$2 == _selectedProp).$1,
+      assetId: 'builtin:props/$_selectedProp',
+      x: (local.dx / size.width).clamp(0, 1).toDouble(),
+      y: (local.dy / size.height).clamp(0, 1).toDouble(),
+      scale: _defaultPropScale(_selectedProp),
+    );
+    _selectedElementId = null;
+    _changeProject(project.copyWith(elements: [...project.elements, element]));
+  }
+
+  void _paintTerrainAt(Offset global, BuildContext context, Size size) {
+    final box = context.findRenderObject() as RenderBox;
+    _paintTerrainAtLocal(box.globalToLocal(global), size);
+  }
+
+  void _paintTerrainAtLocal(Offset local, Size size) {
+    final project = _project;
+    if (project == null) return;
+    final cellX = (local.dx.clamp(0, size.width - 1) / _gridSize).floor();
+    final cellY = (local.dy.clamp(0, size.height - 1) / _gridSize).floor();
+    final cellKey = '$cellX:$cellY';
+    if (_lastPaintedCell == cellKey) return;
+    _lastPaintedCell = cellKey;
+
+    final centerX = ((cellX + .5) * _gridSize / size.width)
+        .clamp(0, 1)
+        .toDouble();
+    final centerY = ((cellY + .5) * _gridSize / size.height)
+        .clamp(0, 1)
+        .toDouble();
+    final existingIndex = project.elements.indexWhere(
+      (element) =>
+          element.kind == 'tile' &&
+          ((element.x - centerX) * size.width).abs() < _gridSize / 2 &&
+          ((element.y - centerY) * size.height).abs() < _gridSize / 2,
+    );
+    final oldTile = existingIndex < 0 ? null : project.elements[existingIndex];
+    final tile = MapEditorElement(
+      id: oldTile?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+      kind: 'tile',
+      name: _terrainBrushes
+          .firstWhere((brush) => brush.$2 == _selectedTerrain)
+          .$1,
+      assetId: 'builtin:$_selectedTerrain',
+      x: centerX,
+      y: centerY,
+      scale: _gridSize / 64,
+    );
+    final elements = [...project.elements];
+    if (existingIndex < 0) {
+      elements.add(tile);
+    } else {
+      elements[existingIndex] = tile;
+    }
+    _selectedElementId = null;
+    _changeProject(project.copyWith(elements: elements));
+  }
+
+  Future<void> _addLabel() async {
+    final controller = TextEditingController(text: 'Novo rótulo');
+    final label = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _editorPanel,
+        title: const Text('Adicionar rótulo'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 48,
+          decoration: const InputDecoration(
+            hintText: 'Ex.: Entrada da caverna',
+          ),
+          onSubmitted: (value) => Navigator.pop(context, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Adicionar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (label != null && label.trim().isNotEmpty)
+      _addElement('label', label.trim());
   }
 
   Future<void> _publish() async {
@@ -401,7 +881,10 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     setState(() => _publishing = true);
     try {
       await _saveProject(quiet: true);
-      final response = await _client.post(Uri.parse('$_editorApi/projects/${project.id}/publish'), headers: _authHeaders);
+      final response = await _client.post(
+        Uri.parse('$_editorApi/projects/${project.id}/publish'),
+        headers: _authHeaders,
+      );
       final body = jsonDecode(response.body);
       if (response.statusCode >= 400) {
         final message = body is Map ? body['error'] : null;
@@ -409,7 +892,8 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       }
       if (mounted) _showMessage('Mapa publicado na sessão.');
     } catch (error) {
-      if (mounted) _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      if (mounted)
+        _showMessage(error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
@@ -420,7 +904,41 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  String _assetUrl(String id) => '${_editorApi}/assets/$id';
+  String _assetUrl(String id) =>
+      id.startsWith('data:image/') ? id : '$_editorApi/assets/$id';
+
+  Widget _assetImage(
+    String id, {
+    required BoxFit fit,
+    required ImageErrorWidgetBuilder errorBuilder,
+  }) {
+    if (id.startsWith('builtin:')) {
+      final assetName = id.substring('builtin:'.length);
+      final assetPath = assetName.startsWith('props/')
+          ? 'assets/map_props/${assetName.substring('props/'.length)}'
+          : 'assets/map_tiles/$assetName';
+      return Image.asset(
+        assetPath,
+        fit: fit,
+        errorBuilder: errorBuilder,
+        filterQuality: FilterQuality.none,
+      );
+    }
+    if (id.startsWith('data:image/')) {
+      return Image.memory(
+        base64Decode(id.substring(id.indexOf(',') + 1)),
+        fit: fit,
+        errorBuilder: errorBuilder,
+        filterQuality: FilterQuality.none,
+      );
+    }
+    return Image.network(
+      _assetUrl(id),
+      headers: _authHeaders,
+      fit: fit,
+      errorBuilder: errorBuilder,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -429,112 +947,758 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       backgroundColor: const Color(0xFF090B12),
       appBar: AppBar(
         backgroundColor: const Color(0xFF070A11),
-        title: const Text('Criador de mapas'),
+        title: Text(
+          widget.standalone ? 'Editor de mapa local' : 'Criador de mapas',
+        ),
         actions: [
           if (project != null)
-            IconButton(onPressed: _newProject, tooltip: 'Novo mapa', icon: const Icon(Icons.add_box_outlined)),
-          TextButton.icon(onPressed: _saving ? null : _saveProject, icon: const Icon(Icons.save_outlined), label: Text(_saveState)),
-          Padding(padding: const EdgeInsets.only(right: 10), child: FilledButton.icon(onPressed: _publishing ? null : _publish, icon: const Icon(Icons.publish, size: 17), label: Text(_publishing ? 'Publicando…' : 'Usar na sessão'))),
+            IconButton(
+              onPressed: _newProject,
+              tooltip: 'Novo mapa',
+              icon: const Icon(Icons.add_box_outlined),
+            ),
+          IconButton(
+            onPressed: _importProject,
+            tooltip: 'Importar mapa JSON',
+            icon: const Icon(Icons.file_open_outlined),
+          ),
+          IconButton(
+            onPressed: _exportProject,
+            tooltip: 'Exportar mapa JSON',
+            icon: const Icon(Icons.file_download_outlined),
+          ),
+          TextButton.icon(
+            onPressed: _saving ? null : _saveProject,
+            icon: const Icon(Icons.save_outlined),
+            label: Text(_saveState),
+          ),
+          if (!widget.standalone)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: FilledButton.icon(
+                onPressed: _publishing ? null : _publish,
+                icon: const Icon(Icons.publish, size: 17),
+                label: Text(_publishing ? 'Publicando…' : 'Usar na sessão'),
+              ),
+            ),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: _editorAccent))
           : project == null
-              ? Center(child: Text(_error ?? 'Não consegui abrir os mapas.'))
-              : Column(children: [
-                  _projectPicker(),
-                  _toolBar(),
-                  if (_error != null) Container(width: double.infinity, color: const Color(0xFF492C25), padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(fontSize: 11))),
-                  Expanded(child: Padding(padding: const EdgeInsets.all(12), child: LayoutBuilder(builder: (context, constraints) {
-                    final mapHeight = constraints.maxHeight;
-                    return Row(children: [
-                      Expanded(child: _mapCanvas(mapHeight)),
-                      if (constraints.maxWidth > 850 && _selectedElementId != null) ...[
-                        const SizedBox(width: 12),
-                        SizedBox(width: 220, child: _propertiesPanel()),
-                      ],
-                    ]);
-                  }))),
-                  if (_selectedElementId != null) _mobilePropertiesBar(),
-                ]),
+          ? Center(child: Text(_error ?? 'Não consegui abrir os mapas.'))
+          : Column(
+              children: [
+                _projectPicker(),
+                _toolBar(),
+                _terrainPalette(),
+                if (_error != null)
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF492C25),
+                    padding: const EdgeInsets.all(8),
+                    child: Text(_error!, style: const TextStyle(fontSize: 11)),
+                  ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final mapHeight = constraints.maxHeight;
+                        return Row(
+                          children: [
+                            Expanded(child: _mapCanvas(mapHeight)),
+                            if (constraints.maxWidth > 850 &&
+                                _selectedElementId != null) ...[
+                              const SizedBox(width: 12),
+                              SizedBox(width: 220, child: _propertiesPanel()),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                if (_selectedElementId != null) _mobilePropertiesBar(),
+              ],
+            ),
     );
   }
 
   Widget _projectPicker() {
     final project = _project!;
-    return Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 6), child: Row(children: [
-      const Icon(Icons.map_outlined, size: 17, color: _editorAccent),
-      const SizedBox(width: 8),
-      SizedBox(width: 260, child: TextField(controller: _nameController, style: const TextStyle(fontSize: 12), decoration: const InputDecoration(isDense: true, labelText: 'Nome do mapa'), onChanged: (name) => _changeProject(project.copyWith(name: name)))),
-      const Spacer(),
-      if (_projects.isNotEmpty) DropdownButton<String>(value: _projects.any((item) => item.id == project.id) ? project.id : null, hint: const Text('Abrir mapa'), items: _projects.map((item) => DropdownMenuItem(value: item.id, child: SizedBox(width: 150, child: Text(item.name, overflow: TextOverflow.ellipsis)))).toList(), onChanged: (id) { if (id != null) _selectProject(id); }),
-    ]));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+      child: Row(
+        children: [
+          const Icon(Icons.map_outlined, size: 17, color: _editorAccent),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 260,
+            child: TextField(
+              controller: _nameController,
+              style: const TextStyle(fontSize: 12),
+              decoration: const InputDecoration(
+                isDense: true,
+                labelText: 'Nome do mapa',
+              ),
+              onChanged: (name) => _changeProject(project.copyWith(name: name)),
+            ),
+          ),
+          const Spacer(),
+          if (_projects.isNotEmpty)
+            DropdownButton<String>(
+              value: _projects.any((item) => item.id == project.id)
+                  ? project.id
+                  : null,
+              hint: const Text('Abrir mapa'),
+              items: _projects
+                  .map(
+                    (item) => DropdownMenuItem(
+                      value: item.id,
+                      child: SizedBox(
+                        width: 150,
+                        child: Text(item.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (id) {
+                if (id != null) _selectProject(id);
+              },
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _toolBar() => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: const BoxDecoration(color: Color(0xFF070A11), border: Border(bottom: BorderSide(color: _editorLine), top: BorderSide(color: _editorLine))),
-        child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-          _toolButton(Icons.image_outlined, 'Imagem de fundo', _setBackground),
-          _toolButton(Icons.add_photo_alternate_outlined, _uploading ? 'Enviando…' : 'Adicionar asset/GIF', _addUploadedAsset),
-          _toolButton(Icons.collections_outlined, 'Biblioteca', _chooseExistingAsset),
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+    decoration: const BoxDecoration(
+      color: Color(0xFF070A11),
+      border: Border(
+        bottom: BorderSide(color: _editorLine),
+        top: BorderSide(color: _editorLine),
+      ),
+    ),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _modeButton(Icons.near_me_outlined, 'Selecionar', 'select'),
+          _modeButton(Icons.brush_outlined, 'Pincel', 'tile'),
+          _modeButton(Icons.widgets_outlined, 'Colocar', 'prop'),
+          _modeButton(Icons.cleaning_services_outlined, 'Borracha', 'erase'),
+          _modeButton(Icons.pan_tool_outlined, 'Mover mapa', 'pan'),
+          _modeButton(Icons.crop_square, 'Sala', 'room'),
+          _modeButton(Icons.show_chart, 'Parede', 'wall'),
+          _modeButton(Icons.route_outlined, 'Estrada', 'road'),
+          _toolButton(Icons.title, 'Rótulo', _addLabel),
           const SizedBox(width: 8),
-          const SizedBox(height: 26, child: VerticalDivider(color: _editorLine)),
-          _toolButton(Icons.park_outlined, 'Árvore', () => _addElement('tree', 'Árvore')),
-          _toolButton(Icons.house_outlined, 'Construção', () => _addElement('building', 'Construção')),
-          _toolButton(Icons.door_front_door_outlined, 'Porta', () => _addElement('door', 'Porta')),
-          _toolButton(Icons.lightbulb_outline, 'Luz dinâmica', () => _addElement('light', 'Luz')),
+          const SizedBox(
+            height: 26,
+            child: VerticalDivider(color: _editorLine),
+          ),
+          _toolButton(Icons.image_outlined, 'Imagem de fundo', _setBackground),
+          _toolButton(
+            Icons.add_photo_alternate_outlined,
+            _uploading ? 'Enviando…' : 'Adicionar asset/GIF',
+            _addUploadedAsset,
+          ),
+          _toolButton(
+            Icons.collections_outlined,
+            'Biblioteca',
+            _chooseExistingAsset,
+          ),
+          const SizedBox(width: 8),
+          _toolButton(
+            Icons.house_outlined,
+            'Construção',
+            () => _addElement('building', 'Construção'),
+          ),
+          _toolButton(
+            Icons.door_front_door_outlined,
+            'Porta',
+            () => _addElement('door', 'Porta'),
+          ),
+          _toolButton(
+            Icons.lightbulb_outline,
+            'Luz dinâmica',
+            () => _addElement('light', 'Luz'),
+          ),
           _toolButton(Icons.chair_outlined, 'Móveis', _addFurniture),
+          _toolButton(
+            _viewMode == '3d' ? Icons.map_outlined : Icons.view_in_ar,
+            _viewMode == '3d' ? 'Voltar ao 2D' : 'Ver em 3D',
+            () => setState(() {
+              _viewMode = _viewMode == '3d' ? '2d' : '3d';
+              _selectedElementId = null;
+            }),
+          ),
+          if (_viewMode == '3d')
+            IconButton(
+              tooltip: 'Restaurar câmera 3D',
+              onPressed: () => setState(() => _camera3d = null),
+              icon: const Icon(
+                Icons.center_focus_strong_outlined,
+                color: _editorAccent,
+                size: 18,
+              ),
+            ),
           FilterChip(
-            avatar: Icon(Icons.blur_on, size: 16, color: _project!.fogEnabled ? const Color(0xFF061018) : _editorAccent),
-            label: Text(_project!.fogEnabled ? 'Fog ativado' : 'Fog desativado'),
+            avatar: Icon(
+              Icons.blur_on,
+              size: 16,
+              color: _project!.fogEnabled
+                  ? const Color(0xFF061018)
+                  : _editorAccent,
+            ),
+            label: Text(
+              _project!.fogEnabled ? 'Fog ativado' : 'Fog desativado',
+            ),
             selected: _project!.fogEnabled,
-            onSelected: (value) => _changeProject(_project!.copyWith(fogEnabled: value)),
+            onSelected: (value) =>
+                _changeProject(_project!.copyWith(fogEnabled: value)),
             selectedColor: _editorAccent,
             checkmarkColor: const Color(0xFF061018),
-            labelStyle: TextStyle(fontSize: 10, color: _project!.fogEnabled ? const Color(0xFF061018) : Colors.white70),
+            labelStyle: TextStyle(
+              fontSize: 10,
+              color: _project!.fogEnabled
+                  ? const Color(0xFF061018)
+                  : Colors.white70,
+            ),
           ),
-          IconButton(tooltip: 'Configurar fog of war', onPressed: _configureFog, icon: const Icon(Icons.tune, color: _editorAccent, size: 18)),
-          const SizedBox(width: 8),
-          FilterChip(avatar: Icon(Icons.gesture, size: 16, color: _drawingRoad ? const Color(0xFF061018) : _editorAccent), label: Text(_drawingRoad ? 'Desenhe no mapa…' : 'Desenhar estrada'), selected: _drawingRoad, onSelected: (value) => setState(() { _drawingRoad = value; _currentRoad = []; }), selectedColor: _editorAccent, checkmarkColor: const Color(0xFF061018), labelStyle: TextStyle(fontSize: 10, color: _drawingRoad ? const Color(0xFF061018) : Colors.white70)),
-        ])),
+          IconButton(
+            tooltip: 'Configurar fog of war',
+            onPressed: _configureFog,
+            icon: const Icon(Icons.tune, color: _editorAccent, size: 18),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Tamanho da grade',
+            onPressed: () => setState(
+              () => _gridSize = _gridSize == 32
+                  ? 48
+                  : (_gridSize == 48 ? 24 : 32),
+            ),
+            icon: const Icon(Icons.grid_4x4, color: _editorAccent, size: 18),
+          ),
+          Text(
+            '${_gridSize}px',
+            style: const TextStyle(fontSize: 10, color: Colors.white60),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Zoom 100% e centralizar',
+            onPressed: () => setState(() {
+              _zoom = 1;
+              _pan = Offset.zero;
+            }),
+            icon: const Icon(
+              Icons.center_focus_strong_outlined,
+              color: _editorAccent,
+              size: 18,
+            ),
+          ),
+          Text(
+            '${(_zoom * 100).round()}%',
+            style: const TextStyle(fontSize: 10, color: Colors.white60),
+          ),
+          if (_project!.roads.isNotEmpty)
+            IconButton(
+              tooltip: 'Desfazer último traço',
+              onPressed: () => _changeProject(
+                _project!.copyWith(
+                  roads: _project!.roads.sublist(0, _project!.roads.length - 1),
+                ),
+              ),
+              icon: const Icon(Icons.undo, color: Colors.white70, size: 18),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _terrainPalette() => Container(
+    height: 88,
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    decoration: const BoxDecoration(
+      color: Color(0xFF0B0F18),
+      border: Border(bottom: BorderSide(color: _editorLine)),
+    ),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 170,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'BIBLIOTECA',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Row(
+                children: [
+                  _libraryTab('Terreno', 'terrain'),
+                  const SizedBox(width: 5),
+                  _libraryTab('Props', 'props'),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(
+          height: 54,
+          child: VerticalDivider(color: _editorLine, width: 18),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                if (_paletteMode == 'props' && _propBrushes.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Text(
+                      'Nenhum prop ainda. Adicione PNGs em assets/map_props.',
+                      style: TextStyle(color: Colors.white54, fontSize: 10),
+                    ),
+                  ),
+                for (final brush
+                    in _paletteMode == 'terrain'
+                        ? _terrainBrushes
+                        : _propBrushes)
+                  _librarySwatch(
+                    brush.$1,
+                    brush.$2,
+                    isProp: _paletteMode == 'props',
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _libraryTab(String label, String mode) {
+    final selected = _paletteMode == mode;
+    return InkWell(
+      borderRadius: BorderRadius.circular(5),
+      onTap: () => setState(() {
+        _paletteMode = mode;
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected
+              ? _editorAccent.withValues(alpha: .18)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: selected
+                ? _editorAccent.withValues(alpha: .7)
+                : Colors.white12,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? _editorAccent : Colors.white60,
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _librarySwatch(String name, String assetName, {required bool isProp}) {
+    final selected = isProp
+        ? _selectedProp == assetName
+        : _selectedTerrain == assetName;
+    final imagePath = isProp
+        ? 'assets/map_props/$assetName'
+        : 'assets/map_tiles/$assetName';
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          if (isProp) {
+            _selectProp(assetName);
+          } else {
+            _selectTerrain(assetName);
+          }
+        },
+        child: Container(
+          width: 66,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF172331) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected ? _editorAccent : Colors.white12,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: Image.asset(
+                    imagePath,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white60,
+                  fontSize: 8,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _toolButton(IconData icon, String label, VoidCallback action) =>
+      Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: OutlinedButton.icon(
+          onPressed: _uploading ? null : action,
+          icon: Icon(icon, size: 16),
+          label: Text(label, style: const TextStyle(fontSize: 10)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white70,
+            side: const BorderSide(color: _editorLine),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          ),
+        ),
       );
 
-  Widget _toolButton(IconData icon, String label, VoidCallback action) => Padding(padding: const EdgeInsets.only(right: 6), child: OutlinedButton.icon(onPressed: _uploading ? null : action, icon: Icon(icon, size: 16), label: Text(label, style: const TextStyle(fontSize: 10)), style: OutlinedButton.styleFrom(foregroundColor: Colors.white70, side: const BorderSide(color: _editorLine), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9))));
+  Widget _modeButton(IconData icon, String label, String tool) => Padding(
+    padding: const EdgeInsets.only(right: 6),
+    child: OutlinedButton.icon(
+      onPressed: () => _selectTool(tool),
+      icon: Icon(icon, size: 16),
+      label: Text(label, style: const TextStyle(fontSize: 10)),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _activeTool == tool
+            ? const Color(0xFF071018)
+            : Colors.white70,
+        backgroundColor: _activeTool == tool
+            ? _editorAccent
+            : Colors.transparent,
+        side: BorderSide(
+          color: _activeTool == tool ? _editorAccent : _editorLine,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      ),
+    ),
+  );
+
+  void _onCanvasPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final factor = event.scrollDelta.dy > 0 ? .9 : 1.1;
+    final nextZoom = (_zoom * factor).clamp(.4, 3.0).toDouble();
+    final layoutPoint = (event.localPosition - _pan) / _zoom;
+    setState(() {
+      _zoom = nextZoom;
+      _pan = event.localPosition - layoutPoint * nextZoom;
+    });
+  }
+
+  void _onCanvasPointerDown(PointerDownEvent event) {
+    if (event.buttons & 4 != 0) _panningWithMouse = true;
+  }
+
+  void _onCanvasPointerMove(PointerMoveEvent event) {
+    if (!_panningWithMouse) return;
+    setState(() => _pan += event.delta);
+  }
+
+  void _onCanvasPointerUp(PointerUpEvent event) => _panningWithMouse = false;
+
+  bool _isPaintedBuiltin(MapEditorElement element) =>
+      (element.kind == 'tile' || element.kind == 'asset') &&
+      isBuiltinAsset(element.assetId);
+
+  void _eraseAt(Offset global, BuildContext context, Size size) {
+    final box = context.findRenderObject() as RenderBox;
+    _eraseAtLocal(box.globalToLocal(global), size);
+  }
+
+  void _eraseAtLocal(Offset local, Size size) {
+    final project = _project;
+    if (project == null) return;
+    final radius = _gridSize * .6;
+    final index = project.elements.lastIndexWhere((element) {
+      if (!_isPaintedBuiltin(element)) return false;
+      final dx = element.x * size.width - local.dx;
+      final dy = element.y * size.height - local.dy;
+      return dx * dx + dy * dy < radius * radius;
+    });
+    if (index < 0) return;
+    final removed = project.elements[index];
+    if (_selectedElementId == removed.id) _selectedElementId = null;
+    final elements = [...project.elements]..removeAt(index);
+    _changeProject(project.copyWith(elements: elements));
+  }
+
+  void _onCanvasPanStart(Offset global, BuildContext context, Size size) {
+    if (_activeTool == 'tile') {
+      _lastPaintedCell = null;
+      _paintTerrainAt(global, context, size);
+    } else if (_activeTool == 'erase') {
+      _eraseAt(global, context, size);
+    } else if (_activeTool != 'prop' && _activeTool != 'pan') {
+      _startRoad(global, context, size);
+    }
+  }
+
+  void _onCanvasPanUpdate(
+    Offset delta,
+    Offset global,
+    BuildContext context,
+    Size size,
+  ) {
+    if (_activeTool == 'pan') {
+      setState(() => _pan += delta);
+    } else if (_activeTool == 'tile') {
+      _paintTerrainAt(global, context, size);
+    } else if (_activeTool == 'erase') {
+      _eraseAt(global, context, size);
+    } else if (_activeTool != 'prop') {
+      _extendRoad(global, context, size);
+    }
+  }
+
+  void _onCanvasPanEnd() {
+    _lastPaintedCell = null;
+    if (!const {'tile', 'prop', 'pan', 'erase'}.contains(_activeTool)) {
+      _finishRoad();
+    }
+  }
+
+  void _onEdit3d(Offset local, Size size) {
+    switch (_activeTool) {
+      case 'tile':
+        _paintTerrainAtLocal(local, size);
+      case 'erase':
+        _eraseAtLocal(local, size);
+    }
+  }
+
+  Widget _mapCanvas3d(double height) {
+    final project = _project!;
+    final paints = _activeTool == 'tile' || _activeTool == 'erase';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = Size(constraints.maxWidth, height);
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: MapScene3D(
+                  project: project,
+                  mapSize: size,
+                  gridSize: _gridSize.toDouble(),
+                  camera: _camera3d ??= MapCamera.initial(size),
+                  onCameraChanged: (camera) =>
+                      setState(() => _camera3d = camera),
+                  onPaint: paints ? (local) => _onEdit3d(local, size) : null,
+                  onPlace: _activeTool == 'prop'
+                      ? (local) => _placePropAtLocal(local, size)
+                      : null,
+                ),
+              ),
+              Positioned(left: 10, top: 10, child: _mapHint()),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   Widget _mapCanvas(double height) {
+    if (_viewMode == '3d') return _mapCanvas3d(height);
     final project = _project!;
-    return ClipRRect(borderRadius: BorderRadius.circular(14), child: LayoutBuilder(builder: (context, constraints) {
-      final size = Size(constraints.maxWidth, height);
-      final backgroundId = project.backgroundAssetId;
-      return Stack(children: [
-        Positioned.fill(child: backgroundId == null
-            ? const DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(-.25,-.3), radius: 1.2, colors: [Color(0xFF35382D), Color(0xFF20231E), Color(0xFF171A16)])), child: Center(child: Text('Envie um mapa de fundo ou comece com os assets.', style: TextStyle(color: Colors.white54, fontSize: 12))))
-            : Image.network(_assetUrl(backgroundId), headers: _authHeaders, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF20231E)))),
-        Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _EditorRoadPainter(project.roads, _currentRoad, drawing: _drawingRoad, size: size)))),
-        Positioned.fill(child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onPanStart: _drawingRoad ? (details) => _startRoad(details.globalPosition, context, size) : null,
-          onPanUpdate: _drawingRoad ? (details) => _extendRoad(details.globalPosition, context, size) : null,
-          onPanEnd: _drawingRoad ? (_) => _finishRoad() : null,
-        )),
-        ...project.elements.map((element) => _elementWidget(element, size)),
-        Positioned(left: 10, top: 10, child: _mapHint()),
-      ]);
-    }));
+    return Listener(
+      onPointerSignal: _onCanvasPointerSignal,
+      onPointerDown: _onCanvasPointerDown,
+      onPointerMove: _onCanvasPointerMove,
+      onPointerUp: _onCanvasPointerUp,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Transform(
+          transform: Matrix4.identity()
+            ..translate(_pan.dx, _pan.dy)
+            ..scale(_zoom, _zoom),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final size = Size(constraints.maxWidth, height);
+              final backgroundId = project.backgroundAssetId;
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: backgroundId == null
+                        ? const DecoratedBox(
+                            decoration: BoxDecoration(
+                              image: DecorationImage(
+                                image: AssetImage(
+                                  'assets/map_tiles/rpgTile039.png',
+                                ),
+                                repeat: ImageRepeat.repeat,
+                                filterQuality: FilterQuality.none,
+                              ),
+                            ),
+                          )
+                        : _assetImage(
+                            backgroundId,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) =>
+                                const ColoredBox(color: Color(0xFF20231E)),
+                          ),
+                  ),
+                  ...project.elements
+                      .where((element) => element.kind == 'tile')
+                      .map((element) => _elementWidget(element, size)),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _EditorRoadPainter(
+                          project.roads,
+                          _currentRoad,
+                          drawing: _activeTool != 'select',
+                          tool: _activeTool,
+                          size: size,
+                          gridSize: _gridSize,
+                          paper: backgroundId == null,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    key: const ValueKey('map-canvas-gestures'),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTapDown: _activeTool == 'tile'
+                          ? (details) => _paintTerrainAt(
+                              details.globalPosition,
+                              context,
+                              size,
+                            )
+                          : _activeTool == 'prop'
+                          ? (details) => _placePropAt(
+                              details.globalPosition,
+                              context,
+                              size,
+                            )
+                          : null,
+                      onPanStart: _activeTool == 'select'
+                          ? null
+                          : (details) => _onCanvasPanStart(
+                              details.globalPosition,
+                              context,
+                              size,
+                            ),
+                      onPanUpdate: _activeTool == 'select'
+                          ? null
+                          : (details) => _onCanvasPanUpdate(
+                              details.delta,
+                              details.globalPosition,
+                              context,
+                              size,
+                            ),
+                      onPanEnd: _activeTool == 'select'
+                          ? null
+                          : (_) => _onCanvasPanEnd(),
+                    ),
+                  ),
+                  ...project.elements
+                      .where((element) => element.kind != 'tile')
+                      .map((element) => _elementWidget(element, size)),
+                  Positioned(left: 10, top: 10, child: _mapHint()),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _elementWidget(MapEditorElement element, Size size) {
-    final diameter = 64 * element.scale;
+    final diameter = (element.kind == 'label' ? 180 : 64) * element.scale;
     final selected = element.id == _selectedElementId;
     Widget content;
-    if (element.kind == 'asset' && element.assetId != null) {
-      content = Image.network(_assetUrl(element.assetId!), headers: _authHeaders, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white54));
+    if ((element.kind == 'asset' || element.kind == 'tile') &&
+        element.assetId != null) {
+      content = isBuiltinAsset(element.assetId)
+          ? MapBuiltinVisual(
+              assetId: element.assetId!,
+              size: diameter,
+              tile: element.kind == 'tile',
+            )
+          : _assetImage(
+              element.assetId!,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Icon(
+                Icons.broken_image_outlined,
+                color: Colors.white54,
+              ),
+            );
+    } else if (element.kind == 'label') {
+      content = Center(
+        child: Text(
+          element.name,
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Color(0xFF282722),
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
     } else if (element.kind == 'door') {
-      content = AnimatedRotation(turns: element.isOpen ? .22 : 0, duration: const Duration(milliseconds: 350), child: const Icon(Icons.door_front_door, size: 42, color: Color(0xFFD2AF76)));
+      content = AnimatedRotation(
+        turns: element.isOpen ? .22 : 0,
+        duration: const Duration(milliseconds: 350),
+        child: const Icon(
+          Icons.door_front_door,
+          size: 42,
+          color: Color(0xFFD2AF76),
+        ),
+      );
     } else if (element.kind == 'light') {
-      content = Icon(Icons.lightbulb, size: 40, color: element.isOn ? _editorAccent : Colors.white38);
+      content = Icon(
+        Icons.lightbulb,
+        size: 40,
+        color: element.isOn ? _editorAccent : Colors.white38,
+      );
     } else if (element.kind == 'furniture') {
       final icon = switch (element.name.toLowerCase()) {
         'cadeira' => Icons.chair_outlined,
@@ -545,107 +1709,339 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
       };
       content = Icon(icon, size: 42, color: const Color(0xFFC7AE86));
     } else {
-      content = Icon(element.kind == 'tree' ? Icons.park : Icons.house, size: 42, color: element.kind == 'tree' ? const Color(0xFF83A973) : const Color(0xFFB9A98B));
+      content = Icon(
+        element.kind == 'tree' ? Icons.park : Icons.house,
+        size: 42,
+        color: element.kind == 'tree'
+            ? const Color(0xFF83A973)
+            : const Color(0xFFB9A98B),
+      );
     }
     return Positioned(
+      key: ValueKey(element.id),
       left: element.x * size.width - diameter / 2,
       top: element.y * size.height - diameter / 2,
       child: GestureDetector(
-        onTap: () {
-          setState(() => _selectedElementId = element.id);
-          if (element.kind == 'door') _updateElement(element.copyWith(isOpen: !element.isOpen));
-          if (element.kind == 'light') _updateElement(element.copyWith(isOn: !element.isOn));
-        },
-          onPanUpdate: _drawingRoad ? null : (details) {
-            final box = context.findRenderObject() as RenderBox;
-            final local = box.globalToLocal(details.globalPosition);
-            _updateElement(element.copyWith(x: (local.dx / size.width).clamp(0, 1).toDouble(), y: (local.dy / size.height).clamp(0, 1).toDouble()));
-        },
+        onTap: _activeTool == 'select'
+            ? () {
+                setState(() => _selectedElementId = element.id);
+                if (element.kind == 'door')
+                  _updateElement(element.copyWith(isOpen: !element.isOpen));
+                if (element.kind == 'light')
+                  _updateElement(element.copyWith(isOn: !element.isOn));
+              }
+            : null,
+        onPanUpdate: _activeTool != 'select'
+            ? null
+            : (details) {
+                final box = context.findRenderObject() as RenderBox;
+                final local = box.globalToLocal(details.globalPosition);
+                _updateElement(
+                  element.copyWith(
+                    x: (local.dx / size.width).clamp(0, 1).toDouble(),
+                    y: (local.dy / size.height).clamp(0, 1).toDouble(),
+                  ),
+                );
+              },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           width: diameter,
           height: diameter,
-          padding: EdgeInsets.all(element.kind == 'asset' ? 2 : 7),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0xCC26301F) : const Color(0xAA171A16),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: selected ? _editorAccent : (element.isOn ? _editorAccent : Colors.white24), width: selected ? 2 : 1),
-            boxShadow: element.kind == 'light' && element.isOn ? [BoxShadow(color: _editorAccent.withValues(alpha: .55), blurRadius: 28, spreadRadius: 7)] : const [],
+          padding: EdgeInsets.all(
+            element.kind == 'asset' || element.kind == 'tile' ? 0 : 7,
           ),
-          child: Transform.rotate(angle: element.rotation * 3.141592653589793 / 180, child: content),
+          decoration: BoxDecoration(
+            color: _isPaintedBuiltin(element)
+                ? Colors.transparent
+                : element.kind == 'tile'
+                ? Colors.transparent
+                : element.kind == 'label'
+                ? (selected ? const Color(0xFFFFF8D8) : const Color(0xDDF1E8C8))
+                : (selected
+                      ? const Color(0xCC26301F)
+                      : const Color(0xAA171A16)),
+            borderRadius: BorderRadius.circular(
+              element.kind == 'label' ? 4 : (element.kind == 'tile' ? 0 : 12),
+            ),
+            border: _isPaintedBuiltin(element) && !selected
+                ? Border.all(color: Colors.transparent, width: 0)
+                : Border.all(
+                    color: selected
+                        ? _editorAccent
+                        : (element.isOn
+                              ? _editorAccent
+                              : (element.kind == 'label'
+                                    ? const Color(0xFF7F7662)
+                                    : Colors.white24)),
+                    width: selected ? 2 : 1,
+                  ),
+            boxShadow: element.kind == 'light' && element.isOn
+                ? [
+                    BoxShadow(
+                      color: _editorAccent.withValues(alpha: .55),
+                      blurRadius: 28,
+                      spreadRadius: 7,
+                    ),
+                  ]
+                : const [],
+          ),
+          child: Transform.rotate(
+            angle: element.rotation * 3.141592653589793 / 180,
+            child: content,
+          ),
         ),
       ),
     );
   }
 
-  Widget _mapHint() => Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6), decoration: BoxDecoration(color: const Color(0xCC121410), borderRadius: BorderRadius.circular(7)), child: Text(_drawingRoad ? 'Desenhe a estrada arrastando' : 'Arraste objetos para mover · toque em porta/luz para testar', style: const TextStyle(fontSize: 9, color: Colors.white70)));
+  Widget _mapHint() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(
+      color: _project!.backgroundAssetId == null
+          ? const Color(0xEFFFFFFF)
+          : const Color(0xCC121410),
+      borderRadius: BorderRadius.circular(7),
+    ),
+    child: Text(
+      _viewMode == '3d'
+          ? (_activeTool == 'tile' ||
+                    _activeTool == 'erase' ||
+                    _activeTool == 'prop'
+                ? 'Clique ou arraste no chão · botão do meio ou arrastar com outra ferramenta gira a câmera'
+                : 'Arraste para girar · roda do mouse aproxima · use 2D para editar traços')
+          : _activeTool == 'tile'
+          ? 'Pinte o terreno arrastando pelo mapa'
+          : _activeTool == 'prop'
+          ? 'Clique no mapa para colocar o objeto'
+          : _activeTool == 'pan'
+          ? 'Arraste para mover a visão · roda do mouse aproxima · botão do meio também move'
+          : _activeTool == 'erase'
+          ? 'Arraste sobre texturas e objetos para apagar'
+          : _activeTool == 'room'
+          ? 'Arraste para desenhar uma sala'
+          : _activeTool == 'wall'
+          ? 'Arraste para desenhar paredes'
+          : _activeTool == 'road'
+          ? 'Arraste para desenhar uma estrada'
+          : 'Arraste objetos para mover · toque em porta/luz para testar',
+      style: TextStyle(
+        fontSize: 9,
+        color: _project!.backgroundAssetId == null
+            ? const Color(0xFF343434)
+            : Colors.white70,
+      ),
+    ),
+  );
 
   Widget _propertiesPanel() {
     final project = _project!;
-    final index = project.elements.indexWhere((element) => element.id == _selectedElementId);
+    final index = project.elements.indexWhere(
+      (element) => element.id == _selectedElementId,
+    );
     if (index < 0) return const SizedBox.shrink();
     final element = project.elements[index];
     return Container(
       padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(color: _editorPanel, borderRadius: BorderRadius.circular(12), border: Border.all(color: _editorLine)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(element.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        Text('Tamanho ${(element.scale * 100).round()}%', style: const TextStyle(fontSize: 10, color: Colors.white60)),
-        Slider(value: element.scale.clamp(.4, 3).toDouble(), min: .4, max: 3, onChanged: (value) => _updateElement(element.copyWith(scale: value)), activeColor: _editorAccent),
-        Text('Rotação ${_displayRotation(element.rotation).round()}°', style: const TextStyle(fontSize: 10, color: Colors.white60)),
-        Slider(value: _displayRotation(element.rotation), min: -180, max: 180, onChanged: (value) => _updateElement(element.copyWith(rotation: value)), activeColor: _editorAccent),
-        const Spacer(),
-        SizedBox(width: double.infinity, child: TextButton.icon(onPressed: _deleteSelected, icon: const Icon(Icons.delete_outline, size: 16), label: const Text('Remover objeto'), style: TextButton.styleFrom(foregroundColor: const Color(0xFFE58C7E)))),
-      ]),
+      decoration: BoxDecoration(
+        color: _editorPanel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _editorLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (element.kind == 'label')
+            TextFormField(
+              key: ValueKey('label-${element.id}'),
+              initialValue: element.name,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              decoration: const InputDecoration(
+                labelText: 'Texto',
+                isDense: true,
+              ),
+              onChanged: (value) =>
+                  _updateElement(element.copyWith(name: value)),
+            )
+          else
+            Text(
+              element.name,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          const SizedBox(height: 8),
+          Text(
+            'Tamanho ${(element.scale * 100).round()}%',
+            style: const TextStyle(fontSize: 10, color: Colors.white60),
+          ),
+          Slider(
+            value: element.scale.clamp(.4, 3).toDouble(),
+            min: .4,
+            max: 3,
+            onChanged: (value) =>
+                _updateElement(element.copyWith(scale: value)),
+            activeColor: _editorAccent,
+          ),
+          Text(
+            'Rotação ${_displayRotation(element.rotation).round()}°',
+            style: const TextStyle(fontSize: 10, color: Colors.white60),
+          ),
+          Slider(
+            value: _displayRotation(element.rotation),
+            min: -180,
+            max: 180,
+            onChanged: (value) =>
+                _updateElement(element.copyWith(rotation: value)),
+            activeColor: _editorAccent,
+          ),
+          const Spacer(),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton.icon(
+              onPressed: _deleteSelected,
+              icon: const Icon(Icons.delete_outline, size: 16),
+              label: const Text('Remover objeto'),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFE58C7E),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _mobilePropertiesBar() {
-    final index = _project!.elements.indexWhere((element) => element.id == _selectedElementId);
+    final index = _project!.elements.indexWhere(
+      (element) => element.id == _selectedElementId,
+    );
     if (index < 0) return const SizedBox.shrink();
     final element = _project!.elements[index];
-    return Container(color: _editorPanel, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5), child: Row(children: [
-      Expanded(child: Text('${element.name} · tamanho ${(element.scale * 100).round()}% · ${_displayRotation(element.rotation).round()}°', style: const TextStyle(fontSize: 10))),
-      SizedBox(width: 140, child: Slider(value: element.scale.clamp(.4, 3).toDouble(), min: .4, max: 3, onChanged: (value) => _updateElement(element.copyWith(scale: value)), activeColor: _editorAccent)),
-      SizedBox(width: 140, child: Slider(value: _displayRotation(element.rotation), min: -180, max: 180, onChanged: (value) => _updateElement(element.copyWith(rotation: value)), activeColor: _editorAccent)),
-      IconButton(onPressed: _deleteSelected, tooltip: 'Remover', icon: const Icon(Icons.delete_outline, color: Color(0xFFE58C7E), size: 18)),
-    ]));
+    return Container(
+      color: _editorPanel,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${element.name} · tamanho ${(element.scale * 100).round()}% · ${_displayRotation(element.rotation).round()}°',
+              style: const TextStyle(fontSize: 10),
+            ),
+          ),
+          SizedBox(
+            width: 140,
+            child: Slider(
+              value: element.scale.clamp(.4, 3).toDouble(),
+              min: .4,
+              max: 3,
+              onChanged: (value) =>
+                  _updateElement(element.copyWith(scale: value)),
+              activeColor: _editorAccent,
+            ),
+          ),
+          SizedBox(
+            width: 140,
+            child: Slider(
+              value: _displayRotation(element.rotation),
+              min: -180,
+              max: 180,
+              onChanged: (value) =>
+                  _updateElement(element.copyWith(rotation: value)),
+              activeColor: _editorAccent,
+            ),
+          ),
+          IconButton(
+            onPressed: _deleteSelected,
+            tooltip: 'Remover',
+            icon: const Icon(
+              Icons.delete_outline,
+              color: Color(0xFFE58C7E),
+              size: 18,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   double _displayRotation(double degrees) => ((degrees + 180) % 360) - 180;
 }
 
 class _EditorRoadPainter extends CustomPainter {
-  const _EditorRoadPainter(this.roads, this.current, {required this.drawing, required this.size});
+  const _EditorRoadPainter(
+    this.roads,
+    this.current, {
+    required this.drawing,
+    required this.tool,
+    required this.size,
+    required this.gridSize,
+    required this.paper,
+  });
   final List<MapEditorRoad> roads;
   final List<MapEditorPoint> current;
   final bool drawing;
+  final String tool;
   final Size size;
+  final int gridSize;
+  final bool paper;
 
   @override
   void paint(Canvas canvas, Size canvasSize) {
     for (final road in roads) {
-      _draw(canvas, road.points.map((point) => Offset(point.x, point.y)).toList(), road.color, road.width);
+      _draw(
+        canvas,
+        road.points.map((point) => Offset(point.x, point.y)).toList(),
+        road.color,
+        road.width,
+      );
     }
     if (drawing && current.length > 1) {
-      _draw(canvas, current.map((point) => Offset(point.x, point.y)).toList(), '#00D2FF', .012);
+      final previewPoints = tool == 'room'
+          ? [
+              current.first,
+              MapEditorPoint(current.last.x, current.first.y),
+              current.last,
+              MapEditorPoint(current.first.x, current.last.y),
+              current.first,
+            ]
+          : current;
+      _draw(
+        canvas,
+        previewPoints.map((point) => Offset(point.x, point.y)).toList(),
+        tool == 'road' ? '#76664F' : '#343434',
+        tool == 'room' ? .008 : .012,
+      );
     }
-    final grid = Paint()..color = const Color(0x12FFFFFF)..strokeWidth = 1;
-    for (var x = 0.0; x < canvasSize.width; x += 32) canvas.drawLine(Offset(x, 0), Offset(x, canvasSize.height), grid);
-    for (var y = 0.0; y < canvasSize.height; y += 32) canvas.drawLine(Offset(0, y), Offset(canvasSize.width, y), grid);
+    final grid = Paint()
+      ..color = paper ? const Color(0x1C57564F) : const Color(0x20FFFFFF)
+      ..strokeWidth = 1;
+    for (var x = 0.0; x < canvasSize.width; x += gridSize)
+      canvas.drawLine(Offset(x, 0), Offset(x, canvasSize.height), grid);
+    for (var y = 0.0; y < canvasSize.height; y += gridSize)
+      canvas.drawLine(Offset(0, y), Offset(canvasSize.width, y), grid);
   }
 
   void _draw(Canvas canvas, List<Offset> points, String color, double width) {
     if (points.length < 2) return;
-    final path = Path()..moveTo(points.first.dx * size.width, points.first.dy * size.height);
-    for (final point in points.skip(1)) path.lineTo(point.dx * size.width, point.dy * size.height);
+    final path = Path()
+      ..moveTo(points.first.dx * size.width, points.first.dy * size.height);
+    for (final point in points.skip(1))
+      path.lineTo(point.dx * size.width, point.dy * size.height);
     final colorValue = Color(int.parse(color.replaceFirst('#', '0xFF')));
-    final paint = Paint()..color = colorValue..strokeWidth = size.shortestSide * width..style = PaintingStyle.stroke..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
+    final paint = Paint()
+      ..color = colorValue
+      ..strokeWidth = size.shortestSide * width
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, paint);
   }
 
   @override
   bool shouldRepaint(covariant _EditorRoadPainter oldDelegate) =>
-      oldDelegate.roads != roads || oldDelegate.current != current || oldDelegate.drawing != drawing || oldDelegate.size != size;
+      oldDelegate.roads != roads ||
+      oldDelegate.current != current ||
+      oldDelegate.drawing != drawing ||
+      oldDelegate.tool != tool ||
+      oldDelegate.gridSize != gridSize ||
+      oldDelegate.paper != paper ||
+      oldDelegate.size != size;
 }

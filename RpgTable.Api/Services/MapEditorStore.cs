@@ -6,6 +6,57 @@ namespace RpgTable.Api.Services;
 public sealed class MapEditorStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly HashSet<string> BuiltInMapAssetIds = new(StringComparer.Ordinal)
+    {
+        "builtin:rpgTile003.png",
+        "builtin:rpgTile008.png",
+        "builtin:rpgTile013.png",
+        "builtin:rpgTile023.png",
+        "builtin:rpgTile039.png",
+        "builtin:rpgTile040.png",
+        "builtin:rpgTile047.png",
+        "builtin:rpgTile056.png",
+        "builtin:rpgTile065.png",
+        "builtin:rpgTile074.png",
+        "builtin:rpgTile083.png",
+        "builtin:props/kenney_tree_green.png",
+        "builtin:props/kenney_tree_orange.png",
+        "builtin:props/kenney_tree_teal.png",
+        "builtin:props/kenney_pine_green.png",
+        "builtin:props/kenney_pine_orange.png",
+        "builtin:props/kenney_pine_teal.png",
+        "builtin:props/kenney_bush_green.png",
+        "builtin:props/kenney_bush_orange.png",
+        "builtin:props/kenney_hedge_green.png",
+        "builtin:props/kenney_campfire.png",
+        "builtin:props/kenney_cauldron.png",
+        "builtin:props/kenney_table_wood.png",
+        "builtin:props/kenney_chest_green.png",
+        "builtin:props/kenney_barrel.png",
+        "builtin:props/kenney_tombstone.png",
+        "builtin:props/kenney_tombstone_cross.png",
+        "builtin:props/kenney_rocks.png",
+        "builtin:props/kenney_coins.png",
+        "builtin:props/rl_bush_green.png",
+        "builtin:props/rl_bush_orange.png",
+        "builtin:props/rl_shelf.png",
+        "builtin:props/rl_dresser.png",
+        "builtin:props/rl_cabinet.png",
+        "builtin:props/nature_tree.png",
+        "builtin:props/nature_bush.png",
+        "builtin:props/nature_rocks.png",
+        "builtin:props/nature_fern.png",
+        "builtin:props/nature_pebbles.png",
+        "builtin:props/modern_sofa.png",
+        "builtin:props/modern_armchair.png",
+        "builtin:props/modern_office_chair.png",
+        "builtin:props/modern_table.png",
+        "builtin:props/modern_car.png",
+        "builtin:props/modern_bed.png",
+        "builtin:props/paranormal_chair.png",
+        "builtin:props/paranormal_desk.png",
+        "builtin:props/paranormal_plant.png",
+    };
     private readonly object _gate = new();
     private readonly string _directory;
     private readonly string _assetDirectory;
@@ -194,9 +245,14 @@ public sealed class MapEditorStore
 
         lock (_gate)
         {
-            if (project.BackgroundAssetId is not null && !_assets.Any(asset => asset.Id == project.BackgroundAssetId && asset.CampaignId == campaignId))
+            if (project.BackgroundAssetId is not null &&
+                !BuiltInMapAssetIds.Contains(project.BackgroundAssetId) &&
+                !_assets.Any(asset => asset.Id == project.BackgroundAssetId && asset.CampaignId == campaignId))
                 throw new ArgumentException("A imagem de fundo não pertence a esta campanha.");
-            if (project.Elements.Any(element => element.AssetId is not null && !_assets.Any(asset => asset.Id == element.AssetId && asset.CampaignId == campaignId)))
+            if (project.Elements.Any(element =>
+                    element.AssetId is not null &&
+                    !BuiltInMapAssetIds.Contains(element.AssetId) &&
+                    !_assets.Any(asset => asset.Id == element.AssetId && asset.CampaignId == campaignId)))
                 throw new ArgumentException("Um dos arquivos do mapa não pertence a esta campanha.");
             var index = _projects.FindIndex(item => item.Id == project.Id && item.CampaignId == campaignId);
             if (index < 0) _projects.Add(project);

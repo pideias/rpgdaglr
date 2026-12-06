@@ -30,6 +30,7 @@ void main() {
       expect(decoded.visionRadius, .2);
       expect(decoded.elements.single.rotation, 45);
       expect(decoded.elements.single.kind, 'furniture');
+      expect(decoded.elements.single.copyWith(name: 'Mesa grande').name, 'Mesa grande');
     });
 
     test('carrega mapas antigos sem fog nem rotação', () {

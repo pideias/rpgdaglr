@@ -60,10 +60,10 @@ class MapEditorElement {
   final bool isOn;
   final double rotation;
 
-  MapEditorElement copyWith({double? x, double? y, double? scale, bool? isOpen, bool? isOn, double? rotation}) => MapEditorElement(
+  MapEditorElement copyWith({String? name, double? x, double? y, double? scale, bool? isOpen, bool? isOn, double? rotation}) => MapEditorElement(
         id: id,
         kind: kind,
-        name: name,
+        name: name ?? this.name,
         assetId: assetId,
         x: x ?? this.x,
         y: y ?? this.y,

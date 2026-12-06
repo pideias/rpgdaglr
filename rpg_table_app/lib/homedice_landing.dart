@@ -12,6 +12,7 @@ class HomeDiceLandingPage extends StatelessWidget {
     required this.onCreateCampaign,
     required this.onJoinCampaign,
     required this.onOpenSyndicate,
+    required this.onOpenMapEditor,
   });
 
   final int themeId;
@@ -21,6 +22,7 @@ class HomeDiceLandingPage extends StatelessWidget {
   final VoidCallback onCreateCampaign;
   final VoidCallback onJoinCampaign;
   final VoidCallback onOpenSyndicate;
+  final VoidCallback onOpenMapEditor;
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +65,7 @@ class HomeDiceLandingPage extends StatelessWidget {
                           onOpenSettings: onOpenSettings,
                           onOpenAccount: onOpenAccount,
                           onOpenSyndicate: onOpenSyndicate,
+                          onOpenMapEditor: onOpenMapEditor,
                         ),
                         SizedBox(height: compact ? 38 : 62),
                         if (constraints.maxWidth >= 900)
@@ -126,6 +129,7 @@ class _Header extends StatelessWidget {
     required this.onOpenSettings,
     required this.onOpenAccount,
     required this.onOpenSyndicate,
+    required this.onOpenMapEditor,
   });
 
   final HomeDiceThemeOption theme;
@@ -134,6 +138,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenAccount;
   final VoidCallback onOpenSyndicate;
+  final VoidCallback onOpenMapEditor;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -175,8 +180,9 @@ class _Header extends StatelessWidget {
           ),
         ],
       ),
-      Row(
-        mainAxisSize: MainAxisSize.min,
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
         children: [
           _HeaderButton(
             icon: Icons.diamond_outlined,
@@ -184,14 +190,19 @@ class _Header extends StatelessWidget {
             color: theme.primary,
             onPressed: onOpenSettings,
           ),
-          const SizedBox(width: 10),
           _HeaderButton(
             icon: Icons.tune_rounded,
             label: narrow ? 'Sindicato' : 'Sindicato · Criador de Sistemas',
             color: theme.primary,
             onPressed: onOpenSyndicate,
           ),
-          const SizedBox(width: 10),
+          _HeaderButton(
+            icon: Icons.map_outlined,
+            label: narrow ? 'Mapa' : 'Editor de mapa',
+            tooltip: 'Editor de mapa',
+            color: theme.primary,
+            onPressed: onOpenMapEditor,
+          ),
           _HeaderButton(
             icon: Icons.account_circle_outlined,
             label: narrow ? 'Conta' : 'Minha conta HomeDice',
@@ -210,27 +221,32 @@ class _HeaderButton extends StatelessWidget {
     required this.label,
     required this.color,
     required this.onPressed,
+    this.tooltip,
   });
 
   final IconData icon;
   final String label;
   final Color color;
   final VoidCallback onPressed;
+  final String? tooltip;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    onPressed: onPressed,
-    icon: Icon(icon, size: 16),
-    label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-    style: OutlinedButton.styleFrom(
-      foregroundColor: Colors.white.withValues(alpha: .82),
-      side: BorderSide(color: color.withValues(alpha: .42)),
-      backgroundColor: const Color(0xA60D1019),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-      shape: const BeveledRectangleBorder(),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final button = OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 16),
+      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.white.withValues(alpha: .82),
+        side: BorderSide(color: color.withValues(alpha: .42)),
+        backgroundColor: const Color(0xA60D1019),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+        shape: const BeveledRectangleBorder(),
+      ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+  }
 }
 
 class _HeroCopy extends StatelessWidget {

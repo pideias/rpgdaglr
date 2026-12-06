@@ -26,13 +26,15 @@ import 'homedice_landing.dart';
 import 'homedice_account_screen.dart';
 import 'homedice_theme.dart';
 import 'homedice_favicon_stub.dart'
-    if (dart.library.js_interop) 'homedice_favicon_web.dart' as home_dice_favicon;
+    if (dart.library.js_interop) 'homedice_favicon_web.dart'
+    as home_dice_favicon;
 import 'addam_chat_dialog.dart';
 import 'board_viewport.dart';
 import 'token_crop_dialog.dart';
 import 'sheet_import.dart';
 import 'voice_screen.dart';
 import 'map_editor_screen.dart';
+import 'map_visuals.dart';
 import 'map_editor_models.dart';
 import 'board_text_color_picker.dart';
 import 'dice_roller.dart';
@@ -82,7 +84,9 @@ class _RpgTableAppState extends State<RpgTableApp> {
     try {
       final preferences = await SharedPreferences.getInstance();
       if (!mounted) return;
-      setState(() => _homeDiceThemeId = preferences.getInt(_themePreference) ?? 1);
+      setState(
+        () => _homeDiceThemeId = preferences.getInt(_themePreference) ?? 1,
+      );
     } catch (_) {}
     home_dice_favicon.updateHomeDiceFavicon(_homeDiceThemeId);
   }
@@ -119,7 +123,9 @@ class _RpgTableAppState extends State<RpgTableApp> {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStatePropertyAll(selected.primary),
-        trackColor: WidgetStatePropertyAll(selected.primary.withValues(alpha: .35)),
+        trackColor: WidgetStatePropertyAll(
+          selected.primary.withValues(alpha: .35),
+        ),
       ),
       fontFamily: 'Arial',
       useMaterial3: true,
@@ -185,6 +191,11 @@ class HomePage extends StatelessWidget {
     onOpenAccount: () => _openAccount(context),
     onCreateCampaign: () => _enterRoom(context, isMaster: true),
     onJoinCampaign: () => _enterRoom(context, isMaster: false),
+    onOpenMapEditor: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const MapEditorScreen.standalone(),
+      ),
+    ),
     onOpenSyndicate: () => Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _SyndicateStandalonePage(apiBase: _api),
@@ -226,8 +237,8 @@ class GameCharacter {
            (json['tokenImage'] is String
                ? MemoryImage(base64Decode(json['tokenImage'] as String))
                : null),
-        visibleToPlayers = json['visibleToPlayers'] == true,
-        visibleOnBoard = json['visibleOnBoard'] != false,
+       visibleToPlayers = json['visibleToPlayers'] == true,
+       visibleOnBoard = json['visibleOnBoard'] != false,
        level = json['level'] as int,
        hp = json['hp'] as int,
        maxHp = json['maxHp'] as int,
@@ -235,19 +246,19 @@ class GameCharacter {
        y = (json['y'] as num).toDouble(),
        tokenScale = (json['tokenScale'] as num?)?.toDouble() ?? 1,
        tokenRotation = (json['tokenRotation'] as num?)?.toDouble() ?? 0,
-        color = Color(
-          int.parse((json['color'] as String).replaceFirst('#', '0xFF')),
-        ),
-        boardPlacements =
-            (json['boardPlacements'] as Map<String, dynamic>? ?? {}).map(
-              (sceneId, placement) => MapEntry(
-                sceneId,
-                CharacterBoardPlacement.fromJson(
-                  Map<String, dynamic>.from(placement as Map),
-                ),
-              ),
-            ),
-        sheetFields = (json['sheetFields'] as Map<String, dynamic>? ?? {}).map(
+       color = Color(
+         int.parse((json['color'] as String).replaceFirst('#', '0xFF')),
+       ),
+       boardPlacements =
+           (json['boardPlacements'] as Map<String, dynamic>? ?? {}).map(
+             (sceneId, placement) => MapEntry(
+               sceneId,
+               CharacterBoardPlacement.fromJson(
+                 Map<String, dynamic>.from(placement as Map),
+               ),
+             ),
+           ),
+       sheetFields = (json['sheetFields'] as Map<String, dynamic>? ?? {}).map(
          (key, value) => MapEntry(key, value.toString()),
        );
 
@@ -451,9 +462,13 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
       'goal': 'Objetivo',
       'anotation': 'Anotações',
     };
-    final fieldLabel = labels[leaf] ??
+    final fieldLabel =
+        labels[leaf] ??
         leaf
-            .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (match) => '${match[1]} ${match[2]}')
+            .replaceAllMapped(
+              RegExp(r'([a-z])([A-Z])'),
+              (match) => '${match[1]} ${match[2]}',
+            )
             .replaceAll('_', ' ')
             .replaceFirstMapped(
               RegExp(r'^[a-z]'),
@@ -477,7 +492,10 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   }
 
   String _editableSheetValue(String value) => value
-      .replaceAll(RegExp(r'<br\s*/?>|</(p|li|div)>', caseSensitive: false), '\n')
+      .replaceAll(
+        RegExp(r'<br\s*/?>|</(p|li|div)>', caseSensitive: false),
+        '\n',
+      )
       .replaceAll(RegExp(r'<[^>]*>'), '')
       .replaceAll('&nbsp;', ' ')
       .replaceAll('&amp;', '&')
@@ -495,10 +513,14 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     if (keys.any((key) => key.contains('attributes'))) {
       sections.add('atributos');
     }
-    if (keys.any((key) => key.contains('inventory') || key.contains('inventario'))) {
+    if (keys.any(
+      (key) => key.contains('inventory') || key.contains('inventario'),
+    )) {
       sections.add('inventário');
     }
-    if (keys.any((key) => key.contains('powers') || key.contains('habilidade'))) {
+    if (keys.any(
+      (key) => key.contains('powers') || key.contains('habilidade'),
+    )) {
       sections.add('habilidades');
     }
     if (keys.any((key) => key.contains('skills') || key.contains('pericia'))) {
@@ -616,7 +638,9 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     }
 
     ensureAttributeControllers(selectedSystem);
-    for (final entry in existing?.sheetFields.entries ?? const <MapEntry<String, String>>[]) {
+    for (final entry
+        in existing?.sheetFields.entries ??
+            const <MapEntry<String, String>>[]) {
       if (_isTechnicalSheetField(entry.key)) continue;
       fieldControllers.putIfAbsent(
         entry.key,
@@ -776,14 +800,15 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                           .where(
                             (entry) =>
                                 !_isTechnicalSheetField(entry.key) &&
-                                !attributesFor(selectedSystem).contains(
-                                  entry.key,
-                                ),
+                                !attributesFor(selectedSystem)
+                                    .contains(entry.key),
                           )
                           .map((entry) {
                             final multiline =
                                 entry.value.length > 100 ||
-                                entry.key.toLowerCase().contains('description') ||
+                                entry.key.toLowerCase().contains(
+                                  'description',
+                                ) ||
                                 entry.key.toLowerCase().contains('anotation');
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 8),
@@ -935,7 +960,8 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                     fields[attribute] = value;
                   }
                 }
-                for (final key in existing?.sheetFields.keys ?? const <String>[]) {
+                for (final key
+                    in existing?.sheetFields.keys ?? const <String>[]) {
                   if (_isTechnicalSheetField(key) ||
                       attributesFor(selectedSystem).contains(key)) {
                     continue;
@@ -1277,7 +1303,11 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
               onCharacterCreated: widget.onImported,
             ),
             icon: const Icon(Icons.auto_awesome, size: 16),
-            label: Text(addamEnabled ? 'Falar com o Addam' : 'Addam · desativado nos testes'),
+            label: Text(
+              addamEnabled
+                  ? 'Falar com o Addam'
+                  : 'Addam · desativado nos testes',
+            ),
             style: OutlinedButton.styleFrom(
               foregroundColor: _accent,
               side: const BorderSide(color: Color(0xFF273044)),
@@ -1652,11 +1682,17 @@ class _ImportedSheetDetails extends StatelessWidget {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return decoded.map(_plainText).where((item) => item.isNotEmpty).join(' · ');
+        return decoded
+            .map(_plainText)
+            .where((item) => item.isNotEmpty)
+            .join(' · ');
       }
       if (decoded is Map) {
         return decoded.entries
-            .map((item) => '${_label(item.key.toString())}: ${_plainText(item.value)}')
+            .map(
+              (item) =>
+                  '${_label(item.key.toString())}: ${_plainText(item.value)}',
+            )
             .where((item) => !item.endsWith(': '))
             .join(' · ');
       }
@@ -1774,7 +1810,10 @@ class _ImportedSheetDetails extends StatelessWidget {
     };
     return labels[leaf] ??
         leaf
-            .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (match) => '${match[1]} ${match[2]}')
+            .replaceAllMapped(
+              RegExp(r'([a-z])([A-Z])'),
+              (match) => '${match[1]} ${match[2]}',
+            )
             .replaceAll('_', ' ')
             .replaceFirstMapped(
               RegExp(r'^[a-z]'),
@@ -1812,46 +1851,50 @@ class _ImportedSheetDetails extends StatelessWidget {
   List<String> _metadata(Map<String, dynamic> item, String group) {
     final fields = switch (group) {
       'inventory' => const [
-          ('itemType', 'Categoria'),
-          ('type', 'Tipo'),
-          ('tag', 'Categoria'),
-          ('quantity', 'Quantidade'),
-          ('slots', 'Espaços'),
-          ('equipped', 'Equipado'),
-          ('rarity', 'Raridade'),
-          ('damage', 'Dano'),
-          ('damageType', 'Tipo de dano'),
-          ('damageAttribute', 'Atributo de dano'),
-        ],
+        ('itemType', 'Categoria'),
+        ('type', 'Tipo'),
+        ('tag', 'Categoria'),
+        ('quantity', 'Quantidade'),
+        ('slots', 'Espaços'),
+        ('equipped', 'Equipado'),
+        ('rarity', 'Raridade'),
+        ('damage', 'Dano'),
+        ('damageType', 'Tipo de dano'),
+        ('damageAttribute', 'Atributo de dano'),
+      ],
       'skills' => const [
-          ('attribute', 'Atributo'),
-          ('bonus', 'Bônus'),
-          ('trainingDegree', 'Treinamento'),
-        ],
+        ('attribute', 'Atributo'),
+        ('bonus', 'Bônus'),
+        ('trainingDegree', 'Treinamento'),
+      ],
       'attacks' => const [
-          ('damage', 'Dano'),
-          ('damageType', 'Tipo'),
-          ('damageAttribute', 'Atributo'),
-          ('criticalRange', 'Crítico'),
-        ],
+        ('damage', 'Dano'),
+        ('damageType', 'Tipo'),
+        ('damageAttribute', 'Atributo'),
+        ('criticalRange', 'Crítico'),
+      ],
       'rituals' => const [
-          ('circle', 'Círculo'),
-          ('execution', 'Execução'),
-          ('range', 'Alcance'),
-          ('duration', 'Duração'),
-        ],
+        ('circle', 'Círculo'),
+        ('execution', 'Execução'),
+        ('range', 'Alcance'),
+        ('duration', 'Duração'),
+      ],
       _ => const [
-          ('cost', 'Custo'),
-          ('peCost', 'Custo em PE'),
-          ('level', 'Nível'),
-        ],
+        ('cost', 'Custo'),
+        ('peCost', 'Custo em PE'),
+        ('level', 'Nível'),
+      ],
     };
-    return fields.map((field) {
-      final value = _value(item, field.$1);
-      if (value.isEmpty) return '';
-      if (field.$1 == 'equipped') return value == 'Sim' ? 'Equipado' : 'Não equipado';
-      return '${field.$2}: ${_humanValue(value)}';
-    }).where((value) => value.isNotEmpty).toList();
+    return fields
+        .map((field) {
+          final value = _value(item, field.$1);
+          if (value.isEmpty) return '';
+          if (field.$1 == 'equipped')
+            return value == 'Sim' ? 'Equipado' : 'Não equipado';
+          return '${field.$2}: ${_humanValue(value)}';
+        })
+        .where((value) => value.isNotEmpty)
+        .toList();
   }
 
   Widget? _collectionSection(
@@ -1886,12 +1929,36 @@ class _ImportedSheetDetails extends StatelessWidget {
         final leaf = entry.key.split('.').last;
         if (_isInternalKey(leaf) ||
             const {
-              'name', 'itemName', 'title', 'powerName', 'description',
-              'effect', 'details', 'summary', 'itemType', 'type', 'category',
-              'tag', 'quantity', 'slots', 'equipped', 'rarity', 'attribute',
-              'bonus', 'trainingDegree', 'damage', 'damageType',
-              'damageAttribute', 'criticalRange', 'circle', 'execution',
-              'range', 'duration', 'cost', 'peCost', 'level',
+              'name',
+              'itemName',
+              'title',
+              'powerName',
+              'description',
+              'effect',
+              'details',
+              'summary',
+              'itemType',
+              'type',
+              'category',
+              'tag',
+              'quantity',
+              'slots',
+              'equipped',
+              'rarity',
+              'attribute',
+              'bonus',
+              'trainingDegree',
+              'damage',
+              'damageType',
+              'damageAttribute',
+              'criticalRange',
+              'circle',
+              'execution',
+              'range',
+              'duration',
+              'cost',
+              'peCost',
+              'level',
             }.contains(leaf)) {
           continue;
         }
@@ -1906,11 +1973,7 @@ class _ImportedSheetDetails extends StatelessWidget {
         continue;
       }
       cards.add(
-        _rowCard(
-          name,
-          metadata.join('  ·  '),
-          detail: details.join('\n\n'),
-        ),
+        _rowCard(name, metadata.join('  ·  '), detail: details.join('\n\n')),
       );
     }
     if (cards.isEmpty) return null;
@@ -1949,19 +2012,30 @@ class _ImportedSheetDetails extends StatelessWidget {
     final showInventory = mode != _SheetDetailsMode.status;
     final statusInfo = <Widget?>[
       _info('PONTOS DE VIDA', '${character.hp}/${character.maxHp}'),
-      _info('NEX', _field('nexString').isNotEmpty ? _field('nexString') : _field('nex')),
+      _info(
+        'NEX',
+        _field('nexString').isNotEmpty ? _field('nexString') : _field('nex'),
+      ),
       _info('PE POR TURNO', _field('peTurn')),
       _info('PE MÁXIMO', _field('maxPe')),
-      _info('SANIDADE', _field('currentSan').isNotEmpty && _field('maxSan').isNotEmpty
-          ? '${_field('currentSan')}/${_field('maxSan')}'
-          : _field('currentSan').isNotEmpty ? _field('currentSan') : _field('maxSan')),
+      _info(
+        'SANIDADE',
+        _field('currentSan').isNotEmpty && _field('maxSan').isNotEmpty
+            ? '${_field('currentSan')}/${_field('maxSan')}'
+            : _field('currentSan').isNotEmpty
+            ? _field('currentSan')
+            : _field('maxSan'),
+      ),
       _info('ESQUIVA', _field('evade')),
       _info('DEFESA', _field('protectionDefense')),
       _info('BÔNUS DE DEFESA', _field('bonusDefense')),
       _info('INICIATIVA', _field('initiative')),
       _info('RESISTÊNCIAS', _displayField('resistances')),
       _info('PROFICIÊNCIAS', _displayField('proficiencies')),
-      _info('DESLOCAMENTO', _field('movement').isEmpty ? '' : '${_field('movement')} m'),
+      _info(
+        'DESLOCAMENTO',
+        _field('movement').isEmpty ? '' : '${_field('movement')} m',
+      ),
       _info('ORIGEM', _field('backgroundName')),
       _info('PATENTE', _field('patent')),
     ].whereType<Widget>().toList();
@@ -1971,7 +2045,8 @@ class _ImportedSheetDetails extends StatelessWidget {
       if (showInventory) _collectionSection('COMBATE', attackRows, 'attacks'),
       if (showInventory) _collectionSection('HABILIDADES', powerRows, 'powers'),
       if (showInventory) _collectionSection('RITUAIS', ritualRows, 'rituals'),
-      if (showInventory) _collectionSection('INVENTÁRIO', inventoryRows, 'inventory'),
+      if (showInventory)
+        _collectionSection('INVENTÁRIO', inventoryRows, 'inventory'),
     ];
     final visibleDescriptions = descriptionKeys
         .where((item) => _field(item.$2).isNotEmpty)
@@ -2027,7 +2102,8 @@ class _ImportedSheetDetails extends StatelessWidget {
           ),
         ],
         if (showInventory) ...sections.whereType<Widget>(),
-        if (mode == _SheetDetailsMode.all && visibleDescriptions.isNotEmpty) ...[
+        if (mode == _SheetDetailsMode.all &&
+            visibleDescriptions.isNotEmpty) ...[
           const SizedBox(height: 14),
           _sectionTitle('DESCRIÇÃO'),
           ...visibleDescriptions.map(
@@ -2332,21 +2408,22 @@ class _GameRoomPageState extends State<GameRoomPage> {
         }
         return character;
       }).toList();
-      final boardTexts = (json['boardTexts'] as List? ?? const []).map((item) {
-        final text = _BoardTextInfo(item as Map<String, dynamic>);
-        final previous = previousBoardTexts[text.id];
-        if (_activeBoardTextInteractionId == text.id && previous != null) {
-          text
-            ..x = previous.x
-            ..y = previous.y
-            ..width = previous.width
-            ..fontSize = previous.fontSize
-            ..color = previous.color
-            ..fontFamily = previous.fontFamily
-            ..backgroundColor = previous.backgroundColor;
-        }
-        return text;
-      })
+      final boardTexts = (json['boardTexts'] as List? ?? const [])
+          .map((item) {
+            final text = _BoardTextInfo(item as Map<String, dynamic>);
+            final previous = previousBoardTexts[text.id];
+            if (_activeBoardTextInteractionId == text.id && previous != null) {
+              text
+                ..x = previous.x
+                ..y = previous.y
+                ..width = previous.width
+                ..fontSize = previous.fontSize
+                ..color = previous.color
+                ..fontFamily = previous.fontFamily
+                ..backgroundColor = previous.backgroundColor;
+            }
+            return text;
+          })
           .where((text) => !_pendingBoardTextDeletionIds.contains(text.id))
           .toList();
       final serverTime = json['serverTimeUtc'];
@@ -2514,12 +2591,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
     String sceneId, {
     bool? isVisible,
   }) async {
-    character.setScenePlacement(
-      sceneId,
-      x: x,
-      y: y,
-      isVisible: isVisible,
-    );
+    character.setScenePlacement(sceneId, x: x, y: y, isVisible: isVisible);
     setState(() {});
     try {
       final response = await _client.post(
@@ -2703,9 +2775,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
     setState(() => character.hp = updatedHp);
     try {
       final response = await _client.put(
-        Uri.parse(
-          '$_campaignApi/characters/${character.id}/hp',
-        ),
+        Uri.parse('$_campaignApi/characters/${character.id}/hp'),
         headers: {..._authHeaders, 'Content-Type': 'application/json'},
         body: jsonEncode({'hp': updatedHp}),
       );
@@ -3031,133 +3101,137 @@ class _NavigationRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = HomeDiceThemeOption.byId(homeDiceThemeId);
     return Container(
-    width: compact ? 62 : 218,
-    decoration: const BoxDecoration(
-      color: Color(0xFF070A11),
-      border: Border(right: BorderSide(color: _line)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 13 : 20,
-            vertical: 21,
-          ),
-          child: Row(
-            children: [
-              SizedBox(width: 30, height: 30, child: Image.asset(theme.iconAsset)),
-              if (!compact) ...[
-                const SizedBox(width: 10),
-                const Text(
-                  'HOMEDICE',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
-                    fontSize: 16,
-                  ),
+      width: compact ? 62 : 218,
+      decoration: const BoxDecoration(
+        color: Color(0xFF070A11),
+        border: Border(right: BorderSide(color: _line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 13 : 20,
+              vertical: 21,
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: Image.asset(theme.iconAsset),
                 ),
+                if (!compact) ...[
+                  const SizedBox(width: 10),
+                  const Text(
+                    'HOMEDICE',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        if (!compact)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 14, 12, 10),
-            child: Text(
-              'CAMPANHA',
-              style: TextStyle(
-                color: Colors.white38,
-                fontSize: 10,
-                letterSpacing: 1.6,
-                fontWeight: FontWeight.bold,
+          if (!compact)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 14, 12, 10),
+              child: Text(
+                'CAMPANHA',
+                style: TextStyle(
+                  color: Colors.white38,
+                  fontSize: 10,
+                  letterSpacing: 1.6,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-          ),
-        _NavItem(
-          icon: Icons.grid_view_rounded,
-          label: 'Tabuleiro',
-          active: selectedPage == 'board',
-          compact: compact,
-          onTap: () => onSelectPage('board'),
-        ),
-        _NavItem(
-          icon: Icons.badge_outlined,
-          label: 'Personagens',
-          active: selectedPage == 'characters',
-          compact: compact,
-          onTap: () => onSelectPage('characters'),
-        ),
-        _NavItem(
-          icon: Icons.picture_as_pdf_outlined,
-          label: 'Documentos PDF',
-          active: selectedPage == 'pdf',
-          compact: compact,
-          onTap: () => onSelectPage('pdf'),
-        ),
-        if (isMaster)
           _NavItem(
-            icon: Icons.map_outlined,
-            label: 'Criador de mapas',
-            active: selectedPage == 'mapEditor',
+            icon: Icons.grid_view_rounded,
+            label: 'Tabuleiro',
+            active: selectedPage == 'board',
             compact: compact,
-            onTap: () => onSelectPage('mapEditor'),
+            onTap: () => onSelectPage('board'),
           ),
-        _NavItem(
-          icon: Icons.library_music_outlined,
-          label: 'Músicas',
-          active: selectedPage == 'music',
-          compact: compact,
-          onTap: () => onSelectPage('music'),
-        ),
-        _NavItem(
-          icon: Icons.headset_mic_outlined,
-          label: 'Voz',
-          active: selectedPage == 'voice',
-          compact: compact,
-          onTap: () => onSelectPage('voice'),
-        ),
-        const Spacer(),
-        if (!compact)
-          Container(
-            margin: const EdgeInsets.all(14),
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0F1320),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: theme.primary.withValues(alpha: .35)),
+          _NavItem(
+            icon: Icons.badge_outlined,
+            label: 'Personagens',
+            active: selectedPage == 'characters',
+            compact: compact,
+            onTap: () => onSelectPage('characters'),
+          ),
+          _NavItem(
+            icon: Icons.picture_as_pdf_outlined,
+            label: 'Documentos PDF',
+            active: selectedPage == 'pdf',
+            compact: compact,
+            onTap: () => onSelectPage('pdf'),
+          ),
+          if (isMaster)
+            _NavItem(
+              icon: Icons.map_outlined,
+              label: 'Criador de mapas',
+              active: selectedPage == 'mapEditor',
+              compact: compact,
+              onTap: () => onSelectPage('mapEditor'),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.auto_awesome, color: theme.primary, size: 18),
-                SizedBox(height: 8),
-                Text(
-                  'CRISTAL ATIVO',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  theme.name,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: theme.primary,
-                    height: 1.4,
+          _NavItem(
+            icon: Icons.library_music_outlined,
+            label: 'Músicas',
+            active: selectedPage == 'music',
+            compact: compact,
+            onTap: () => onSelectPage('music'),
+          ),
+          _NavItem(
+            icon: Icons.headset_mic_outlined,
+            label: 'Voz',
+            active: selectedPage == 'voice',
+            compact: compact,
+            onTap: () => onSelectPage('voice'),
+          ),
+          const Spacer(),
+          if (!compact)
+            Container(
+              margin: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F1320),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: theme.primary.withValues(alpha: .35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.auto_awesome, color: theme.primary, size: 18),
+                  SizedBox(height: 8),
+                  Text(
+                    'CRISTAL ATIVO',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                   ),
-                ),
-              ],
+                  SizedBox(height: 4),
+                  Text(
+                    theme.name,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: theme.primary,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
             ),
+          _NavItem(
+            icon: Icons.settings_outlined,
+            label: 'Configurações',
+            active: selectedPage == 'settings',
+            compact: compact,
+            onTap: () => onSelectPage('settings'),
           ),
-        _NavItem(
-          icon: Icons.settings_outlined,
-          label: 'Configurações',
-          active: selectedPage == 'settings',
-          compact: compact,
-          onTap: () => onSelectPage('settings'),
-        ),
-        const SizedBox(height: 10),
-      ],
-    ),
+          const SizedBox(height: 10),
+        ],
+      ),
     );
   }
 }
@@ -3412,8 +3486,8 @@ class _MobileNavigationBar extends StatelessWidget {
                 Icon(
                   icon,
                   size: 21,
-                  color: (page == selectedPage ||
-                          (page == 'more' && moreSelected))
+                  color:
+                      (page == selectedPage || (page == 'more' && moreSelected))
                       ? _accent
                       : Colors.white60,
                 ),
@@ -3424,7 +3498,8 @@ class _MobileNavigationBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 9,
-                    color: (page == selectedPage ||
+                    color:
+                        (page == selectedPage ||
                             (page == 'more' && moreSelected))
                         ? _accent
                         : Colors.white60,
@@ -3883,7 +3958,7 @@ class _MusicScreenState extends State<_MusicScreen> {
                     Icon(Icons.sync, size: 14, color: _accent),
                     SizedBox(width: 6),
                     Text(
-                       'HOMEDICE SINCRONIZADO',
+                      'HOMEDICE SINCRONIZADO',
                       style: TextStyle(
                         fontSize: 9,
                         letterSpacing: .8,
@@ -4525,122 +4600,119 @@ class _TopBar extends StatelessWidget {
     }
 
     return Container(
-    height: 72,
-    padding: const EdgeInsets.symmetric(horizontal: 22),
-    decoration: const BoxDecoration(
-      color: _bg,
-      border: Border(bottom: BorderSide(color: _line)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                roomName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+      height: 72,
+      padding: const EdgeInsets.symmetric(horizontal: 22),
+      decoration: const BoxDecoration(
+        color: _bg,
+        border: Border(bottom: BorderSide(color: _line)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  roomName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                gameSystem,
-                style: const TextStyle(fontSize: 11, color: Colors.white54),
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  gameSystem,
+                  style: const TextStyle(fontSize: 11, color: Colors.white54),
+                ),
+              ],
+            ),
           ),
-        ),
-        Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFF101522),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF273044)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                isMaster ? Icons.shield_outlined : Icons.person_outline,
-                color: accent,
-                size: 17,
-              ),
-              const SizedBox(width: 7),
-              Text(
-                isMaster ? 'MESTRE' : 'JOGADOR',
-                style: TextStyle(
-                  fontSize: 10,
-                  letterSpacing: .8,
+          Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF101522),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFF273044)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isMaster ? Icons.shield_outlined : Icons.person_outline,
                   color: accent,
-                  fontWeight: FontWeight.bold,
+                  size: 17,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  isMaster ? 'MESTRE' : 'JOGADOR',
+                  style: TextStyle(
+                    fontSize: 10,
+                    letterSpacing: .8,
+                    color: accent,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (MediaQuery.sizeOf(context).width > 820) ...[
+            const SizedBox(width: 12),
+            Icon(Icons.groups_2_outlined, color: Colors.white54, size: 16),
+            const SizedBox(width: 5),
+            Text(
+              '$members na mesa',
+              style: const TextStyle(fontSize: 10, color: Colors.white54),
+            ),
+          ],
+          const SizedBox(width: 8),
+          if (isMaster)
+            Tooltip(
+              message: 'Copiar código de convite',
+              child: OutlinedButton.icon(
+                onPressed: copyInviteCode,
+                icon: const Icon(Icons.link, size: 15),
+                label: Text(
+                  inviteCode,
+                  style: const TextStyle(fontSize: 10, letterSpacing: 1.1),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: accent,
+                  side: const BorderSide(color: _line),
                 ),
               ),
-            ],
+            ),
+          const SizedBox(width: 10),
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFF101522),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Text(
+              displayName.isEmpty
+                  ? '?'
+                  : displayName.substring(0, 1).toUpperCase(),
+              style: TextStyle(fontWeight: FontWeight.bold, color: accent),
+            ),
           ),
-        ),
-        if (MediaQuery.sizeOf(context).width > 820) ...[
-          const SizedBox(width: 12),
-          Icon(Icons.groups_2_outlined, color: Colors.white54, size: 16),
-          const SizedBox(width: 5),
-          Text(
-            '$members na mesa',
-            style: const TextStyle(fontSize: 10, color: Colors.white54),
+          const SizedBox(width: 7),
+          IconButton(
+            tooltip: 'Sair da campanha',
+            onPressed: onLeave,
+            icon: const Icon(
+              Icons.logout_rounded,
+              color: Colors.white54,
+              size: 18,
+            ),
           ),
         ],
-        const SizedBox(width: 8),
-        if (isMaster)
-          Tooltip(
-            message: 'Copiar código de convite',
-            child: OutlinedButton.icon(
-              onPressed: copyInviteCode,
-              icon: const Icon(Icons.link, size: 15),
-              label: Text(
-                inviteCode,
-                style: const TextStyle(fontSize: 10, letterSpacing: 1.1),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: accent,
-                side: const BorderSide(color: _line),
-              ),
-            ),
-          ),
-        const SizedBox(width: 10),
-        Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: const Color(0xFF101522),
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Text(
-            displayName.isEmpty
-                ? '?'
-                : displayName.substring(0, 1).toUpperCase(),
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: accent,
-            ),
-          ),
-        ),
-        const SizedBox(width: 7),
-        IconButton(
-          tooltip: 'Sair da campanha',
-          onPressed: onLeave,
-          icon: const Icon(
-            Icons.logout_rounded,
-            color: Colors.white54,
-            size: 18,
-          ),
-        ),
-      ],
-    ),
+      ),
     );
   }
 }
@@ -4864,7 +4936,8 @@ class _BoardState extends State<_Board> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
           final parsedHp = int.tryParse(controller.text);
-          final canSave = parsedHp != null && parsedHp >= 0 && parsedHp <= 100000;
+          final canSave =
+              parsedHp != null && parsedHp >= 0 && parsedHp <= 100000;
 
           void adjust(int amount) {
             final current = int.tryParse(controller.text) ?? character.hp;
@@ -4924,9 +4997,7 @@ class _BoardState extends State<_Board> {
                     autofocus: true,
                     textAlign: TextAlign.center,
                     keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: const InputDecoration(
                       labelText: 'PV atual',
                       isDense: true,
@@ -5099,7 +5170,9 @@ class _BoardState extends State<_Board> {
           ],
         ),
         content: SizedBox(
-          width: (MediaQuery.sizeOf(context).width - 72).clamp(0, 520).toDouble(),
+          width: (MediaQuery.sizeOf(context).width - 72)
+              .clamp(0, 520)
+              .toDouble(),
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -5153,7 +5226,9 @@ class _BoardState extends State<_Board> {
           ],
         ),
         content: SizedBox(
-          width: (MediaQuery.sizeOf(context).width - 72).clamp(0, 520).toDouble(),
+          width: (MediaQuery.sizeOf(context).width - 72)
+              .clamp(0, 520)
+              .toDouble(),
           child: SingleChildScrollView(
             child: !character.canViewSheet
                 ? const Text(
@@ -5555,16 +5630,49 @@ class _BoardState extends State<_Board> {
     double width,
     double height,
   ) {
-    final diameter = 58 * element.scale;
-    Widget content;
-    if (element.kind == 'asset' && element.assetId != null) {
-      content = Image.network(
-        '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets/${element.assetId}',
-        headers: {'Authorization': 'Bearer ${widget.token}'},
-        fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) =>
-            const Icon(Icons.broken_image_outlined, color: Colors.white54),
+    final diameter = (element.kind == 'tile' ? 64 : 58) * element.scale;
+    final isImageAsset =
+        (element.kind == 'asset' || element.kind == 'tile') &&
+        element.assetId != null;
+    if ((element.kind == 'tile' || element.kind == 'asset') &&
+        isBuiltinAsset(element.assetId)) {
+      return Positioned(
+        left: width * element.x - diameter / 2,
+        top: height * element.y - diameter / 2,
+        child: IgnorePointer(
+          child: Transform.rotate(
+            angle: element.rotation * 3.141592653589793 / 180,
+            child: MapBuiltinVisual(
+              assetId: element.assetId!,
+              size: diameter,
+              tile: element.kind == 'tile',
+            ),
+          ),
+        ),
       );
+    }
+    Widget content;
+    if ((element.kind == 'asset' || element.kind == 'tile') &&
+        element.assetId != null) {
+      content = element.assetId!.startsWith('builtin:')
+          ? Image.asset(
+              _mapEditorBuiltinAssetPath(element.assetId!),
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.none,
+              errorBuilder: (context, error, stackTrace) => const Icon(
+                Icons.broken_image_outlined,
+                color: Colors.white54,
+              ),
+            )
+          : Image.network(
+              '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets/${element.assetId}',
+              headers: {'Authorization': 'Bearer ${widget.token}'},
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) => const Icon(
+                Icons.broken_image_outlined,
+                color: Colors.white54,
+              ),
+            );
     } else if (element.kind == 'door') {
       content = AnimatedRotation(
         turns: element.isOpen ? .22 : 0,
@@ -5604,26 +5712,32 @@ class _BoardState extends State<_Board> {
       left: width * element.x - diameter / 2,
       top: height * element.y - diameter / 2,
       child: GestureDetector(
-        onTap: () => _interactWithMapElement(element),
+        onTap: element.kind == 'door' || element.kind == 'light'
+            ? () => _interactWithMapElement(element)
+            : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           width: diameter,
           height: diameter,
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: const Color(0xAA171A16),
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: element.isOn ? _accent : Colors.white24),
-            boxShadow: element.kind == 'light' && element.isOn
-                ? [
-                    BoxShadow(
-                      color: _accent.withValues(alpha: .7),
-                      blurRadius: 28,
-                      spreadRadius: 7,
-                    ),
-                  ]
-                : const [],
-          ),
+          padding: EdgeInsets.all(isImageAsset ? 0 : 5),
+          decoration: isImageAsset
+              ? const BoxDecoration()
+              : BoxDecoration(
+                  color: const Color(0xAA171A16),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: element.isOn ? _accent : Colors.white24,
+                  ),
+                  boxShadow: element.kind == 'light' && element.isOn
+                      ? [
+                          BoxShadow(
+                            color: _accent.withValues(alpha: .7),
+                            blurRadius: 28,
+                            spreadRadius: 7,
+                          ),
+                        ]
+                      : const [],
+                ),
           child: Transform.rotate(
             angle: element.rotation * 3.141592653589793 / 180,
             child: content,
@@ -5631,6 +5745,13 @@ class _BoardState extends State<_Board> {
         ),
       ),
     );
+  }
+
+  String _mapEditorBuiltinAssetPath(String assetId) {
+    final name = assetId.substring('builtin:'.length);
+    return name.startsWith('props/')
+        ? 'assets/map_props/${name.substring('props/'.length)}'
+        : 'assets/map_tiles/$name';
   }
 
   Widget _sessionLightGlow(
@@ -7005,84 +7126,78 @@ class _BoardState extends State<_Board> {
           }
         },
         child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _selectBoardText(text),
-            onSecondaryTapDown: canManage
-                ? (details) => unawaited(
-                    _showBoardTextMenu(text, details.globalPosition),
-                  )
-                : null,
-            onDoubleTap: canManage
-                ? () => unawaited(_editBoardText(text))
-                : null,
-            onPanStart: canManage
-                ? (details) {
-                    _selectBoardText(text);
-                    widget.onBoardTextInteractionChanged(text.id);
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _selectBoardText(text),
+          onSecondaryTapDown: canManage
+              ? (details) =>
+                    unawaited(_showBoardTextMenu(text, details.globalPosition))
+              : null,
+          onDoubleTap: canManage ? () => unawaited(_editBoardText(text)) : null,
+          onPanStart: canManage
+              ? (details) {
+                  _selectBoardText(text);
+                  widget.onBoardTextInteractionChanged(text.id);
+                  setState(() {
+                    _boardTextResizeAdjustment = null;
+                    _boardTextWidthAdjustment = null;
+                    _draggingBoardTextId = text.id;
+                  });
+                }
+              : null,
+          onPanUpdate: canManage
+              ? (details) {
+                  if (_draggingBoardTextId == text.id) {
+                    final delta = BoardViewport.tokenDeltaFromScreen(
+                      details.delta,
+                      Size(width, height),
+                      _mapZoom,
+                    );
                     setState(() {
-                      _boardTextResizeAdjustment = null;
-                      _boardTextWidthAdjustment = null;
-                      _draggingBoardTextId = text.id;
+                      text
+                        ..x = (text.x + delta.dx).clamp(0, 100).toDouble()
+                        ..y = (text.y + delta.dy).clamp(0, 100).toDouble();
                     });
                   }
-                : null,
-            onPanUpdate: canManage
-                ? (details) {
-                    if (_draggingBoardTextId == text.id) {
-                      final delta = BoardViewport.tokenDeltaFromScreen(
-                        details.delta,
-                        Size(width, height),
-                        _mapZoom,
-                      );
-                      setState(() {
-                        text
-                          ..x = (text.x + delta.dx).clamp(0, 100).toDouble()
-                          ..y = (text.y + delta.dy).clamp(0, 100).toDouble();
-                      });
-                    }
-                  }
-                : null,
-            onPanEnd: canManage
-                ? (_) => _finishBoardTextInteraction(text)
-                : null,
-            onPanCancel: canManage
-                ? () => _finishBoardTextInteraction(text)
-                : null,
-            child: SizedBox(
-              width: resizeControlsWidth + boxWidth + rightHandleMargin,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (resizing)
-                        SizedBox(
-                          width: resizeControlsWidth,
-                          height: 30,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 4),
-                              child: Tooltip(
-                                message: 'Concluir alteração do tamanho da fonte',
-                                child: Material(
-                                  color: const Color(0xFF252A32),
+                }
+              : null,
+          onPanEnd: canManage ? (_) => _finishBoardTextInteraction(text) : null,
+          onPanCancel: canManage
+              ? () => _finishBoardTextInteraction(text)
+              : null,
+          child: SizedBox(
+            width: resizeControlsWidth + boxWidth + rightHandleMargin,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (resizing)
+                      SizedBox(
+                        width: resizeControlsWidth,
+                        height: 30,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Tooltip(
+                              message: 'Concluir alteração do tamanho da fonte',
+                              child: Material(
+                                color: const Color(0xFF252A32),
+                                borderRadius: BorderRadius.circular(16),
+                                child: InkWell(
+                                  onTap: () => _finishBoardTextFontResize(
+                                    text,
+                                    exitResize: true,
+                                  ),
                                   borderRadius: BorderRadius.circular(16),
-                                  child: InkWell(
-                                    onTap: () => _finishBoardTextFontResize(
-                                      text,
-                                      exitResize: true,
-                                    ),
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: const SizedBox(
-                                      width: 28,
-                                      height: 28,
-                                      child: Icon(
-                                        Icons.check_rounded,
-                                        size: 16,
-                                        color: _accent,
-                                      ),
+                                  child: const SizedBox(
+                                    width: 28,
+                                    height: 28,
+                                    child: Icon(
+                                      Icons.check_rounded,
+                                      size: 16,
+                                      color: _accent,
                                     ),
                                   ),
                                 ),
@@ -7090,64 +7205,121 @@ class _BoardState extends State<_Board> {
                             ),
                           ),
                         ),
-                      SizedBox(width: boxWidth, child: renderedText),
-                      if (rightHandleMargin > 0)
-                        SizedBox(width: rightHandleMargin),
-                    ],
+                      ),
+                    SizedBox(width: boxWidth, child: renderedText),
+                    if (rightHandleMargin > 0)
+                      SizedBox(width: rightHandleMargin),
+                  ],
+                ),
+                if (resizing)
+                  Positioned(
+                    left: fontHandleLeft,
+                    top: fontHandleTop,
+                    width: 24,
+                    height: 24,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanStart: (details) {
+                        widget.onBoardTextInteractionChanged(text.id);
+                        final pointerPosition = _boardLocalPosition(
+                          details.globalPosition,
+                        );
+                        setState(() {
+                          _boardTextWidthAdjustment = null;
+                          _draggingBoardTextId = null;
+                          _boardTextResizeAdjustment =
+                              _BoardTextResizeAdjustment(
+                                textId: text.id,
+                                startGlobal: details.globalPosition,
+                                initialFontSize: _boardTextFontSize(text),
+                                currentMapPosition: pointerPosition,
+                              );
+                        });
+                      },
+                      onPanUpdate: (details) {
+                        final adjustment = _boardTextResizeAdjustment;
+                        if (adjustment?.textId != text.id) return;
+                        final drag =
+                            details.globalPosition - adjustment!.startGlobal;
+                        setState(() {
+                          adjustment.currentFontSize =
+                              (adjustment.initialFontSize - drag.dy * .06)
+                                  .clamp(8, 72)
+                                  .toDouble();
+                          adjustment.currentMapPosition = _boardLocalPosition(
+                            details.globalPosition,
+                          );
+                        });
+                      },
+                      onPanEnd: (_) => _finishBoardTextFontResize(text),
+                      onPanCancel: () => _finishBoardTextFontResize(text),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.move,
+                        child: Tooltip(
+                          message: 'Arraste para ajustar o tamanho da fonte',
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF252A32),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.open_in_full_rounded,
+                              size: 15,
+                              color: _accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  if (resizing)
-                    Positioned(
-                      left: fontHandleLeft,
-                      top: fontHandleTop,
-                      width: 24,
-                      height: 24,
+                if (showWrapHandle)
+                  Positioned.fill(
+                    child: Align(
+                      alignment: Alignment.centerRight,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onPanStart: (details) {
+                          _selectBoardText(text);
                           widget.onBoardTextInteractionChanged(text.id);
-                          final pointerPosition = _boardLocalPosition(
-                            details.globalPosition,
-                          );
                           setState(() {
-                            _boardTextWidthAdjustment = null;
+                            _boardTextResizeAdjustment = null;
                             _draggingBoardTextId = null;
-                            _boardTextResizeAdjustment =
-                                _BoardTextResizeAdjustment(
+                            _boardTextWidthAdjustment =
+                                _BoardTextWidthAdjustment(
                                   textId: text.id,
                                   startGlobal: details.globalPosition,
-                                  initialFontSize: _boardTextFontSize(text),
-                                  currentMapPosition: pointerPosition,
+                                  initialWidth: _boardTextWidth(text),
                                 );
                           });
                         },
                         onPanUpdate: (details) {
-                          final adjustment = _boardTextResizeAdjustment;
+                          final adjustment = _boardTextWidthAdjustment;
                           if (adjustment?.textId != text.id) return;
-                          final drag =
-                              details.globalPosition - adjustment!.startGlobal;
                           setState(() {
-                            adjustment.currentFontSize =
-                                (adjustment.initialFontSize - drag.dy * .06)
-                                    .clamp(8, 72)
+                            adjustment!.currentWidth =
+                                (adjustment.initialWidth +
+                                        details.globalPosition.dx -
+                                        adjustment.startGlobal.dx)
+                                    .clamp(50, 600)
                                     .toDouble();
-                            adjustment.currentMapPosition =
-                                _boardLocalPosition(details.globalPosition);
                           });
                         },
-                        onPanEnd: (_) => _finishBoardTextFontResize(text),
-                        onPanCancel: () => _finishBoardTextFontResize(text),
+                        onPanEnd: (_) => _finishBoardTextWidthResize(text),
+                        onPanCancel: () => _finishBoardTextWidthResize(text),
                         child: MouseRegion(
-                          cursor: SystemMouseCursors.move,
+                          cursor: SystemMouseCursors.resizeLeftRight,
                           child: Tooltip(
-                            message: 'Arraste para ajustar o tamanho da fonte',
+                            message: 'Arraste para ajustar a quebra de linha',
                             child: Container(
+                              width: 24,
+                              height: 24,
                               decoration: const BoxDecoration(
                                 color: Color(0xFF252A32),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
-                                Icons.open_in_full_rounded,
-                                size: 15,
+                                Icons.drag_indicator_rounded,
+                                size: 16,
                                 color: _accent,
                               ),
                             ),
@@ -7155,67 +7327,11 @@ class _BoardState extends State<_Board> {
                         ),
                       ),
                     ),
-                  if (showWrapHandle)
-                    Positioned.fill(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onPanStart: (details) {
-                            _selectBoardText(text);
-                            widget.onBoardTextInteractionChanged(text.id);
-                            setState(() {
-                              _boardTextResizeAdjustment = null;
-                              _draggingBoardTextId = null;
-                              _boardTextWidthAdjustment =
-                                  _BoardTextWidthAdjustment(
-                                    textId: text.id,
-                                    startGlobal: details.globalPosition,
-                                    initialWidth: _boardTextWidth(text),
-                                  );
-                            });
-                          },
-                          onPanUpdate: (details) {
-                            final adjustment = _boardTextWidthAdjustment;
-                            if (adjustment?.textId != text.id) return;
-                            setState(() {
-                              adjustment!.currentWidth =
-                                  (adjustment.initialWidth +
-                                          details.globalPosition.dx -
-                                          adjustment.startGlobal.dx)
-                                      .clamp(50, 600)
-                                      .toDouble();
-                            });
-                          },
-                          onPanEnd: (_) => _finishBoardTextWidthResize(text),
-                          onPanCancel: () =>
-                              _finishBoardTextWidthResize(text),
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.resizeLeftRight,
-                            child: Tooltip(
-                              message: 'Arraste para ajustar a quebra de linha',
-                              child: Container(
-                                width: 24,
-                                height: 24,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF252A32),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.drag_indicator_rounded,
-                                  size: 16,
-                                  color: _accent,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
+        ),
       ),
     );
   }
@@ -7304,7 +7420,11 @@ class _BoardState extends State<_Board> {
       ),
       Row(
         children: [
-          const Icon(Icons.person_pin_circle_outlined, size: 18, color: _accent),
+          const Icon(
+            Icons.person_pin_circle_outlined,
+            size: 18,
+            color: _accent,
+          ),
           const SizedBox(width: 4),
           _scaleButton(
             Icons.remove,
@@ -7421,90 +7541,90 @@ class _BoardState extends State<_Board> {
           _mobileMapToolbar()
         else
           Row(
-          children: [
-            const Icon(Icons.map_outlined, size: 17, color: _accent),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _scenarioLibrary?.activeScenario != null
-                    ? 'MAPA · ${_scenarioLibrary!.activeScenario!.name}'
-                    : _publishedProject != null
-                    ? 'MAPA · ${_publishedProject!.name}'
-                    : 'MAPA DA CAMPANHA',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.bold,
+            children: [
+              const Icon(Icons.map_outlined, size: 17, color: _accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _scenarioLibrary?.activeScenario != null
+                      ? 'MAPA · ${_scenarioLibrary!.activeScenario!.name}'
+                      : _publishedProject != null
+                      ? 'MAPA · ${_publishedProject!.name}'
+                      : 'MAPA DA CAMPANHA',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 1.1,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            _scaleButton(
-              Icons.remove,
-              'Diminuir zoom do mapa',
-              _mapZoom > .5 ? () => _changeMapZoom(_mapZoom - .1) : null,
-            ),
-            const SizedBox(width: 6),
-            _scaleLabel(
-              _mapZoom,
-              'Zoom do mapa',
-              () => setState(() {
-                _mapZoom = 1;
-                _mapOffset = Offset.zero;
-              }),
-            ),
-            const SizedBox(width: 6),
-            _scaleButton(
-              Icons.add,
-              'Aumentar zoom do mapa',
-              _mapZoom < 3 ? () => _changeMapZoom(_mapZoom + .1) : null,
-            ),
-            const SizedBox(width: 9),
-            _scaleButton(
-              Icons.center_focus_strong_outlined,
-              'Centralizar e redefinir escalas',
-              () => setState(() {
-                _mapZoom = 1;
-                _tokenScale = 1;
-                _mapOffset = Offset.zero;
-              }),
-            ),
-            const SizedBox(width: 7),
-            const Icon(
-              Icons.person_pin_circle_outlined,
-              size: 15,
-              color: _accent,
-            ),
-            _scaleButton(
-              Icons.remove,
-              'Diminuir tamanho dos tokens',
-              _tokenScale > .5
-                  ? () => setState(
-                      () => _tokenScale = (_tokenScale - .1)
-                          .clamp(.5, 2)
-                          .toDouble(),
-                    )
-                  : null,
-            ),
-            _scaleLabel(
-              _tokenScale,
-              'Escala dos tokens',
-              () => setState(() => _tokenScale = 1),
-            ),
-            _scaleButton(
-              Icons.add,
-              'Aumentar tamanho dos tokens',
-              _tokenScale < 2
-                  ? () => setState(
-                      () => _tokenScale = (_tokenScale + .1)
-                          .clamp(.5, 2)
-                          .toDouble(),
-                    )
-                  : null,
-            ),
-          ],
-        ),
+              _scaleButton(
+                Icons.remove,
+                'Diminuir zoom do mapa',
+                _mapZoom > .5 ? () => _changeMapZoom(_mapZoom - .1) : null,
+              ),
+              const SizedBox(width: 6),
+              _scaleLabel(
+                _mapZoom,
+                'Zoom do mapa',
+                () => setState(() {
+                  _mapZoom = 1;
+                  _mapOffset = Offset.zero;
+                }),
+              ),
+              const SizedBox(width: 6),
+              _scaleButton(
+                Icons.add,
+                'Aumentar zoom do mapa',
+                _mapZoom < 3 ? () => _changeMapZoom(_mapZoom + .1) : null,
+              ),
+              const SizedBox(width: 9),
+              _scaleButton(
+                Icons.center_focus_strong_outlined,
+                'Centralizar e redefinir escalas',
+                () => setState(() {
+                  _mapZoom = 1;
+                  _tokenScale = 1;
+                  _mapOffset = Offset.zero;
+                }),
+              ),
+              const SizedBox(width: 7),
+              const Icon(
+                Icons.person_pin_circle_outlined,
+                size: 15,
+                color: _accent,
+              ),
+              _scaleButton(
+                Icons.remove,
+                'Diminuir tamanho dos tokens',
+                _tokenScale > .5
+                    ? () => setState(
+                        () => _tokenScale = (_tokenScale - .1)
+                            .clamp(.5, 2)
+                            .toDouble(),
+                      )
+                    : null,
+              ),
+              _scaleLabel(
+                _tokenScale,
+                'Escala dos tokens',
+                () => setState(() => _tokenScale = 1),
+              ),
+              _scaleButton(
+                Icons.add,
+                'Aumentar tamanho dos tokens',
+                _tokenScale < 2
+                    ? () => setState(
+                        () => _tokenScale = (_tokenScale + .1)
+                            .clamp(.5, 2)
+                            .toDouble(),
+                      )
+                    : null,
+              ),
+            ],
+          ),
         SizedBox(height: MediaQuery.sizeOf(context).width < 600 ? 6 : 12),
         Expanded(
           child: LayoutBuilder(
@@ -7549,9 +7669,7 @@ class _BoardState extends State<_Board> {
                       !_isBoardTextAt(event.localPosition, w, h)) {
                     _deselectBoardText();
                   } else if ((event.buttons & kPrimaryMouseButton) != 0) {
-                    _selectBoardText(
-                      _boardTextAt(event.localPosition, w, h),
-                    );
+                    _selectBoardText(_boardTextAt(event.localPosition, w, h));
                   }
                   if ((event.buttons & kMiddleMouseButton) != 0) {
                     if (HardwareKeyboard.instance.isShiftPressed) {
@@ -7581,407 +7699,233 @@ class _BoardState extends State<_Board> {
                   focusNode: _boardFocusNode,
                   onKeyEvent: _handleBoardTextKey,
                   child: MouseRegion(
-                  cursor: _addingBoardText
-                      ? SystemMouseCursors.none
-                      : SystemMouseCursors.basic,
-                  onHover: _addingBoardText
-                      ? (event) =>
-                            _penCursorPosition.value = event.localPosition
-                      : null,
-                  onExit: _addingBoardText
-                      ? (_) => _penCursorPosition.value = null
-                      : null,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Stack(
-                      children: [
-                        const Positioned.fill(
-                          child: ColoredBox(color: Color(0xFF070A11)),
-                        ),
-                        Positioned.fill(
-                          child: ClipRect(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onPanStart: (_) {
-                                if (_orbitalCharacterId != null)
-                                  setState(() => _orbitalCharacterId = null);
-                              },
-                              onPanUpdate: (details) {
-                                if (!_addingBoardText) _panMap(details.delta);
-                              },
-                              onDoubleTapDown: (details) =>
-                                  _doubleTapPosition = details.localPosition,
-                              onDoubleTap: () => _changeMapZoomAt(
-                                1.5,
-                                _doubleTapPosition ??
-                                    Offset(
-                                      _mapSize.width / 2,
-                                      _mapSize.height / 2,
-                                    ),
-                              ),
-                              child: Transform.translate(
-                                offset: _mapOffset,
-                                child: Transform.scale(
-                                  scale: _mapZoom,
-                                  alignment: Alignment.center,
-                                  child: SizedBox(
-                                    width: w,
-                                    height: h,
-                                    child: Stack(
-                                      children: [
-                                        if (backgroundAssetId != null)
-                                          Positioned.fill(
-                                            child: Image.network(
-                                              '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets/$backgroundAssetId',
-                                              headers: {
-                                                'Authorization':
-                                                    'Bearer ${widget.token}',
-                                              },
-                                              fit: BoxFit.contain,
-                                              errorBuilder:
-                                                  (
-                                                    context,
-                                                    error,
-                                                    stackTrace,
-                                                  ) => const ColoredBox(
-                                                    color: Color(0xFF0F1320),
-                                                  ),
-                                            ),
-                                          )
-                                        else
-                                          const Positioned.fill(
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                gradient: RadialGradient(
-                                                  center: Alignment(-.25, -.3),
-                                                  radius: 1.25,
-                                                  colors: [
-                                                    Color(0xFF454333),
-                                                    Color(0xFF28291F),
-                                                    Color(0xFF1D211C),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        if (backgroundAssetId != null)
-                                          Positioned.fill(
-                                            child: ColoredBox(
-                                              color: Colors.black.withValues(
-                                                alpha: .12,
-                                              ),
-                                            ),
-                                          ),
-                                        Positioned.fill(
-                                          child: CustomPaint(
-                                            painter: _MapPainter(
-                                              showPath:
-                                                  _publishedProject == null &&
-                                                  activeScenario == null,
-                                              showGrid: widget.gridActive,
-                                              cellSize: widget.gridCellSize,
-                                              roads:
-                                                  _publishedProject?.roads ??
-                                                  const [],
-                                            ),
-                                          ),
-                                        ),
-                                        ...?_publishedProject?.elements
-                                            .where(
-                                              (element) =>
-                                                  element.kind == 'light' &&
-                                                  element.isOn,
-                                            )
-                                            .map(
-                                              (element) => _sessionLightGlow(
-                                                element,
-                                                w,
-                                                h,
-                                              ),
-                                            ),
-                                        if (_publishedProject == null &&
-                                            activeScenario == null) ...[
-                                          Positioned(
-                                            left: w * .07,
-                                            top: h * .18,
-                                            child: const _MapDecoration(
-                                              icon: Icons.account_tree_outlined,
-                                              text: 'RUÍNAS ANTIGAS',
-                                            ),
-                                          ),
-                                          Positioned(
-                                            right: w * .09,
-                                            bottom: h * .16,
-                                            child: const _MapDecoration(
-                                              icon: Icons
-                                                  .local_fire_department_outlined,
-                                              text: 'FOGO ETERNO',
-                                            ),
-                                          ),
-                                          Positioned(
-                                            left: w * .38,
-                                            top: h * .17,
-                                            child: Container(
-                                              width: w * .23,
-                                              height: h * .26,
-                                              decoration: BoxDecoration(
-                                                color: const Color(0x332C241A),
-                                                border: Border.all(
-                                                  color: const Color(
-                                                    0x448F8061,
-                                                  ),
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(28),
-                                              ),
-                                              child: const Center(
-                                                child: Icon(
-                                                  Icons.blur_on,
-                                                  size: 37,
-                                                  color: Color(0x558F8061),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                        ...?_publishedProject?.elements.map(
-                                          (element) =>
-                                              _sessionMapElement(element, w, h),
-                                        ),
-                                        if (_publishedProject?.fogEnabled ==
-                                                true &&
-                                            !widget.isMaster)
-                                          Positioned.fill(
-                                            child: IgnorePointer(
-                                              child: CustomPaint(
-                                                painter: _FogPainter(
-                                                  revealPoints:
-                                                      widget.fogReveals,
-                                                  opacity: _publishedProject!
-                                                      .fogOpacity,
-                                                  visionRadius:
-                                                      _publishedProject!
-                                                          .visionRadius,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                    cursor: _addingBoardText
+                        ? SystemMouseCursors.none
+                        : SystemMouseCursors.basic,
+                    onHover: _addingBoardText
+                        ? (event) =>
+                              _penCursorPosition.value = event.localPosition
+                        : null,
+                    onExit: _addingBoardText
+                        ? (_) => _penCursorPosition.value = null
+                        : null,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Stack(
+                        children: [
+                          const Positioned.fill(
+                            child: ColoredBox(color: Color(0xFF070A11)),
                           ),
-                        ),
-                        ...widget.characters
-                            .where((character) => character.isVisibleInScene(sceneId))
-                            .map((character) {
-                          final center = Offset(
-                            _screenMapX(w, character.xForScene(sceneId)),
-                            _screenMapY(h, character.yForScene(sceneId)),
-                          );
-                          final tokenScale = _tokenScale * character.tokenScale;
-                          final tokenDiameter = 46 * tokenScale;
-                          final isAdjusting =
-                              _tokenAdjustment?.characterId == character.id;
-                          final animateToken =
-                              _draggingCharacterId != character.id &&
-                              !isAdjusting;
-                          final animationDuration = animateToken
-                              ? const Duration(milliseconds: 320)
-                              : Duration.zero;
-                          return AnimatedPositioned(
-                            key: ValueKey('token-${character.id}'),
-                            duration: animationDuration,
-                            curve: Curves.easeInOutCubic,
-                            left: center.dx - tokenDiameter / 2,
-                            top: center.dy - tokenDiameter / 2,
-                            width: tokenDiameter,
-                            height: tokenDiameter,
-                            child: MouseRegion(
-                              onEnter: (_) => setState(
-                                () => _hoveredCharacterId = character.id,
-                              ),
-                              onExit: (_) {
-                                if (_hoveredCharacterId == character.id &&
-                                    _draggingCharacterId != character.id) {
-                                  setState(() => _hoveredCharacterId = null);
-                                }
-                              },
+                          Positioned.fill(
+                            child: ClipRect(
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                onSecondaryTap: () => setState(
-                                  () => _orbitalCharacterId = character.id,
-                                ),
-                                onLongPress: () => setState(
-                                  () => _orbitalCharacterId = character.id,
-                                ),
                                 onPanStart: (_) {
-                                  widget.onTokenDragStateChanged(character.id);
-                                  setState(() {
-                                    _draggingCharacterId = character.id;
-                                    _hoveredCharacterId = character.id;
-                                    _orbitalCharacterId = null;
-                                  });
+                                  if (_orbitalCharacterId != null)
+                                    setState(() => _orbitalCharacterId = null);
                                 },
                                 onPanUpdate: (details) {
-                                  final mapDelta =
-                                      BoardViewport.tokenDeltaFromScreen(
-                                        details.delta,
-                                        Size(w, h),
-                                        _mapZoom,
-                                      );
-                                  setState(() {
-                                    character.setScenePlacement(
-                                      sceneId,
-                                      x: character.xForScene(sceneId) +
-                                          mapDelta.dx,
-                                      y: character.yForScene(sceneId) +
-                                          mapDelta.dy,
-                                    );
-                                  });
+                                  if (!_addingBoardText) _panMap(details.delta);
                                 },
-                                onPanEnd: (_) {
-                                  unawaited(
-                                    widget
-                                        .onMove(
-                                          character,
-                                          character.xForScene(sceneId),
-                                          character.yForScene(sceneId),
-                                          sceneId,
-                                        )
-                                        .whenComplete(
-                                          () => widget.onTokenDragStateChanged(
-                                            null,
-                                          ),
-                                        ),
-                                  );
-                                  setState(() => _draggingCharacterId = null);
-                                },
-                                onPanCancel: () {
-                                  unawaited(
-                                    widget
-                                        .onMove(
-                                          character,
-                                          character.xForScene(sceneId),
-                                          character.yForScene(sceneId),
-                                          sceneId,
-                                        )
-                                        .whenComplete(
-                                          () => widget.onTokenDragStateChanged(
-                                            null,
-                                          ),
-                                        ),
-                                  );
-                                  setState(() => _draggingCharacterId = null);
-                                },
-                                child: Center(
-                                  child: AnimatedScale(
-                                    scale: tokenScale,
-                                    duration: animationDuration,
-                                    curve: Curves.easeInOutCubic,
-                                    child: _MapToken(
-                                      character: character,
-                                      rotation: character.tokenRotation,
-                                      scale: 1,
-                                      showName:
-                                          _hoveredCharacterId == character.id ||
-                                          _draggingCharacterId == character.id,
-                                    ),
-                                  ),
+                                onDoubleTapDown: (details) =>
+                                    _doubleTapPosition = details.localPosition,
+                                onDoubleTap: () => _changeMapZoomAt(
+                                  1.5,
+                                  _doubleTapPosition ??
+                                      Offset(
+                                        _mapSize.width / 2,
+                                        _mapSize.height / 2,
+                                      ),
                                 ),
-                              ),
-                            ),
-                          );
-                        }),
-                        ...widget.pings.map(
-                          (ping) => _buildPingMarker(ping, w, h),
-                        ),
-                        ...widget.boardTexts.map(
-                          (text) => _buildBoardText(text, w, h),
-                        ),
-                        if (orbitalCharacter != null)
-                          _buildTokenOrbitMenu(orbitalCharacter, w, h),
-                        Positioned(
-                          left: 12,
-                          bottom: 12,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xCC121410),
-                              borderRadius: BorderRadius.circular(7),
-                              border: Border.all(color: Colors.white12),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.pan_tool_alt_outlined,
-                                  size: 13,
-                                  color: Colors.white60,
-                                ),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Arraste: mover · scroll: zoom · botão direito: menu orbital',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (_addingBoardText)
-                          Positioned.fill(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTapDown: (_) => _pressPen(),
-                              onTapUp: (details) =>
-                                  _placeBoardText(details.localPosition, w, h),
-                              onTapCancel: () {
-                                _penPressTimer?.cancel();
-                                if (_penPressed)
-                                  setState(() => _penPressed = false);
-                              },
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                        if (_addingBoardText)
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            child: ValueListenableBuilder<Offset?>(
-                              valueListenable: _penCursorPosition,
-                              builder: (context, position, _) => IgnorePointer(
-                                child: Offstage(
-                                  offstage: position == null,
-                                  child: Transform.translate(
-                                    offset: (position ?? Offset.zero) -
-                                        const Offset(2, 31),
-                                    child: AnimatedSwitcher(
-                                      duration: const Duration(milliseconds: 75),
-                                      transitionBuilder: (child, animation) =>
-                                          FadeTransition(
-                                            opacity: animation,
-                                            child: ScaleTransition(
-                                              scale: animation,
-                                              child: child,
+                                child: Transform.translate(
+                                  offset: _mapOffset,
+                                  child: Transform.scale(
+                                    scale: _mapZoom,
+                                    alignment: Alignment.center,
+                                    child: SizedBox(
+                                      width: w,
+                                      height: h,
+                                      child: Stack(
+                                        children: [
+                                          if (backgroundAssetId != null)
+                                            Positioned.fill(
+                                              child: Image.network(
+                                                '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets/$backgroundAssetId',
+                                                headers: {
+                                                  'Authorization':
+                                                      'Bearer ${widget.token}',
+                                                },
+                                                fit: BoxFit.contain,
+                                                errorBuilder:
+                                                    (
+                                                      context,
+                                                      error,
+                                                      stackTrace,
+                                                    ) => const ColoredBox(
+                                                      color: Color(0xFF0F1320),
+                                                    ),
+                                              ),
+                                            )
+                                          else if (_publishedProject != null)
+                                            const Positioned.fill(
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  image: DecorationImage(
+                                                    image: AssetImage(
+                                                      'assets/map_tiles/rpgTile039.png',
+                                                    ),
+                                                    repeat: ImageRepeat.repeat,
+                                                    filterQuality:
+                                                        FilterQuality.none,
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            const Positioned.fill(
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  gradient: RadialGradient(
+                                                    center: Alignment(
+                                                      -.25,
+                                                      -.3,
+                                                    ),
+                                                    radius: 1.25,
+                                                    colors: [
+                                                      Color(0xFF454333),
+                                                      Color(0xFF28291F),
+                                                      Color(0xFF1D211C),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (backgroundAssetId != null)
+                                            Positioned.fill(
+                                              child: ColoredBox(
+                                                color: Colors.black.withValues(
+                                                  alpha: .12,
+                                                ),
+                                              ),
+                                            ),
+                                          ...?_publishedProject?.elements
+                                              .where(
+                                                (element) =>
+                                                    element.kind == 'tile',
+                                              )
+                                              .map(
+                                                (element) => _sessionMapElement(
+                                                  element,
+                                                  w,
+                                                  h,
+                                                ),
+                                              ),
+                                          Positioned.fill(
+                                            child: CustomPaint(
+                                              painter: _MapPainter(
+                                                showPath:
+                                                    _publishedProject == null &&
+                                                    activeScenario == null,
+                                                showGrid: widget.gridActive,
+                                                cellSize: widget.gridCellSize,
+                                                roads:
+                                                    _publishedProject?.roads ??
+                                                    const [],
+                                              ),
                                             ),
                                           ),
-                                      child: Image.asset(
-                                        _penPressed
-                                            ? 'web/icons/board_text_pen_pressed.png'
-                                            : 'web/icons/board_text_pen.png',
-                                        key: ValueKey(_penPressed),
-                                        width: 36,
-                                        height: 36,
-                                        color: _accent,
-                                        colorBlendMode: BlendMode.srcIn,
-                                        filterQuality: FilterQuality.high,
+                                          ...?_publishedProject?.elements
+                                              .where(
+                                                (element) =>
+                                                    element.kind == 'light' &&
+                                                    element.isOn,
+                                              )
+                                              .map(
+                                                (element) => _sessionLightGlow(
+                                                  element,
+                                                  w,
+                                                  h,
+                                                ),
+                                              ),
+                                          if (_publishedProject == null &&
+                                              activeScenario == null) ...[
+                                            Positioned(
+                                              left: w * .07,
+                                              top: h * .18,
+                                              child: const _MapDecoration(
+                                                icon:
+                                                    Icons.account_tree_outlined,
+                                                text: 'RUÍNAS ANTIGAS',
+                                              ),
+                                            ),
+                                            Positioned(
+                                              right: w * .09,
+                                              bottom: h * .16,
+                                              child: const _MapDecoration(
+                                                icon: Icons
+                                                    .local_fire_department_outlined,
+                                                text: 'FOGO ETERNO',
+                                              ),
+                                            ),
+                                            Positioned(
+                                              left: w * .38,
+                                              top: h * .17,
+                                              child: Container(
+                                                width: w * .23,
+                                                height: h * .26,
+                                                decoration: BoxDecoration(
+                                                  color: const Color(
+                                                    0x332C241A,
+                                                  ),
+                                                  border: Border.all(
+                                                    color: const Color(
+                                                      0x448F8061,
+                                                    ),
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(28),
+                                                ),
+                                                child: const Center(
+                                                  child: Icon(
+                                                    Icons.blur_on,
+                                                    size: 37,
+                                                    color: Color(0x558F8061),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          ...?_publishedProject?.elements
+                                              .where(
+                                                (element) =>
+                                                    element.kind != 'tile',
+                                              )
+                                              .map(
+                                                (element) => _sessionMapElement(
+                                                  element,
+                                                  w,
+                                                  h,
+                                                ),
+                                              ),
+                                          if (_publishedProject?.fogEnabled ==
+                                                  true &&
+                                              !widget.isMaster)
+                                            Positioned.fill(
+                                              child: IgnorePointer(
+                                                child: CustomPaint(
+                                                  painter: _FogPainter(
+                                                    revealPoints:
+                                                        widget.fogReveals,
+                                                    opacity: _publishedProject!
+                                                        .fogOpacity,
+                                                    visionRadius:
+                                                        _publishedProject!
+                                                            .visionRadius,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -7989,149 +7933,395 @@ class _BoardState extends State<_Board> {
                               ),
                             ),
                           ),
-                        if (_publishedProject == null && activeScenario == null)
-                          const Positioned(
-                            left: 12,
-                            top: 12,
-                            child: _MapDecoration(
-                              icon: Icons.map_outlined,
-                              text: 'PUBLIQUE UM MAPA NA TELA INICIAL',
-                            ),
-                          ),
-                        Positioned(
-                          right: 12,
-                          top: 12,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _toolIconButton(
-                                    tooltip: 'Ferramentas',
-                                    onPressed: () => setState(
-                                      () => _toolbeltOpen = !_toolbeltOpen,
+                          ...widget.characters
+                              .where(
+                                (character) =>
+                                    character.isVisibleInScene(sceneId),
+                              )
+                              .map((character) {
+                                final center = Offset(
+                                  _screenMapX(w, character.xForScene(sceneId)),
+                                  _screenMapY(h, character.yForScene(sceneId)),
+                                );
+                                final tokenScale =
+                                    _tokenScale * character.tokenScale;
+                                final tokenDiameter = 46 * tokenScale;
+                                final isAdjusting =
+                                    _tokenAdjustment?.characterId ==
+                                    character.id;
+                                final animateToken =
+                                    _draggingCharacterId != character.id &&
+                                    !isAdjusting;
+                                final animationDuration = animateToken
+                                    ? const Duration(milliseconds: 320)
+                                    : Duration.zero;
+                                return AnimatedPositioned(
+                                  key: ValueKey('token-${character.id}'),
+                                  duration: animationDuration,
+                                  curve: Curves.easeInOutCubic,
+                                  left: center.dx - tokenDiameter / 2,
+                                  top: center.dy - tokenDiameter / 2,
+                                  width: tokenDiameter,
+                                  height: tokenDiameter,
+                                  child: MouseRegion(
+                                    onEnter: (_) => setState(
+                                      () => _hoveredCharacterId = character.id,
                                     ),
-                                    icon: AnimatedRotation(
-                                      turns: _toolbeltOpen ? .25 : 0,
-                                      duration: const Duration(
-                                        milliseconds: 240,
+                                    onExit: (_) {
+                                      if (_hoveredCharacterId == character.id &&
+                                          _draggingCharacterId !=
+                                              character.id) {
+                                        setState(
+                                          () => _hoveredCharacterId = null,
+                                        );
+                                      }
+                                    },
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onSecondaryTap: () => setState(
+                                        () =>
+                                            _orbitalCharacterId = character.id,
                                       ),
-                                      child: const Icon(
-                                        Icons.settings_rounded,
-                                        size: 19,
-                                        color: Colors.white70,
+                                      onLongPress: () => setState(
+                                        () =>
+                                            _orbitalCharacterId = character.id,
                                       ),
+                                      onPanStart: (_) {
+                                        widget.onTokenDragStateChanged(
+                                          character.id,
+                                        );
+                                        setState(() {
+                                          _draggingCharacterId = character.id;
+                                          _hoveredCharacterId = character.id;
+                                          _orbitalCharacterId = null;
+                                        });
+                                      },
+                                      onPanUpdate: (details) {
+                                        final mapDelta =
+                                            BoardViewport.tokenDeltaFromScreen(
+                                              details.delta,
+                                              Size(w, h),
+                                              _mapZoom,
+                                            );
+                                        setState(() {
+                                          character.setScenePlacement(
+                                            sceneId,
+                                            x:
+                                                character.xForScene(sceneId) +
+                                                mapDelta.dx,
+                                            y:
+                                                character.yForScene(sceneId) +
+                                                mapDelta.dy,
+                                          );
+                                        });
+                                      },
+                                      onPanEnd: (_) {
+                                        unawaited(
+                                          widget
+                                              .onMove(
+                                                character,
+                                                character.xForScene(sceneId),
+                                                character.yForScene(sceneId),
+                                                sceneId,
+                                              )
+                                              .whenComplete(
+                                                () => widget
+                                                    .onTokenDragStateChanged(
+                                                      null,
+                                                    ),
+                                              ),
+                                        );
+                                        setState(
+                                          () => _draggingCharacterId = null,
+                                        );
+                                      },
+                                      onPanCancel: () {
+                                        unawaited(
+                                          widget
+                                              .onMove(
+                                                character,
+                                                character.xForScene(sceneId),
+                                                character.yForScene(sceneId),
+                                                sceneId,
+                                              )
+                                              .whenComplete(
+                                                () => widget
+                                                    .onTokenDragStateChanged(
+                                                      null,
+                                                    ),
+                                              ),
+                                        );
+                                        setState(
+                                          () => _draggingCharacterId = null,
+                                        );
+                                      },
+                                      child: Center(
+                                        child: AnimatedScale(
+                                          scale: tokenScale,
+                                          duration: animationDuration,
+                                          curve: Curves.easeInOutCubic,
+                                          child: _MapToken(
+                                            character: character,
+                                            rotation: character.tokenRotation,
+                                            scale: 1,
+                                            showName:
+                                                _hoveredCharacterId ==
+                                                    character.id ||
+                                                _draggingCharacterId ==
+                                                    character.id,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
+                          ...widget.pings.map(
+                            (ping) => _buildPingMarker(ping, w, h),
+                          ),
+                          ...widget.boardTexts.map(
+                            (text) => _buildBoardText(text, w, h),
+                          ),
+                          if (orbitalCharacter != null)
+                            _buildTokenOrbitMenu(orbitalCharacter, w, h),
+                          Positioned(
+                            left: 12,
+                            bottom: 12,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xCC121410),
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.pan_tool_alt_outlined,
+                                    size: 13,
+                                    color: Colors.white60,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Arraste: mover · scroll: zoom · botão direito: menu orbital',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.white70,
                                     ),
                                   ),
                                 ],
                               ),
-                              ClipRect(
-                                child: AnimatedSize(
-                                  duration: const Duration(milliseconds: 260),
-                                  curve: Curves.easeInOut,
-                                  alignment: Alignment.topRight,
-                                  child: _toolbeltOpen
-                                      ? Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 7,
-                                          ),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (widget.isMaster) ...[
-                                                _toolbeltButton(
-                                                  Icons.groups_2_outlined,
-                                                  'Tokens do cenário',
-                                                  () => unawaited(
-                                                    _showSceneTokenRoster(),
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 6),
-                                              ],
-                                              _toolbeltButton(
-                                                Icons.image_outlined,
-                                                'Cenário',
-                                                _openScenarioLibrary,
-                                              ),
-                                              const SizedBox(height: 6),
-                                              _gridStatusButton(),
-                                              const SizedBox(height: 6),
-                                              _toolbeltButton(
-                                                Icons.language_rounded,
-                                                'Configurações de Grid',
-                                                widget.isMaster
-                                                    ? _openGridSettings
-                                                    : null,
-                                              ),
-                                              const SizedBox(height: 6),
-                                              _toolbeltButton(
-                                                Icons.text_fields,
-                                                'Adicionar Texto',
-                                                _toggleBoardTextTool,
-                                                active: _addingBoardText,
-                                                key: const ValueKey(
-                                                  'add-text-in-drawer',
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        )
-                                      : const SizedBox(width: 34, height: 0),
+                            ),
+                          ),
+                          if (_addingBoardText)
+                            Positioned.fill(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTapDown: (_) => _pressPen(),
+                                onTapUp: (details) => _placeBoardText(
+                                  details.localPosition,
+                                  w,
+                                  h,
                                 ),
+                                onTapCancel: () {
+                                  _penPressTimer?.cancel();
+                                  if (_penPressed)
+                                    setState(() => _penPressed = false);
+                                },
+                                child: const SizedBox.expand(),
                               ),
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 260),
-                                reverseDuration: const Duration(
-                                  milliseconds: 220,
-                                ),
-                                switchInCurve: Curves.easeOutCubic,
-                                switchOutCurve: Curves.easeInCubic,
-                                transitionBuilder: (child, animation) =>
-                                    SizeTransition(
-                                      sizeFactor: animation,
-                                      axisAlignment: -1,
-                                      child: FadeTransition(
-                                        opacity: animation,
-                                        child: SlideTransition(
-                                          position: Tween<Offset>(
-                                            begin: const Offset(0, -.22),
-                                            end: Offset.zero,
-                                          ).animate(animation),
-                                          child: child,
+                            ),
+                          if (_addingBoardText)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              child: ValueListenableBuilder<Offset?>(
+                                valueListenable: _penCursorPosition,
+                                builder: (context, position, _) => IgnorePointer(
+                                  child: Offstage(
+                                    offstage: position == null,
+                                    child: Transform.translate(
+                                      offset:
+                                          (position ?? Offset.zero) -
+                                          const Offset(2, 31),
+                                      child: AnimatedSwitcher(
+                                        duration: const Duration(
+                                          milliseconds: 75,
+                                        ),
+                                        transitionBuilder: (child, animation) =>
+                                            FadeTransition(
+                                              opacity: animation,
+                                              child: ScaleTransition(
+                                                scale: animation,
+                                                child: child,
+                                              ),
+                                            ),
+                                        child: Image.asset(
+                                          _penPressed
+                                              ? 'web/icons/board_text_pen_pressed.png'
+                                              : 'web/icons/board_text_pen.png',
+                                          key: ValueKey(_penPressed),
+                                          width: 36,
+                                          height: 36,
+                                          color: _accent,
+                                          colorBlendMode: BlendMode.srcIn,
+                                          filterQuality: FilterQuality.high,
                                         ),
                                       ),
                                     ),
-                                child: !_toolbeltOpen && _addingBoardText
-                                    ? Padding(
-                                        key: const ValueKey(
-                                          'add-text-outside-drawer',
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (_publishedProject == null &&
+                              activeScenario == null)
+                            const Positioned(
+                              left: 12,
+                              top: 12,
+                              child: _MapDecoration(
+                                icon: Icons.map_outlined,
+                                text: 'PUBLIQUE UM MAPA NA TELA INICIAL',
+                              ),
+                            ),
+                          Positioned(
+                            right: 12,
+                            top: 12,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _toolIconButton(
+                                      tooltip: 'Ferramentas',
+                                      onPressed: () => setState(
+                                        () => _toolbeltOpen = !_toolbeltOpen,
+                                      ),
+                                      icon: AnimatedRotation(
+                                        turns: _toolbeltOpen ? .25 : 0,
+                                        duration: const Duration(
+                                          milliseconds: 240,
                                         ),
-                                        padding: const EdgeInsets.only(top: 7),
-                                        child: _toolbeltButton(
-                                          Icons.text_fields,
-                                          'Adicionar Texto',
-                                          _toggleBoardTextTool,
-                                          active: true,
-                                          key: const ValueKey(
-                                            'add-text-pinned',
+                                        child: const Icon(
+                                          Icons.settings_rounded,
+                                          size: 19,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                ClipRect(
+                                  child: AnimatedSize(
+                                    duration: const Duration(milliseconds: 260),
+                                    curve: Curves.easeInOut,
+                                    alignment: Alignment.topRight,
+                                    child: _toolbeltOpen
+                                        ? Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 7,
+                                            ),
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (widget.isMaster) ...[
+                                                  _toolbeltButton(
+                                                    Icons.groups_2_outlined,
+                                                    'Tokens do cenário',
+                                                    () => unawaited(
+                                                      _showSceneTokenRoster(),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                ],
+                                                _toolbeltButton(
+                                                  Icons.image_outlined,
+                                                  'Cenário',
+                                                  _openScenarioLibrary,
+                                                ),
+                                                const SizedBox(height: 6),
+                                                _gridStatusButton(),
+                                                const SizedBox(height: 6),
+                                                _toolbeltButton(
+                                                  Icons.language_rounded,
+                                                  'Configurações de Grid',
+                                                  widget.isMaster
+                                                      ? _openGridSettings
+                                                      : null,
+                                                ),
+                                                const SizedBox(height: 6),
+                                                _toolbeltButton(
+                                                  Icons.text_fields,
+                                                  'Adicionar Texto',
+                                                  _toggleBoardTextTool,
+                                                  active: _addingBoardText,
+                                                  key: const ValueKey(
+                                                    'add-text-in-drawer',
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        : const SizedBox(width: 34, height: 0),
+                                  ),
+                                ),
+                                AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 260),
+                                  reverseDuration: const Duration(
+                                    milliseconds: 220,
+                                  ),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  transitionBuilder: (child, animation) =>
+                                      SizeTransition(
+                                        sizeFactor: animation,
+                                        axisAlignment: -1,
+                                        child: FadeTransition(
+                                          opacity: animation,
+                                          child: SlideTransition(
+                                            position: Tween<Offset>(
+                                              begin: const Offset(0, -.22),
+                                              end: Offset.zero,
+                                            ).animate(animation),
+                                            child: child,
                                           ),
                                         ),
-                                      )
-                                    : const SizedBox(
-                                        key: ValueKey('no-pinned-add-text'),
-                                        width: 34,
-                                        height: 0,
                                       ),
-                              ),
-                            ],
+                                  child: !_toolbeltOpen && _addingBoardText
+                                      ? Padding(
+                                          key: const ValueKey(
+                                            'add-text-outside-drawer',
+                                          ),
+                                          padding: const EdgeInsets.only(
+                                            top: 7,
+                                          ),
+                                          child: _toolbeltButton(
+                                            Icons.text_fields,
+                                            'Adicionar Texto',
+                                            _toggleBoardTextTool,
+                                            active: true,
+                                            key: const ValueKey(
+                                              'add-text-pinned',
+                                            ),
+                                          ),
+                                        )
+                                      : const SizedBox(
+                                          key: ValueKey('no-pinned-add-text'),
+                                          width: 34,
+                                          height: 0,
+                                        ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
                 ),
               );
             },
