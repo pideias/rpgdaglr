@@ -32,5 +32,19 @@ void main() {
     final tiles = RegExp('"kind":"tile"').allMatches(stored).length;
     expect(tiles, greaterThan(3));
     expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('Desfazer'));
+    await tester.pump(const Duration(milliseconds: 800));
+    final undone = (await SharedPreferences.getInstance()).getString(
+      'rpgdaglr.map-editor.local-projects',
+    )!;
+    expect(RegExp('"kind":"tile"').allMatches(undone), isEmpty);
+
+    await tester.tap(find.byTooltip('Refazer'));
+    await tester.pump(const Duration(milliseconds: 800));
+    final redone = (await SharedPreferences.getInstance()).getString(
+      'rpgdaglr.map-editor.local-projects',
+    )!;
+    expect(RegExp('"kind":"tile"').allMatches(redone).length, greaterThan(3));
   });
 }

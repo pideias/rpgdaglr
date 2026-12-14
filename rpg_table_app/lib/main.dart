@@ -29,11 +29,12 @@ import 'homedice_favicon_stub.dart'
     if (dart.library.js_interop) 'homedice_favicon_web.dart'
     as home_dice_favicon;
 import 'addam_chat_dialog.dart';
+import 'animated_fog_overlay.dart';
 import 'board_viewport.dart';
 import 'token_crop_dialog.dart';
 import 'sheet_import.dart';
+import 'standalone_character_creator.dart';
 import 'voice_screen.dart';
-import 'map_editor_screen.dart';
 import 'map_visuals.dart';
 import 'map_editor_models.dart';
 import 'board_text_color_picker.dart';
@@ -164,6 +165,14 @@ class HomePage extends StatelessWidget {
               ),
             ),
           ),
+          onEditCharacter: (character) => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => StandaloneCharacterCreatorScreen(
+                apiBase: _api,
+                initialCharacter: character,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -191,9 +200,9 @@ class HomePage extends StatelessWidget {
     onOpenAccount: () => _openAccount(context),
     onCreateCampaign: () => _enterRoom(context, isMaster: true),
     onJoinCampaign: () => _enterRoom(context, isMaster: false),
-    onOpenMapEditor: () => Navigator.of(context).push(
+    onOpenCharacterCreator: () => Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const MapEditorScreen.standalone(),
+        builder: (_) => StandaloneCharacterCreatorScreen(apiBase: _api),
       ),
     ),
     onOpenSyndicate: () => Navigator.of(context).push(
@@ -301,6 +310,49 @@ class ActivityItem {
   final String text, time, type;
 }
 
+class CombatantInfo {
+  const CombatantInfo({required this.characterId, required this.initiative});
+
+  final String characterId;
+  final int initiative;
+
+  factory CombatantInfo.fromJson(Map<String, dynamic> json) => CombatantInfo(
+    characterId: json['characterId'] as String,
+    initiative: (json['initiative'] as num).toInt(),
+  );
+}
+
+class CombatEncounterInfo {
+  const CombatEncounterInfo({
+    required this.id,
+    required this.sceneId,
+    required this.round,
+    required this.activeIndex,
+    required this.activeCharacterId,
+    required this.combatants,
+  });
+
+  final String id, sceneId;
+  final int round, activeIndex;
+  final String? activeCharacterId;
+  final List<CombatantInfo> combatants;
+
+  factory CombatEncounterInfo.fromJson(Map<String, dynamic> json) =>
+      CombatEncounterInfo(
+        id: json['id'] as String,
+        sceneId: json['sceneId'] as String? ?? 'default',
+        round: (json['round'] as num?)?.toInt() ?? 1,
+        activeIndex: (json['activeIndex'] as num?)?.toInt() ?? 0,
+        activeCharacterId: json['activeCharacterId'] as String?,
+        combatants: (json['combatants'] as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (item) => CombatantInfo.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .toList(),
+      );
+}
+
 class _MapPingInfo {
   _MapPingInfo(Map<String, dynamic> json)
     : id = json['id'] as String,
@@ -386,6 +438,7 @@ class _CharacterManagerScreen extends StatefulWidget {
 
 class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   final _urlController = TextEditingController();
+  final _characterLinkController = TextEditingController();
   final _pasteController = TextEditingController();
   final _nameController = TextEditingController();
   final _playerController = TextEditingController();
@@ -395,6 +448,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   String? _error;
   bool _importing = false;
   bool _loadingLink = false;
+  bool _loadingAccountCharacters = false;
 
   Map<String, dynamic>? _getSyndicateSystem() {
     try {
@@ -540,6 +594,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   }
 
   Future<void> _createCharacter({GameCharacter? existing}) async {
+    _characterLinkController.clear();
     final name = TextEditingController(text: existing?.name ?? '');
     final player = TextEditingController(
       text: widget.isMaster ? existing?.player ?? '' : widget.displayName,
@@ -638,6 +693,176 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     }
 
     ensureAttributeControllers(selectedSystem);
+    final importedFields = <String, String>{};
+    var loadingCrisLink = false;
+
+    List<String> otherFieldKeys() {
+      final keys = <String>{
+        if (existing != null) ...existing.sheetFields.keys,
+        ...importedFields.keys,
+      };
+      return keys
+          .where(
+            (key) =>
+                !_isTechnicalSheetField(key) &&
+                !attributesFor(selectedSystem).contains(key),
+          )
+          .toList();
+    }
+
+    void applyImportedCharacter(
+      ImportedCharacter imported,
+      StateSetter setDialogState,
+    ) {
+      final importedSystem = imported.system.trim();
+      final system = importedSystem.isEmpty ? selectedSystem : importedSystem;
+      if (!systems.contains(system)) systems.add(system);
+      ensureAttributeControllers(system);
+      for (final entry in imported.fields.entries) {
+        fieldControllers.putIfAbsent(entry.key, () => TextEditingController());
+        fieldControllers[entry.key]!.text = entry.value;
+      }
+      importedFields
+        ..clear()
+        ..addAll(imported.fields);
+      Uint8List? importedToken;
+      if (imported.tokenImage != null) {
+        try {
+          importedToken = base64Decode(imported.tokenImage!);
+        } on FormatException {
+          importedToken = null;
+        }
+      }
+      setDialogState(() {
+        selectedSystem = system;
+        selectedKind = imported.kind;
+        name.text = imported.name;
+        if (imported.player.isNotEmpty) player.text = imported.player;
+        className.text = imported.className;
+        level.text = '${imported.level}';
+        hp.text = '${imported.hp}';
+        maxHp.text = '${imported.maxHp}';
+        if (importedToken != null) tokenImage = importedToken;
+      });
+    }
+
+    Future<void> readCrisLink(
+      BuildContext dialogContext,
+      StateSetter setDialogState,
+    ) async {
+      final link = _characterLinkController.text.trim();
+      if (link.isEmpty || loadingCrisLink) {
+        if (link.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Cole o link público do C.R.I.S.')),
+          );
+        }
+        return;
+      }
+      setDialogState(() => loadingCrisLink = true);
+      try {
+        final uri = Uri.parse(
+          '${widget.apiBase}/session/demo/characters/import/cris-preview',
+        ).replace(queryParameters: {'url': link});
+        final response = await http
+            .get(uri)
+            .timeout(const Duration(seconds: 30));
+        final decoded = jsonDecode(response.body);
+        if (response.statusCode >= 400) {
+          final message = decoded is Map ? decoded['error'] : null;
+          throw Exception(message ?? 'Não consegui importar esse link.');
+        }
+        if (decoded is! Map) {
+          throw const FormatException('A API retornou uma ficha inválida.');
+        }
+        if (!dialogContext.mounted) return;
+        final imported = Map<String, dynamic>.from(decoded);
+        final values = (imported['sheetFields'] as Map? ?? const {}).map(
+          (key, value) => MapEntry(key.toString(), value.toString()),
+        );
+        applyImportedCharacter(
+          ImportedCharacter(
+            name: imported['name'] as String? ?? 'Personagem importado',
+            player: imported['player'] as String? ?? '',
+            className: imported['className'] as String? ?? '',
+            level: (imported['level'] as num?)?.toInt() ?? 1,
+            hp: (imported['hp'] as num?)?.toInt() ?? 10,
+            maxHp: (imported['maxHp'] as num?)?.toInt() ?? 10,
+            fields: values,
+            system: imported['system'] as String? ?? 'Ordem Paranormal',
+            tokenImage: imported['tokenImage'] as String?,
+          ),
+          setDialogState,
+        );
+      } catch (error) {
+        if (dialogContext.mounted) {
+          ScaffoldMessenger.of(dialogContext).showSnackBar(
+            SnackBar(
+              content: Text(error.toString().replaceFirst('Exception: ', '')),
+            ),
+          );
+        }
+      } finally {
+        if (dialogContext.mounted) {
+          setDialogState(() => loadingCrisLink = false);
+        }
+      }
+    }
+
+    Future<void> importCharacterFile(
+      BuildContext dialogContext,
+      StateSetter setDialogState,
+    ) async {
+      try {
+        final file = await FilePicker.pickFile(
+          type: FileType.custom,
+          allowedExtensions: const ['json', 'csv', 'txt', 'xml'],
+        );
+        if (file == null) return;
+        final length = await file.length();
+        if (length == null || length == 0) {
+          throw const FormatException('O arquivo está vazio.');
+        }
+        if (length > 5 * 1024 * 1024) {
+          throw const FormatException('O arquivo deve ter no máximo 5 MB.');
+        }
+        final imported = SheetImporter.parse(
+          utf8.decode(await file.readAsBytes()),
+        );
+        if (!dialogContext.mounted) return;
+        applyImportedCharacter(imported, setDialogState);
+      } catch (error) {
+        if (dialogContext.mounted) {
+          ScaffoldMessenger.of(dialogContext).showSnackBar(
+            SnackBar(
+              content: Text(
+                error.toString().replaceFirst('FormatException: ', ''),
+              ),
+            ),
+          );
+        }
+      }
+    }
+
+    void importPastedCharacter(
+      BuildContext dialogContext,
+      StateSetter setDialogState,
+    ) {
+      try {
+        final imported = SheetImporter.parse(_pasteController.text);
+        applyImportedCharacter(imported, setDialogState);
+        _pasteController.clear();
+      } catch (error) {
+        ScaffoldMessenger.of(dialogContext).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.toString().replaceFirst('FormatException: ', ''),
+            ),
+          ),
+        );
+      }
+    }
+
     for (final entry
         in existing?.sheetFields.entries ??
             const <MapEntry<String, String>>[]) {
@@ -687,6 +912,129 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                         () => selectedKind = value ?? 'character',
                       ),
                     ),
+                  if (selectedKind == 'character') ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A0D15),
+                        border: Border.all(color: _line),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Importar ficha por link',
+                            style: TextStyle(
+                              color: _accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            key: const ValueKey('campaign-character-cris-url'),
+                            controller: _characterLinkController,
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              labelText: 'Link da ficha',
+                              hintText:
+                                  'https://crisordemparanormal.com/agente/...',
+                              isDense: true,
+                            ),
+                            onSubmitted: (_) =>
+                                readCrisLink(dialogContext, setDialogState),
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: OutlinedButton.icon(
+                              onPressed: loadingCrisLink
+                                  ? null
+                                  : () => readCrisLink(
+                                      dialogContext,
+                                      setDialogState,
+                                    ),
+                              icon: loadingCrisLink
+                                  ? const SizedBox.square(
+                                      dimension: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.download_outlined,
+                                      size: 15,
+                                    ),
+                              label: Text(
+                                loadingCrisLink ? 'Lendo…' : 'Ler ficha',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: () => importCharacterFile(
+                                dialogContext,
+                                setDialogState,
+                              ),
+                              icon: const Icon(
+                                Icons.file_open_outlined,
+                                size: 15,
+                              ),
+                              label: const Text(
+                                'Importar arquivo JSON, CSV ou XML',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Links públicos compatíveis: C.R.I.S. Para outras plataformas, use o arquivo exportado JSON, CSV ou XML. Campos sem equivalente são mantidos como extras; revise antes de salvar.',
+                            style: TextStyle(
+                              color: Colors.white54,
+                              fontSize: 10,
+                              height: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            key: const ValueKey(
+                              'campaign-character-import-data',
+                            ),
+                            controller: _pasteController,
+                            minLines: 2,
+                            maxLines: 4,
+                            decoration: const InputDecoration(
+                              labelText: 'Ou cole JSON, CSV ou XML',
+                              hintText: 'Cole os dados exportados da ficha',
+                              isDense: true,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: () => importPastedCharacter(
+                                dialogContext,
+                                setDialogState,
+                              ),
+                              icon: const Icon(Icons.content_paste, size: 15),
+                              label: const Text(
+                                'Ler dados colados',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   TextField(
                     controller: name,
                     decoration: const InputDecoration(labelText: 'Nome'),
@@ -776,12 +1124,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                       ),
                     ),
                   ],
-                  if (existing != null &&
-                      existing.sheetFields.keys.any(
-                        (key) =>
-                            !_isTechnicalSheetField(key) &&
-                            !attributesFor(selectedSystem).contains(key),
-                      ))
+                  if (otherFieldKeys().isNotEmpty)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       title: const Text(
@@ -793,37 +1136,34 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                         ),
                       ),
                       subtitle: Text(
-                        '${existing.sheetFields.keys.where((key) => !_isTechnicalSheetField(key) && !attributesFor(selectedSystem).contains(key)).length} campos importados',
+                        '${otherFieldKeys().length} campos importados',
                         style: const TextStyle(fontSize: 10),
                       ),
-                      children: existing.sheetFields.entries
-                          .where(
-                            (entry) =>
-                                !_isTechnicalSheetField(entry.key) &&
-                                !attributesFor(selectedSystem)
-                                    .contains(entry.key),
-                          )
-                          .map((entry) {
-                            final multiline =
-                                entry.value.length > 100 ||
-                                entry.key.toLowerCase().contains(
-                                  'description',
-                                ) ||
-                                entry.key.toLowerCase().contains('anotation');
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: TextField(
-                                controller: fieldControllers[entry.key],
-                                minLines: multiline ? 2 : 1,
-                                maxLines: multiline ? 5 : 1,
-                                decoration: InputDecoration(
-                                  labelText: _sheetFieldLabel(entry.key),
-                                  isDense: true,
-                                ),
-                              ),
-                            );
-                          })
-                          .toList(),
+                      children: otherFieldKeys().map((key) {
+                        final value =
+                            fieldControllers[key]?.text ??
+                            existing?.sheetFields[key] ??
+                            '';
+                        final multiline =
+                            value.length > 100 ||
+                            key.toLowerCase().contains('description') ||
+                            key.toLowerCase().contains('anotation');
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: TextField(
+                            controller: fieldControllers.putIfAbsent(
+                              key,
+                              () => TextEditingController(text: value),
+                            ),
+                            minLines: multiline ? 2 : 1,
+                            maxLines: multiline ? 5 : 1,
+                            decoration: InputDecoration(
+                              labelText: _sheetFieldLabel(key),
+                              isDense: true,
+                            ),
+                          ),
+                        );
+                      }).toList(),
                     ),
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -960,12 +1300,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                     fields[attribute] = value;
                   }
                 }
-                for (final key
-                    in existing?.sheetFields.keys ?? const <String>[]) {
-                  if (_isTechnicalSheetField(key) ||
-                      attributesFor(selectedSystem).contains(key)) {
-                    continue;
-                  }
+                for (final key in otherFieldKeys()) {
                   final value = fieldControllers[key]?.text.trim();
                   if (value == null || value.isEmpty) {
                     fields.remove(key);
@@ -1069,6 +1404,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
   @override
   void dispose() {
     _urlController.dispose();
+    _characterLinkController.dispose();
     _pasteController.dispose();
     _nameController.dispose();
     _playerController.dispose();
@@ -1097,7 +1433,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     try {
       final file = await FilePicker.pickFile(
         type: FileType.custom,
-        allowedExtensions: ['json', 'csv', 'txt'],
+        allowedExtensions: ['json', 'csv', 'txt', 'xml'],
       );
       if (file == null) return;
       final length = await file.length();
@@ -1165,6 +1501,121 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     }
   }
 
+  Future<void> _importFromAccount() async {
+    if (_loadingAccountCharacters || _importing) return;
+    setState(() {
+      _loadingAccountCharacters = true;
+      _error = null;
+    });
+    try {
+      final response = await http.get(
+        Uri.parse(
+          '${widget.apiBase}/campaigns/${widget.campaignId}/account-characters',
+        ),
+        headers: {'Authorization': 'Bearer ${widget.token}'},
+      );
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode >= 400) {
+        final message = decoded is Map ? decoded['error'] : null;
+        throw Exception(message ?? 'Não foi possível carregar sua biblioteca.');
+      }
+      if (decoded is! List) {
+        throw const FormatException('A API retornou uma biblioteca inválida.');
+      }
+      final characters = decoded
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      if (characters.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sua conta ainda não tem personagens salvos.'),
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
+      final selectedId = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: _panel,
+          title: const Text('Importar da conta HomeDice'),
+          content: SizedBox(
+            width: 440,
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: characters.length,
+              separatorBuilder: (_, _) =>
+                  const Divider(height: 1, color: _line),
+              itemBuilder: (context, index) {
+                final character = characters[index];
+                final name = character['name'] as String? ?? 'Personagem';
+                final subtitle = [
+                  character['system'] as String? ?? '',
+                  character['className'] as String? ?? '',
+                  'Nível ${character['level'] ?? 1}',
+                  if (character['parentCharacterId'] != null)
+                    'Clone · ${character['timelineCampaignName'] ?? 'outra campanha'}'
+                  else if (character['timelineCampaignName'] != null)
+                    'Linha do tempo · ${character['timelineCampaignName']}',
+                ].where((part) => part.trim().isNotEmpty).join(' · ');
+                return ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: _line,
+                    child: Icon(Icons.person_outline, color: _accent),
+                  ),
+                  title: Text(name),
+                  subtitle: Text(subtitle),
+                  onTap: () =>
+                      Navigator.pop(dialogContext, character['id'] as String),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      );
+      if (selectedId == null || !mounted) return;
+
+      setState(() => _importing = true);
+      final importResponse = await http.post(
+        Uri.parse(
+          '${widget.apiBase}/campaigns/${widget.campaignId}/characters/from-account/${Uri.encodeComponent(selectedId)}',
+        ),
+        headers: {'Authorization': 'Bearer ${widget.token}'},
+      );
+      final result = jsonDecode(importResponse.body);
+      if (importResponse.statusCode >= 400) {
+        final message = result is Map ? result['error'] : null;
+        throw Exception(message ?? 'Não foi possível importar o personagem.');
+      }
+      await widget.onImported();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Personagem importado da sua conta.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loadingAccountCharacters = false;
+          _importing = false;
+        });
+      }
+    }
+  }
+
   Future<void> _import() async {
     final source = _preview;
     if (source == null || _nameController.text.trim().isEmpty || _importing)
@@ -1183,6 +1634,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         maxHp: source.maxHp,
         fields: source.fields,
         system: source.system.isEmpty ? widget.gameSystem : source.system,
+        tokenImage: source.tokenImage,
       );
       final response = await http.post(
         Uri.parse(
@@ -1295,6 +1747,31 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
+            onPressed: _importing || _loadingAccountCharacters
+                ? null
+                : _importFromAccount,
+            icon: _loadingAccountCharacters
+                ? const SizedBox.square(
+                    dimension: 15,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.cloud_download_outlined, size: 16),
+            label: Text(
+              _loadingAccountCharacters
+                  ? 'Carregando personagens…'
+                  : 'Importar da minha conta HomeDice',
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _accent,
+              side: const BorderSide(color: Color(0xFF273044)),
+              padding: const EdgeInsets.symmetric(vertical: 11),
+            ),
+          ),
+        ),
+        const SizedBox(height: 7),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
             onPressed: () => showAddamChat(
               context,
               apiBase: widget.apiBase,
@@ -1396,7 +1873,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Cole um link compatível ou importe JSON/CSV. A ficha é organizada em seções e os campos extras são preservados.',
+          'Cole um link compatível ou importe JSON, CSV ou XML. A ficha é organizada em seções e os campos extras são preservados.',
           style: TextStyle(fontSize: 10, color: Colors.white54, height: 1.4),
         ),
         const SizedBox(height: 12),
@@ -2242,7 +2719,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
   List<GameCharacter> _characters = [];
   List<_BoardTextInfo> _boardTexts = [];
   final Set<String> _pendingBoardTextDeletionIds = {};
-  List<Offset> _fogReveals = [];
+  List<FogRevealMarker> _fogReveals = [];
+  CombatEncounterInfo? _combatEncounter;
   List<ActivityItem> _activity = [];
   List<_MapPingInfo> _pings = [];
   bool _gridActive = true;
@@ -2328,8 +2806,13 @@ class _GameRoomPageState extends State<GameRoomPage> {
       final text = raw is String ? raw : utf8.decode(raw as List<int>);
       final event = jsonDecode(text) as Map<String, dynamic>;
       final type = event['type'];
+      if (!mounted) return;
+      if (type == 'session-state-changed') {
+        unawaited(_loadSession(quiet: true));
+        return;
+      }
       final characterId = event['characterId'] as String?;
-      if (characterId == null || !mounted) return;
+      if (characterId == null) return;
       final character = _characters.cast<GameCharacter?>().firstWhere(
         (item) => item?.id == characterId,
         orElse: () => null,
@@ -2452,13 +2935,13 @@ class _GameRoomPageState extends State<GameRoomPage> {
         _fogReveals = (json['fogReveals'] as List? ?? const [])
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
-            .map(
-              (item) => Offset(
-                (item['x'] as num).toDouble(),
-                (item['y'] as num).toDouble(),
-              ),
-            )
+            .map(FogRevealMarker.fromJson)
             .toList();
+        _combatEncounter = json['combatEncounter'] is Map<String, dynamic>
+            ? CombatEncounterInfo.fromJson(
+                json['combatEncounter'] as Map<String, dynamic>,
+              )
+            : null;
         _activity = (json['activity'] as List)
             .map((item) => ActivityItem(item as Map<String, dynamic>))
             .toList();
@@ -2846,7 +3329,6 @@ class _GameRoomPageState extends State<GameRoomPage> {
               _NavigationRail(
                 compact: false,
                 selectedPage: _selectedPage,
-                isMaster: _isMaster,
                 homeDiceThemeId: _homeDiceThemeId,
                 onSelectPage: (page) => setState(() => _selectedPage = page),
               ),
@@ -2901,6 +3383,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                             characters: _characters,
                                             boardTexts: _boardTexts,
                                             fogReveals: _fogReveals,
+                                            combatEncounter: _combatEncounter,
                                             onMove: _moveCharacter,
                                             onTokenDragStateChanged:
                                                 _setActiveTokenDrag,
@@ -2930,6 +3413,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                                 widget.access.participantId,
                                             token: widget.access.token,
                                             isMaster: _isMaster,
+                                            displayName:
+                                                widget.access.displayName,
                                           ),
                                         ),
                                         SizedBox(
@@ -2952,6 +3437,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                             characters: _characters,
                                             boardTexts: _boardTexts,
                                             fogReveals: _fogReveals,
+                                            combatEncounter: _combatEncounter,
                                             onMove: _moveCharacter,
                                             onTokenDragStateChanged:
                                                 _setActiveTokenDrag,
@@ -2981,6 +3467,8 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                                 widget.access.participantId,
                                             token: widget.access.token,
                                             isMaster: _isMaster,
+                                            displayName:
+                                                widget.access.displayName,
                                           ),
                                         ),
                                         if (showSidePanel)
@@ -3034,15 +3522,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                 gameSystem: _gameSystem,
                               ),
                             ),
-                            SizedBox.expand(
-                              child: _isMaster
-                                  ? MapEditorScreen(
-                                      apiBase: _api,
-                                      campaignId: widget.access.campaignId,
-                                      token: widget.access.token,
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
+                            const SizedBox.shrink(),
                             SizedBox.expand(
                               child: HomeDiceSettingsView(
                                 selectedThemeId: _homeDiceThemeId,
@@ -3067,7 +3547,6 @@ class _GameRoomPageState extends State<GameRoomPage> {
                   if (compact)
                     _MobileNavigationBar(
                       selectedPage: _selectedPage,
-                      isMaster: _isMaster,
                       onSelectPage: (page) =>
                           setState(() => _selectedPage = page),
                     )
@@ -3087,13 +3566,11 @@ class _NavigationRail extends StatelessWidget {
   const _NavigationRail({
     required this.compact,
     required this.selectedPage,
-    required this.isMaster,
     required this.homeDiceThemeId,
     required this.onSelectPage,
   });
   final bool compact;
   final String selectedPage;
-  final bool isMaster;
   final int homeDiceThemeId;
   final ValueChanged<String> onSelectPage;
 
@@ -3169,14 +3646,6 @@ class _NavigationRail extends StatelessWidget {
             compact: compact,
             onTap: () => onSelectPage('pdf'),
           ),
-          if (isMaster)
-            _NavItem(
-              icon: Icons.map_outlined,
-              label: 'Criador de mapas',
-              active: selectedPage == 'mapEditor',
-              compact: compact,
-              onTap: () => onSelectPage('mapEditor'),
-            ),
           _NavItem(
             icon: Icons.library_music_outlined,
             label: 'Músicas',
@@ -3429,17 +3898,14 @@ class _NavItem extends StatelessWidget {
 class _MobileNavigationBar extends StatelessWidget {
   const _MobileNavigationBar({
     required this.selectedPage,
-    required this.isMaster,
     required this.onSelectPage,
   });
 
   final String selectedPage;
-  final bool isMaster;
   final ValueChanged<String> onSelectPage;
 
   void _showMore(BuildContext context) {
     final items = <(String, String, IconData)>[
-      if (isMaster) ('mapEditor', 'Criador de mapas', Icons.map_outlined),
       ('settings', 'Configurações', Icons.settings_outlined),
     ];
     showModalBottomSheet<void>(
@@ -3467,8 +3933,7 @@ class _MobileNavigationBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final moreSelected =
-        selectedPage == 'settings' || selectedPage == 'mapEditor';
+    final moreSelected = selectedPage == 'settings';
 
     Widget item(IconData icon, String label, String page) => Expanded(
       child: Semantics(
@@ -4730,6 +5195,7 @@ class _Board extends StatefulWidget {
     required this.characters,
     required this.boardTexts,
     required this.fogReveals,
+    required this.combatEncounter,
     required this.onMove,
     required this.onTokenDragStateChanged,
     required this.onBoardTextInteractionChanged,
@@ -4751,11 +5217,13 @@ class _Board extends StatefulWidget {
     required this.participantId,
     required this.token,
     required this.isMaster,
+    required this.displayName,
   });
 
   final List<GameCharacter> characters;
   final List<_BoardTextInfo> boardTexts;
-  final List<Offset> fogReveals;
+  final List<FogRevealMarker> fogReveals;
+  final CombatEncounterInfo? combatEncounter;
   final _CharacterMove onMove;
   final ValueChanged<String?> onTokenDragStateChanged;
   final ValueChanged<String?> onBoardTextInteractionChanged;
@@ -4774,6 +5242,7 @@ class _Board extends StatefulWidget {
   final Future<void> Function(bool, int) onGridSettingsChanged;
   final Future<void> Function() onRefreshSession;
   final String apiBase, campaignId, participantId, token;
+  final String displayName;
   final bool isMaster;
 
   @override
@@ -4853,6 +5322,7 @@ class _BoardState extends State<_Board> {
   String? _hoveredCharacterId;
   String? _draggingCharacterId;
   bool _addingBoardText = false;
+  String? _fogBrushMode;
   bool _penPressed = false;
   final ValueNotifier<Offset?> _penCursorPosition = ValueNotifier(null);
   final AudioPlayer _penClickPlayer = AudioPlayer();
@@ -5631,14 +6101,23 @@ class _BoardState extends State<_Board> {
     double height,
   ) {
     final diameter = (element.kind == 'tile' ? 64 : 58) * element.scale;
+    final worldWidth =
+        _publishedProject?.worldWidth ?? MapEditorProject.defaultWorldWidth;
+    final worldHeight =
+        _publishedProject?.worldHeight ?? MapEditorProject.defaultWorldHeight;
+    final mapPoint = MapEditorCoordinateTransform(
+      worldWidth: worldWidth,
+      worldHeight: worldHeight,
+      canvasSize: Size(width, height),
+    ).worldToCanvas(Offset(element.x, element.y));
     final isImageAsset =
         (element.kind == 'asset' || element.kind == 'tile') &&
         element.assetId != null;
     if ((element.kind == 'tile' || element.kind == 'asset') &&
         isBuiltinAsset(element.assetId)) {
       return Positioned(
-        left: width * element.x - diameter / 2,
-        top: height * element.y - diameter / 2,
+        left: mapPoint.dx - diameter / 2,
+        top: mapPoint.dy - diameter / 2,
         child: IgnorePointer(
           child: Transform.rotate(
             angle: element.rotation * 3.141592653589793 / 180,
@@ -5709,8 +6188,8 @@ class _BoardState extends State<_Board> {
     }
 
     return Positioned(
-      left: width * element.x - diameter / 2,
-      top: height * element.y - diameter / 2,
+      left: mapPoint.dx - diameter / 2,
+      top: mapPoint.dy - diameter / 2,
       child: GestureDetector(
         onTap: element.kind == 'door' || element.kind == 'light'
             ? () => _interactWithMapElement(element)
@@ -5760,9 +6239,18 @@ class _BoardState extends State<_Board> {
     double height,
   ) {
     final diameter = (width < height ? width : height) * 1.2 * element.scale;
+    final worldWidth =
+        _publishedProject?.worldWidth ?? MapEditorProject.defaultWorldWidth;
+    final worldHeight =
+        _publishedProject?.worldHeight ?? MapEditorProject.defaultWorldHeight;
+    final mapPoint = MapEditorCoordinateTransform(
+      worldWidth: worldWidth,
+      worldHeight: worldHeight,
+      canvasSize: Size(width, height),
+    ).worldToCanvas(Offset(element.x, element.y));
     return Positioned(
-      left: width * element.x - diameter / 2,
-      top: height * element.y - diameter / 2,
+      left: mapPoint.dx - diameter / 2,
+      top: mapPoint.dy - diameter / 2,
       child: IgnorePointer(
         child: Container(
           width: diameter,
@@ -5898,8 +6386,8 @@ class _BoardState extends State<_Board> {
     }
   }
 
-  Future<void> _useScenario(String id) async {
-    if (!widget.isMaster) return;
+  Future<bool> _useScenario(String id) async {
+    if (!widget.isMaster) return false;
     try {
       final response = await http.post(
         Uri.parse(
@@ -5922,6 +6410,7 @@ class _BoardState extends State<_Board> {
       });
       await _loadMap(quiet: true);
       await widget.onRefreshSession();
+      return true;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -5930,6 +6419,7 @@ class _BoardState extends State<_Board> {
           ),
         );
       }
+      return false;
     }
   }
 
@@ -7526,8 +8016,143 @@ class _BoardState extends State<_Board> {
     _addingBoardText = !_addingBoardText;
     _orbitalCharacterId = null;
     _resizingBoardTextId = null;
+    _fogBrushMode = null;
     if (!_addingBoardText) _penCursorPosition.value = null;
   });
+
+  void _setFogBrush(String mode) => setState(() {
+    _fogBrushMode = _fogBrushMode == mode ? null : mode;
+    _addingBoardText = false;
+    _penCursorPosition.value = null;
+    _orbitalCharacterId = null;
+  });
+
+  Future<void> _paintFogAt(Offset position) async {
+    final mode = _fogBrushMode;
+    final width = _mapSize.width;
+    final height = _mapSize.height;
+    if (!widget.isMaster || mode == null || width <= 0 || height <= 0) return;
+
+    final x =
+        (width / 2 + (position.dx - _mapOffset.dx - width / 2) / _mapZoom) /
+        width *
+        100;
+    final y =
+        (height / 2 + (position.dy - _mapOffset.dy - height / 2) / _mapZoom) /
+        height *
+        100;
+    try {
+      final response = await http.post(
+        Uri.parse(
+          '${widget.apiBase}/campaigns/${widget.campaignId}/fog/reveals',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${widget.token}',
+        },
+        body: jsonEncode({
+          'sceneId': _currentSceneId,
+          'x': x.clamp(0, 100),
+          'y': y.clamp(0, 100),
+          'isRevealed': mode == 'reveal',
+        }),
+      );
+      if (response.statusCode >= 400) {
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(body['error'] ?? 'Não consegui atualizar a fog.');
+      }
+      await widget.onRefreshSession();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<CombatEncounterInfo?> _requestCombat(
+    String action, {
+    required String method,
+    Map<String, Object?>? body,
+  }) async {
+    final request = http.Request(
+      method,
+      Uri.parse(
+        '${widget.apiBase}/campaigns/${widget.campaignId}/combat'
+        '${action.isEmpty ? '' : '/$action'}',
+      ),
+    )..headers['Authorization'] = 'Bearer ${widget.token}';
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+
+    try {
+      final response = await http.Response.fromStream(
+        await request.send().timeout(const Duration(seconds: 8)),
+      );
+      if (response.statusCode >= 400) {
+        final result = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(
+          result['error'] ?? 'Não foi possível atualizar o combate.',
+        );
+      }
+      final encounter = response.statusCode == 204 || response.body.isEmpty
+          ? null
+          : CombatEncounterInfo.fromJson(
+              jsonDecode(response.body) as Map<String, dynamic>,
+            );
+      await widget.onRefreshSession();
+      return encounter;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _openCombatTracker() async {
+    final sceneId = _currentSceneId;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => _CombatTrackerDialog(
+        characters: widget.characters,
+        encounter: widget.combatEncounter,
+        sceneId: sceneId,
+        isMaster: widget.isMaster,
+        onStart: (combatants) => _requestCombat(
+          'start',
+          method: 'POST',
+          body: {
+            'sceneId': sceneId,
+            'combatants': combatants
+                .map(
+                  (item) => {
+                    'characterId': item.characterId,
+                    'initiative': item.initiative,
+                  },
+                )
+                .toList(),
+          },
+        ),
+        onNext: () => _requestCombat('next', method: 'POST'),
+        onSetInitiative: (characterId, initiative) => _requestCombat(
+          'initiative',
+          method: 'PUT',
+          body: {'characterId': characterId, 'initiative': initiative},
+        ),
+        onEnd: () => _requestCombat('', method: 'DELETE'),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -7641,6 +8266,25 @@ class _BoardState extends State<_Board> {
                 }
               }
               final activeScenario = _scenarioLibrary?.activeScenario;
+              final ownCharacterReveals = widget.isMaster
+                  ? <FogRevealMarker>[]
+                  : widget.characters
+                        .where(
+                          (character) =>
+                              character.isVisibleInScene(sceneId) &&
+                              character.player.toLowerCase() ==
+                                  widget.displayName.toLowerCase(),
+                        )
+                        .map(
+                          (character) => FogRevealMarker(
+                            participantId: widget.participantId,
+                            sceneId: sceneId,
+                            x: character.xForScene(sceneId),
+                            y: character.yForScene(sceneId),
+                            isRevealed: true,
+                          ),
+                        )
+                        .toList(growable: false);
               final backgroundAssetId =
                   activeScenario?.assetId ??
                   _publishedProject?.backgroundAssetId;
@@ -7655,6 +8299,10 @@ class _BoardState extends State<_Board> {
                 },
                 key: _mapViewportKey,
                 onPointerDown: (event) {
+                  if (_fogBrushMode != null &&
+                      (event.buttons & kPrimaryMouseButton) != 0) {
+                    unawaited(_paintFogAt(event.localPosition));
+                  }
                   final selected = orbitalCharacter;
                   if (selected != null &&
                       !_isInsideOrbitMenu(
@@ -7701,6 +8349,8 @@ class _BoardState extends State<_Board> {
                   child: MouseRegion(
                     cursor: _addingBoardText
                         ? SystemMouseCursors.none
+                        : _fogBrushMode != null
+                        ? SystemMouseCursors.precise
                         : SystemMouseCursors.basic,
                     onHover: _addingBoardText
                         ? (event) =>
@@ -7725,7 +8375,10 @@ class _BoardState extends State<_Board> {
                                     setState(() => _orbitalCharacterId = null);
                                 },
                                 onPanUpdate: (details) {
-                                  if (!_addingBoardText) _panMap(details.delta);
+                                  if (!_addingBoardText &&
+                                      _fogBrushMode == null) {
+                                    _panMap(details.delta);
+                                  }
                                 },
                                 onDoubleTapDown: (details) =>
                                     _doubleTapPosition = details.localPosition,
@@ -7831,6 +8484,16 @@ class _BoardState extends State<_Board> {
                                                 roads:
                                                     _publishedProject?.roads ??
                                                     const [],
+                                                worldWidth:
+                                                    _publishedProject
+                                                        ?.worldWidth ??
+                                                    MapEditorProject
+                                                        .defaultWorldWidth,
+                                                worldHeight:
+                                                    _publishedProject
+                                                        ?.worldHeight ??
+                                                    MapEditorProject
+                                                        .defaultWorldHeight,
                                               ),
                                             ),
                                           ),
@@ -7907,24 +8570,6 @@ class _BoardState extends State<_Board> {
                                                   h,
                                                 ),
                                               ),
-                                          if (_publishedProject?.fogEnabled ==
-                                                  true &&
-                                              !widget.isMaster)
-                                            Positioned.fill(
-                                              child: IgnorePointer(
-                                                child: CustomPaint(
-                                                  painter: _FogPainter(
-                                                    revealPoints:
-                                                        widget.fogReveals,
-                                                    opacity: _publishedProject!
-                                                        .fogOpacity,
-                                                    visionRadius:
-                                                        _publishedProject!
-                                                            .visionRadius,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
                                         ],
                                       ),
                                     ),
@@ -7987,6 +8632,7 @@ class _BoardState extends State<_Board> {
                                             _orbitalCharacterId = character.id,
                                       ),
                                       onPanStart: (_) {
+                                        if (_fogBrushMode != null) return;
                                         widget.onTokenDragStateChanged(
                                           character.id,
                                         );
@@ -7997,6 +8643,7 @@ class _BoardState extends State<_Board> {
                                         });
                                       },
                                       onPanUpdate: (details) {
+                                        if (_fogBrushMode != null) return;
                                         final mapDelta =
                                             BoardViewport.tokenDeltaFromScreen(
                                               details.delta,
@@ -8016,6 +8663,7 @@ class _BoardState extends State<_Board> {
                                         });
                                       },
                                       onPanEnd: (_) {
+                                        if (_fogBrushMode != null) return;
                                         unawaited(
                                           widget
                                               .onMove(
@@ -8036,6 +8684,7 @@ class _BoardState extends State<_Board> {
                                         );
                                       },
                                       onPanCancel: () {
+                                        if (_fogBrushMode != null) return;
                                         unawaited(
                                           widget
                                               .onMove(
@@ -8060,15 +8709,51 @@ class _BoardState extends State<_Board> {
                                           scale: tokenScale,
                                           duration: animationDuration,
                                           curve: Curves.easeInOutCubic,
-                                          child: _MapToken(
-                                            character: character,
-                                            rotation: character.tokenRotation,
-                                            scale: 1,
-                                            showName:
-                                                _hoveredCharacterId ==
-                                                    character.id ||
-                                                _draggingCharacterId ==
-                                                    character.id,
+                                          child: SizedBox(
+                                            width: 46,
+                                            height: 46,
+                                            child: Stack(
+                                              alignment: Alignment.center,
+                                              children: [
+                                                if (widget
+                                                            .combatEncounter
+                                                            ?.sceneId ==
+                                                        sceneId &&
+                                                    widget
+                                                            .combatEncounter
+                                                            ?.activeCharacterId ==
+                                                        character.id)
+                                                  Container(
+                                                    decoration: BoxDecoration(
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(
+                                                        color: _accent,
+                                                        width: 2,
+                                                      ),
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: _accent
+                                                              .withValues(
+                                                                alpha: .65,
+                                                              ),
+                                                          blurRadius: 12,
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                _MapToken(
+                                                  character: character,
+                                                  rotation:
+                                                      character.tokenRotation,
+                                                  scale: 1,
+                                                  showName:
+                                                      _hoveredCharacterId ==
+                                                          character.id ||
+                                                      _draggingCharacterId ==
+                                                          character.id,
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -8076,6 +8761,29 @@ class _BoardState extends State<_Board> {
                                   ),
                                 );
                               }),
+                          if (_publishedProject?.fogEnabled == true &&
+                              !widget.isMaster)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: Transform.translate(
+                                  offset: _mapOffset,
+                                  child: Transform.scale(
+                                    scale: _mapZoom,
+                                    alignment: Alignment.center,
+                                    child: AnimatedFogOverlay(
+                                      reveals: [
+                                        ...ownCharacterReveals,
+                                        ...widget.fogReveals,
+                                      ],
+                                      sceneId: sceneId,
+                                      opacity: _publishedProject!.fogOpacity,
+                                      visionRadius:
+                                          _publishedProject!.visionRadius,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ...widget.pings.map(
                             (ping) => _buildPingMarker(ping, w, h),
                           ),
@@ -8228,6 +8936,19 @@ class _BoardState extends State<_Board> {
                                             child: Column(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
+                                                _toolbeltButton(
+                                                  Icons.sports_martial_arts,
+                                                  widget.combatEncounter == null
+                                                      ? 'Iniciativa e combate'
+                                                      : 'Combate · rodada ${widget.combatEncounter!.round}',
+                                                  () => unawaited(
+                                                    _openCombatTracker(),
+                                                  ),
+                                                  active:
+                                                      widget.combatEncounter !=
+                                                      null,
+                                                ),
+                                                const SizedBox(height: 6),
                                                 if (widget.isMaster) ...[
                                                   _toolbeltButton(
                                                     Icons.groups_2_outlined,
@@ -8235,6 +8956,25 @@ class _BoardState extends State<_Board> {
                                                     () => unawaited(
                                                       _showSceneTokenRoster(),
                                                     ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  _toolbeltButton(
+                                                    Icons.visibility_outlined,
+                                                    'Revelar área da fog',
+                                                    () =>
+                                                        _setFogBrush('reveal'),
+                                                    active:
+                                                        _fogBrushMode ==
+                                                        'reveal',
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  _toolbeltButton(
+                                                    Icons
+                                                        .visibility_off_outlined,
+                                                    'Cobrir área com fog',
+                                                    () => _setFogBrush('hide'),
+                                                    active:
+                                                        _fogBrushMode == 'hide',
                                                   ),
                                                   const SizedBox(height: 6),
                                                 ],
@@ -8329,6 +9069,377 @@ class _BoardState extends State<_Board> {
         ),
       ],
     ),
+  );
+}
+
+class _CombatTrackerDialog extends StatefulWidget {
+  const _CombatTrackerDialog({
+    required this.characters,
+    required this.encounter,
+    required this.sceneId,
+    required this.isMaster,
+    required this.onStart,
+    required this.onNext,
+    required this.onSetInitiative,
+    required this.onEnd,
+  });
+
+  final List<GameCharacter> characters;
+  final CombatEncounterInfo? encounter;
+  final String sceneId;
+  final bool isMaster;
+  final Future<CombatEncounterInfo?> Function(List<CombatantInfo>) onStart;
+  final Future<CombatEncounterInfo?> Function() onNext;
+  final Future<CombatEncounterInfo?> Function(String, int) onSetInitiative;
+  final Future<CombatEncounterInfo?> Function() onEnd;
+
+  @override
+  State<_CombatTrackerDialog> createState() => _CombatTrackerDialogState();
+}
+
+class _CombatTrackerDialogState extends State<_CombatTrackerDialog> {
+  late final Map<String, TextEditingController> _initiativeControllers;
+  final Set<String> _selectedCharacterIds = {};
+  late CombatEncounterInfo? _encounter;
+  bool _busy = false;
+
+  List<GameCharacter> get _sceneCharacters => widget.characters
+      .where((character) => character.isVisibleInScene(widget.sceneId))
+      .toList(growable: false);
+
+  @override
+  void initState() {
+    super.initState();
+    _encounter = widget.encounter;
+    _initiativeControllers = {
+      for (final character in widget.characters)
+        character.id: TextEditingController(
+          text: _initialInitiative(character).toString(),
+        ),
+    };
+    _selectedCharacterIds.addAll(
+      _sceneCharacters.map((character) => character.id),
+    );
+  }
+
+  int _initialInitiative(GameCharacter character) {
+    for (final entry in character.sheetFields.entries) {
+      if (entry.key.toLowerCase().contains('initiative')) {
+        return int.tryParse(entry.value.trim()) ?? 0;
+      }
+    }
+    return 0;
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _initiativeControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _startCombat() async {
+    final combatants = <CombatantInfo>[];
+    for (final character in _sceneCharacters) {
+      if (!_selectedCharacterIds.contains(character.id)) continue;
+      final initiative = int.tryParse(
+        _initiativeControllers[character.id]!.text.trim(),
+      );
+      if (initiative == null || initiative < -1000 || initiative > 1000) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Informe iniciativas entre -1000 e 1000.'),
+          ),
+        );
+        return;
+      }
+      combatants.add(
+        CombatantInfo(characterId: character.id, initiative: initiative),
+      );
+    }
+    if (combatants.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecione ao menos um combatente.')),
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await widget.onStart(combatants);
+      if (mounted && result != null) setState(() => _encounter = result);
+    } catch (_) {
+      // The board already presents the API error.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _advanceTurn() async {
+    setState(() => _busy = true);
+    try {
+      final result = await widget.onNext();
+      if (mounted && result != null) setState(() => _encounter = result);
+    } catch (_) {
+      // The board already presents the API error.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _editInitiative(CombatantInfo combatant, String name) async {
+    final controller = TextEditingController(
+      text: combatant.initiative.toString(),
+    );
+    final value = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Iniciativa · $name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(signed: true),
+          decoration: const InputDecoration(labelText: 'Valor'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = int.tryParse(controller.text.trim());
+              if (parsed != null && parsed >= -1000 && parsed <= 1000) {
+                Navigator.pop(context, parsed);
+              }
+            },
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final result = await widget.onSetInitiative(combatant.characterId, value);
+      if (mounted && result != null) setState(() => _encounter = result);
+    } catch (_) {
+      // The board already presents the API error.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _endCombat() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onEnd();
+      if (mounted) setState(() => _encounter = null);
+    } catch (_) {
+      // The board already presents the API error.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final encounter = _encounter;
+    final screen = MediaQuery.sizeOf(context);
+    final charactersById = {
+      for (final character in widget.characters) character.id: character,
+    };
+    final activeId = encounter?.activeCharacterId;
+    return AlertDialog(
+      backgroundColor: _panel,
+      title: Row(
+        children: [
+          const Icon(Icons.sports_martial_arts, color: _accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              encounter == null
+                  ? 'Iniciativa · ${_currentSceneLabel()}'
+                  : 'Combate · Rodada ${encounter.round}',
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: (screen.width - 64).clamp(0, 480).toDouble(),
+        height: (screen.height * .58).clamp(160, 500).toDouble(),
+        child: encounter == null
+            ? _buildStartRoster()
+            : _buildCombatRoster(encounter, charactersById, activeId),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Fechar'),
+        ),
+        if (widget.isMaster && encounter == null)
+          FilledButton.icon(
+            onPressed: _busy || _sceneCharacters.isEmpty ? null : _startCombat,
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Iniciar combate'),
+          ),
+        if (widget.isMaster && encounter != null) ...[
+          TextButton.icon(
+            onPressed: _busy ? null : _endCombat,
+            icon: const Icon(Icons.stop_circle_outlined),
+            label: const Text('Encerrar'),
+          ),
+          FilledButton.icon(
+            onPressed: _busy ? null : _advanceTurn,
+            icon: const Icon(Icons.skip_next),
+            label: const Text('Próximo turno'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  String _currentSceneLabel() =>
+      _sceneCharacters.isEmpty ? 'sem combatentes' : 'cena atual';
+
+  Widget _buildStartRoster() {
+    final characters = _sceneCharacters;
+    if (characters.isEmpty) {
+      return const Center(
+        child: Text(
+          'Não há tokens visíveis nesta cena para iniciar o combate.',
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+    if (!widget.isMaster) {
+      return const Center(
+        child: Text(
+          'O mestre ainda não iniciou um combate nesta cena.',
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Selecione os combatentes e informe a iniciativa. Empates mantêm a ordem selecionada.',
+          style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: ListView.builder(
+            itemCount: characters.length,
+            itemBuilder: (context, index) {
+              final character = characters[index];
+              return Row(
+                children: [
+                  Checkbox(
+                    value: _selectedCharacterIds.contains(character.id),
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() {
+                            if (value == true) {
+                              _selectedCharacterIds.add(character.id);
+                            } else {
+                              _selectedCharacterIds.remove(character.id);
+                            }
+                          }),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          character.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          '${character.className} · ${character.player}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.white54,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 76,
+                    child: TextField(
+                      controller: _initiativeControllers[character.id],
+                      enabled:
+                          _selectedCharacterIds.contains(character.id) &&
+                          !_busy,
+                      textAlign: TextAlign.center,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Iniciativa',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCombatRoster(
+    CombatEncounterInfo encounter,
+    Map<String, GameCharacter> charactersById,
+    String? activeId,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'Ativo: ${charactersById[activeId]?.name ?? '—'}',
+        style: const TextStyle(color: _accent, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 8),
+      Expanded(
+        child: ListView.builder(
+          itemCount: encounter.combatants.length,
+          itemBuilder: (context, index) {
+            final combatant = encounter.combatants[index];
+            final character = charactersById[combatant.characterId];
+            final isActive = combatant.characterId == activeId;
+            return ListTile(
+              dense: true,
+              selected: isActive,
+              selectedTileColor: _accent.withValues(alpha: .12),
+              leading: CircleAvatar(
+                radius: 15,
+                backgroundColor: isActive ? _accent : const Color(0xFF252B3A),
+                child: Text('${index + 1}'),
+              ),
+              title: Text(character?.name ?? 'Personagem removido'),
+              subtitle: Text('Iniciativa ${combatant.initiative}'),
+              trailing: widget.isMaster && character != null
+                  ? IconButton(
+                      tooltip: 'Editar iniciativa',
+                      onPressed: _busy
+                          ? null
+                          : () => _editInitiative(combatant, character.name),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    )
+                  : null,
+            );
+          },
+        ),
+      ),
+    ],
   );
 }
 
@@ -8644,7 +9755,7 @@ class _ScenarioLibraryDialog extends StatefulWidget {
   final int columns;
   final int rows;
   final Future<MapScenario?> Function() onImport;
-  final Future<void> Function(String) onUse;
+  final Future<bool> Function(String) onUse;
   final Future<void> Function(String) onDelete;
 
   @override
@@ -8669,7 +9780,25 @@ class _ScenarioLibraryDialogState extends State<_ScenarioLibraryDialog> {
     try {
       final scenario = await widget.onImport();
       if (scenario != null && mounted) {
-        setState(() => _scenarios = [scenario, ..._scenarios]);
+        final activated = await widget.onUse(scenario.id);
+        if (mounted) {
+          setState(() {
+            _scenarios = [
+              scenario,
+              ..._scenarios.where((item) => item.id != scenario.id),
+            ];
+            if (activated) _activeScenarioId = scenario.id;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                activated
+                    ? 'Cenário importado e aplicado ao tabuleiro.'
+                    : 'Cenário importado para a biblioteca.',
+              ),
+            ),
+          );
+        }
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -8680,8 +9809,8 @@ class _ScenarioLibraryDialogState extends State<_ScenarioLibraryDialog> {
     if (_busy || !widget.isMaster) return;
     setState(() => _busy = true);
     try {
-      await widget.onUse(scenario.id);
-      if (mounted) setState(() => _activeScenarioId = scenario.id);
+      final activated = await widget.onUse(scenario.id);
+      if (mounted && activated) setState(() => _activeScenarioId = scenario.id);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -8987,14 +10116,23 @@ class _MapPainter extends CustomPainter {
     this.showGrid = true,
     this.cellSize = 34,
     this.roads = const [],
+    required this.worldWidth,
+    required this.worldHeight,
   });
   final bool showPath;
   final bool showGrid;
   final int cellSize;
   final List<MapEditorRoad> roads;
+  final double worldWidth;
+  final double worldHeight;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final transform = MapEditorCoordinateTransform(
+      worldWidth: worldWidth,
+      worldHeight: worldHeight,
+      canvasSize: size,
+    );
     if (showGrid) {
       final grid = Paint()
         ..color = const Color(0x16D2D4B2)
@@ -9060,13 +10198,13 @@ class _MapPainter extends CustomPainter {
 
     for (final road in roads) {
       if (road.points.length < 2) continue;
-      final path = Path()
-        ..moveTo(
-          road.points.first.x * size.width,
-          road.points.first.y * size.height,
-        );
+      final start = transform.worldToCanvas(
+        Offset(road.points.first.x, road.points.first.y),
+      );
+      final path = Path()..moveTo(start.dx, start.dy);
       for (final point in road.points.skip(1)) {
-        path.lineTo(point.x * size.width, point.y * size.height);
+        final canvasPoint = transform.worldToCanvas(Offset(point.x, point.y));
+        path.lineTo(canvasPoint.dx, canvasPoint.dy);
       }
       final color = Color(int.parse(road.color.replaceFirst('#', '0xFF')));
       final roadPaint = Paint()
@@ -9085,41 +10223,9 @@ class _MapPainter extends CustomPainter {
       oldDelegate.showPath != showPath ||
       oldDelegate.showGrid != showGrid ||
       oldDelegate.cellSize != cellSize ||
-      oldDelegate.roads != roads;
-}
-
-class _FogPainter extends CustomPainter {
-  const _FogPainter({
-    required this.revealPoints,
-    required this.opacity,
-    required this.visionRadius,
-  });
-  final List<Offset> revealPoints;
-  final double opacity;
-  final double visionRadius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
-    canvas.saveLayer(bounds, Paint());
-    canvas.drawRect(bounds, Paint()..color = Color.fromRGBO(5, 7, 6, opacity));
-    final clear = Paint()..blendMode = BlendMode.clear;
-    final radius = size.shortestSide * visionRadius;
-    for (final point in revealPoints) {
-      canvas.drawCircle(
-        Offset(size.width * point.dx / 100, size.height * point.dy / 100),
-        radius,
-        clear,
-      );
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _FogPainter oldDelegate) =>
-      oldDelegate.revealPoints != revealPoints ||
-      oldDelegate.opacity != opacity ||
-      oldDelegate.visionRadius != visionRadius;
+      oldDelegate.roads != roads ||
+      oldDelegate.worldWidth != worldWidth ||
+      oldDelegate.worldHeight != worldHeight;
 }
 
 class _MapDecoration extends StatelessWidget {

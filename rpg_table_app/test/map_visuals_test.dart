@@ -30,4 +30,32 @@ void main() {
     expect(isBuiltinAsset('builtin:rpgTile039.png'), isTrue);
     expect(isBuiltinAsset(null), isFalse);
   });
+
+  testWidgets('respeita reduzir movimento nos efeitos de água e folhagem', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: const Column(
+            children: [
+              MapBuiltinVisual(
+                assetId: 'builtin:rpgTile013.png',
+                size: 48,
+                tile: true,
+              ),
+              MapBuiltinVisual(
+                assetId: 'builtin:props/kenney_tree_green.png',
+                size: 48,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -20,8 +20,8 @@ Requisitos: Flutter 3.50.2 ou superior, .NET SDK 10 e `curl`. Na raiz do projeto
 
 - No Render, crie um **Web Service** usando **Docker**, com o diretório raiz do repositório. O `Dockerfile` publica somente a API; não use os comandos Node/Yarn sugeridos automaticamente.
 - Configure `Cors__AllowedOrigins__0` com a URL HTTPS do site Netlify e `Addam__Enabled=false`.
-- A API escuta na porta `10000`. Para manter contas e campanhas entre reinícios, conecte um disco persistente em `/app/App_Data`; sem disco, o plano Free perde os arquivos ao reiniciar.
-- O `netlify.toml` configura o build Flutter e a pasta publicada. Nas variáveis do site Netlify, defina `API_BASE_URL` com a URL da API Render terminada em `/api`, por exemplo `https://homedice-api.onrender.com/api`.
+- A API escuta na porta `10000`. Para manter contas, personagens da conta e campanhas entre reinícios, conecte um disco persistente em `/app/App_Data`; sem disco, o plano Free perde os arquivos ao reiniciar.
+- O `netlify.toml` configura o build Flutter e a pasta publicada. Nas variáveis do site Netlify, defina `API_BASE_URL` com a URL HTTPS **ativa** da API terminada em `/api`. `https://homedice-api.onrender.com/api` é apenas um exemplo de formato: confirme o endereço real do serviço no Render e que `/health` responde antes de configurá-lo.
 
 ## Campanhas e acesso
 
@@ -34,10 +34,14 @@ Requisitos: Flutter 3.50.2 ou superior, .NET SDK 10 e `curl`. Na raiz do projeto
 
 ## Funcionalidades
 
-- Fichas de Ordem Paranormal, D&D 5e e sistemas configurados no Sindicato; criação/edição de personagens, NPCs e criaturas e importação JSON/CSV/C.R.I.S.
+- Fichas de Ordem Paranormal, D&D 5e e sistemas configurados no Sindicato; criação/edição de personagens, NPCs e criaturas e importação genérica JSON/CSV/XML, além de link público do C.R.I.S.
+- Biblioteca de personagens vinculada à conta HomeDice; o criador independente salva na conta e permite importar a ficha em campanhas.
+- Fichas importadas da conta ficam vinculadas à origem: edições e PV na campanha sincronizam de volta. Ao levar o personagem para outra campanha, é criada uma cópia de linha do tempo; posição e visibilidade do token continuam por campanha.
 - Fichas acessadas com clique direito ou toque prolongado no token. Jogadores veem a própria ficha e as que o mestre autorizar.
 - Token com recorte manual e remoção simples de fundo branco/preto.
 - Criador de mapas do mestre com móveis, rotação, tamanho, publicação e fog of war. A visão revelada acompanha e persiste por jogador.
+- Fog of war com fumaça animada, revelação manual pelo mestre e áreas persistidas separadamente por jogador e cenário.
+- Rastreador de combate no tabuleiro: iniciativa ordenada, rodada, turno ativo, ajuste manual e estado persistido da campanha.
 - Música por campanha, com controles exclusivos do mestre, e voz P2P autenticada com ticket temporário.
 - Cada jogador tem um caderno privado com autosave, tags e temas de fantasia, investigação e sci-fi. O Mestre cria handouts em rascunho, entrega para jogadores específicos ou para toda a mesa e escolhe se serão somente leitura ou editáveis.
 - O Editor PDF continua disponível para o Mestre preparar e entregar PDFs estilizados; os jogadores podem baixar as cópias recebidas. A gaveta de documentos inclui notificações ao vivo por WebSocket.
@@ -54,6 +58,8 @@ O mestre também pode alternar **Grade Ativa/Grade Desativada** para todos; isso
 
 O cinto de ferramentas no canto do tabuleiro abre as **Configurações de Grid** e a biblioteca de **Cenários**. Cenários importados preservam a imagem inteira, nome e resolução de célula; selecionar um cenário o centraliza no tabuleiro sem mover os tokens.
 
+O mestre abre **Iniciativa e combate** no cinto de ferramentas para selecionar os tokens visíveis da cena, informar iniciativas, avançar os turnos e encerrar o combate. Os jogadores veem a ordem e o token ativo. Para editar a fog, use **Revelar área da fog** ou **Cobrir área com fog** e clique nos pontos do mapa.
+
 ## API
 
 As rotas por campanha usam `/api/campaigns/{id}/...` e exigem o token da campanha. As rotas de demonstração abaixo continuam disponíveis para testes locais.
@@ -68,6 +74,11 @@ As rotas por campanha usam `/api/campaigns/{id}/...` e exigem o token da campanh
 - `POST /api/session/demo/characters/import` — importar a ficha mapeada pelo assistente de importação.
 - `GET /api/session/demo/characters/import/cris-preview?url={link}` — pré-visualizar uma ficha pública do C.R.I.S. pelo link.
 - `POST /api/session/demo/roll` — rolar dados. Exemplo: `{"notation":"d20+3","playerName":"Mestre"}`.
+- `POST /api/campaigns/{id}/combat/start` — mestre inicia combate com `{"sceneId":"scenario:ID","combatants":[{"characterId":"ID","initiative":15}]}`.
+- `POST /api/campaigns/{id}/combat/next` — mestre avança para o próximo combatente e rodada.
+- `PUT /api/campaigns/{id}/combat/initiative` — mestre ajusta iniciativa com `{"characterId":"ID","initiative":18}`.
+- `DELETE /api/campaigns/{id}/combat` — mestre encerra o combate.
+- `POST /api/campaigns/{id}/fog/reveals` — mestre revela/oculta um ponto para todos os jogadores; recebe `sceneId`, `x`, `y` e `isRevealed`.
 - `GET /api/music` — biblioteca de MP3 da sessão.
 - `POST /api/music/upload` — envia um MP3 (multipart `file`, até 50 MB).
 - `GET /api/music/{id}/file` — áudio com suporte a streaming e seek.

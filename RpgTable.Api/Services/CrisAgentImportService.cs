@@ -7,6 +7,7 @@ namespace RpgTable.Api.Services;
 
 public sealed class CrisAgentImportService(HttpClient client)
 {
+    private const int MaxSheetFields = 1_000;
     private const string SiteHost = "crisordemparanormal.com";
     private const string ProjectId = "cris-ordem-paranormal";
     private static readonly Regex AgentPath = new(@"^/agente/(?<id>[A-Za-z0-9_-]{8,80})/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -63,7 +64,7 @@ public sealed class CrisAgentImportService(HttpClient client)
                 FlattenArray(items, key, extraFields);
             else
                 extraFields[key] = ToText(value);
-            if (extraFields.Count >= 300) break;
+            if (extraFields.Count >= MaxSheetFields) break;
         }
         return new CharacterImportRequest(
             name,
@@ -124,7 +125,7 @@ public sealed class CrisAgentImportService(HttpClient client)
                 FlattenArray(items, path, output);
             else if (value is not null)
                 output[path] = ToText(value);
-            if (output.Count >= 300) return;
+            if (output.Count >= MaxSheetFields) return;
         }
     }
 
@@ -136,7 +137,7 @@ public sealed class CrisAgentImportService(HttpClient client)
             return;
         }
 
-        for (var index = 0; index < items.Count && output.Count < 300; index++)
+        for (var index = 0; index < items.Count && output.Count < MaxSheetFields; index++)
         {
             var path = $"{prefix}[{index}]";
             if (items[index] is Dictionary<string, object?> nested)

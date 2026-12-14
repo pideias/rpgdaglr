@@ -15,9 +15,22 @@ public sealed record CreateHomeDiceAccountRequest(string Email, string DisplayNa
 
 public sealed record HomeDiceAccountLoginRequest(string Email, string Password);
 
-public sealed record HomeDiceAccountSessionDto(string Token, string AccountId, string Email, string DisplayName);
+public sealed record HomeDiceAccountSessionDto(
+    string Token,
+    string AccountId,
+    string Email,
+    string DisplayName,
+    string? AvatarBase64 = null,
+    string? AvatarContentType = null);
 
-public sealed record HomeDiceAccountDto(string AccountId, string Email, string DisplayName);
+public sealed record HomeDiceAccountDto(
+    string AccountId,
+    string Email,
+    string DisplayName,
+    string? AvatarBase64 = null,
+    string? AvatarContentType = null);
+
+public sealed record UpdateHomeDiceAvatarRequest(string Base64, string ContentType);
 
 public sealed record CampaignAccessDto(
     string Token,
@@ -78,4 +91,5 @@ public sealed record CampaignIdentity(
     string InviteCode,
     string ParticipantId,
     string DisplayName,
-    string Role);
+    string Role,
+    string? AccountId = null);

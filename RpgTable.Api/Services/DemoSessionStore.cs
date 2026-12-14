@@ -5,6 +5,7 @@ namespace RpgTable.Api;
 
 public sealed class DemoSessionStore
 {
+    private const int MaxSheetFieldsPerCharacter = 1_000;
     private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(5);
     private readonly object _gate = new();
     private readonly List<CharacterDto> _characters =
@@ -68,7 +69,7 @@ public sealed class DemoSessionStore
         {
             var fields = (request.SheetFields ?? new Dictionary<string, string>())
                 .Where(field => !string.IsNullOrWhiteSpace(field.Key))
-                .Take(100)
+                .Take(MaxSheetFieldsPerCharacter)
                 .ToDictionary(field => field.Key.Trim(), field => field.Value ?? string.Empty);
             var palette = new[] { "#D6A66A", "#8BA7C7", "#A991D4", "#8FC4A0", "#D78484", "#D6C36A" };
             var character = new CharacterDto(

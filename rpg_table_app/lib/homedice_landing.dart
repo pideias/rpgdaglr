@@ -11,8 +11,8 @@ class HomeDiceLandingPage extends StatelessWidget {
     required this.onOpenAccount,
     required this.onCreateCampaign,
     required this.onJoinCampaign,
+    required this.onOpenCharacterCreator,
     required this.onOpenSyndicate,
-    required this.onOpenMapEditor,
   });
 
   final int themeId;
@@ -21,8 +21,8 @@ class HomeDiceLandingPage extends StatelessWidget {
   final VoidCallback onOpenAccount;
   final VoidCallback onCreateCampaign;
   final VoidCallback onJoinCampaign;
+  final VoidCallback onOpenCharacterCreator;
   final VoidCallback onOpenSyndicate;
-  final VoidCallback onOpenMapEditor;
 
   @override
   Widget build(BuildContext context) {
@@ -64,8 +64,8 @@ class HomeDiceLandingPage extends StatelessWidget {
                           narrow: narrow,
                           onOpenSettings: onOpenSettings,
                           onOpenAccount: onOpenAccount,
+                          onOpenCharacterCreator: onOpenCharacterCreator,
                           onOpenSyndicate: onOpenSyndicate,
-                          onOpenMapEditor: onOpenMapEditor,
                         ),
                         SizedBox(height: compact ? 38 : 62),
                         if (constraints.maxWidth >= 900)
@@ -128,8 +128,8 @@ class _Header extends StatelessWidget {
     required this.narrow,
     required this.onOpenSettings,
     required this.onOpenAccount,
+    required this.onOpenCharacterCreator,
     required this.onOpenSyndicate,
-    required this.onOpenMapEditor,
   });
 
   final HomeDiceThemeOption theme;
@@ -137,8 +137,8 @@ class _Header extends StatelessWidget {
   final bool narrow;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenAccount;
+  final VoidCallback onOpenCharacterCreator;
   final VoidCallback onOpenSyndicate;
-  final VoidCallback onOpenMapEditor;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -197,11 +197,11 @@ class _Header extends StatelessWidget {
             onPressed: onOpenSyndicate,
           ),
           _HeaderButton(
-            icon: Icons.map_outlined,
-            label: narrow ? 'Mapa' : 'Editor de mapa',
-            tooltip: 'Editor de mapa',
+            icon: Icons.person_add_alt_1_outlined,
+            label: narrow ? 'Personagem' : 'Criar personagem',
+            tooltip: 'Criar personagem na campanha',
             color: theme.primary,
-            onPressed: onOpenMapEditor,
+            onPressed: onOpenCharacterCreator,
           ),
           _HeaderButton(
             icon: Icons.account_circle_outlined,

@@ -10,6 +10,7 @@ namespace RpgTable.Api.Services;
 public sealed class CampaignAccessStore
 {
     private const int PasswordIterations = 210_000;
+    private const int MaxSheetFieldsPerCharacter = 1_000;
     private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(5);
     private static readonly char[] InviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
     private static readonly HashSet<string> BoardTextFonts = new(StringComparer.Ordinal)
@@ -19,11 +20,16 @@ public sealed class CampaignAccessStore
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly object _gate = new();
     private readonly string _storagePath;
+    private readonly HomeDiceCharacterStore _accountCharacters;
     private readonly List<CampaignRecord> _campaigns;
     private readonly Dictionary<string, VoiceTicketRecord> _voiceTickets = new();
 
-    public CampaignAccessStore(IWebHostEnvironment environment, IConfiguration configuration)
+    public CampaignAccessStore(
+        IWebHostEnvironment environment,
+        IConfiguration configuration,
+        HomeDiceCharacterStore accountCharacters)
     {
+        _accountCharacters = accountCharacters;
         var configuredDirectory = configuration["Campaigns:StorageDirectory"];
         var directory = string.IsNullOrWhiteSpace(configuredDirectory)
             ? Path.Combine(environment.ContentRootPath, "App_Data", "campaigns")
@@ -197,7 +203,7 @@ public sealed class CampaignAccessStore
                 var member = campaign.Members.FirstOrDefault(item => item.Id == access.MemberId);
                 if (member is null) return null;
                 return new CampaignIdentity(campaign.Id, campaign.Name, campaign.InviteCode,
-                    member.Id, member.DisplayName, member.Role);
+                    member.Id, member.DisplayName, member.Role, member.AccountId);
             }
             return null;
         }
@@ -305,7 +311,186 @@ public sealed class CampaignAccessStore
                 campaign.Pings.ToArray(), campaign.GridActive, campaign.GridCellSize,
                 isMaster ? campaign.FogReveals.ToArray() : campaign.FogReveals
                     .Where(reveal => reveal.ParticipantId == member.Id).ToArray(),
-                campaign.SystemDefinition, DateTime.UtcNow, visibleBoardTexts);
+                campaign.SystemDefinition, DateTime.UtcNow, visibleBoardTexts, campaign.CombatEncounter);
+        }
+    }
+
+    public (bool Success, string? Error, IReadOnlyList<FogRevealDto>? Reveals) SetFogReveal(
+        string campaignId,
+        CampaignIdentity identity,
+        FogRevealMutationRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode editar a fog.", null);
+
+            var sceneId = Clean(request.SceneId, 120);
+            if (!IsValidSceneId(sceneId))
+                return (false, "Cena inválida.", null);
+            if (!double.IsFinite(request.X) || !double.IsFinite(request.Y))
+                return (false, "A posição da fog é inválida.", null);
+
+            var participants = string.IsNullOrWhiteSpace(request.ParticipantId)
+                ? campaign.Members.Where(member => member.Role == "Jogador").ToArray()
+                : campaign.Members
+                    .Where(member => member.Role == "Jogador" && member.Id == request.ParticipantId)
+                    .ToArray();
+            if (participants.Length == 0 && !string.IsNullOrWhiteSpace(request.ParticipantId))
+                return (false, "Jogador não encontrado.", null);
+
+            foreach (var participant in participants)
+            {
+                campaign.FogReveals.Add(new FogRevealDto(
+                    participant.Id,
+                    Math.Clamp(request.X, 0, 100),
+                    Math.Clamp(request.Y, 0, 100),
+                    sceneId,
+                    request.IsRevealed));
+            }
+            if (campaign.FogReveals.Count > 10_000)
+                campaign.FogReveals.RemoveRange(0, campaign.FogReveals.Count - 10_000);
+
+            AddActivity(campaign,
+                request.IsRevealed ? "Mestre revelou uma área do mapa" : "Mestre ocultou uma área do mapa",
+                "map");
+            Persist();
+            return (true, null, campaign.FogReveals
+                .Where(reveal => reveal.ParticipantId == identity.ParticipantId)
+                .ToArray());
+        }
+    }
+
+    public (bool Success, string? Error, CombatEncounterDto? Encounter) StartCombat(
+        string campaignId,
+        CampaignIdentity identity,
+        StartCombatRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode iniciar o combate.", null);
+            if (campaign.CombatEncounter is not null)
+                return (false, "Já existe um combate ativo. Encerre-o antes de iniciar outro.", null);
+
+            var sceneId = Clean(request.SceneId, 120);
+            if (!IsValidSceneId(sceneId))
+                return (false, "Cena inválida.", null);
+            if (request.Combatants is null || request.Combatants.Count is < 1 or > 100)
+                return (false, "Selecione de 1 a 100 combatentes.", null);
+            if (request.Combatants.Any(item => string.IsNullOrWhiteSpace(item.CharacterId) ||
+                                               item.Initiative is < -1000 or > 1000))
+                return (false, "Revise os combatentes e os valores de iniciativa.", null);
+            if (request.Combatants.Select(item => item.CharacterId).Distinct(StringComparer.Ordinal).Count() !=
+                request.Combatants.Count)
+                return (false, "Um combatente foi selecionado mais de uma vez.", null);
+            if (request.Combatants.Any(item => campaign.Characters.All(character => character.Id != item.CharacterId)))
+                return (false, "Um dos combatentes não pertence a esta campanha.", null);
+
+            var combatants = request.Combatants
+                .Select((item, index) => (Combatant: item, Index: index))
+                .OrderByDescending(item => item.Combatant.Initiative)
+                .ThenBy(item => item.Index)
+                .Select(item => item.Combatant)
+                .ToArray();
+            campaign.CombatEncounter = new CombatEncounterDto(
+                Guid.NewGuid().ToString("N"),
+                sceneId,
+                1,
+                0,
+                combatants,
+                DateTimeOffset.UtcNow);
+            AddActivity(campaign, "O combate começou", "combat");
+            Persist();
+            return (true, null, campaign.CombatEncounter);
+        }
+    }
+
+    public (bool Success, string? Error, CombatEncounterDto? Encounter) AdvanceCombat(
+        string campaignId,
+        CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode avançar o combate.", null);
+            var encounter = campaign.CombatEncounter;
+            if (encounter is null) return (false, "Não há um combate ativo.", null);
+
+            var nextIndex = encounter.ActiveIndex + 1;
+            var round = encounter.Round;
+            if (nextIndex >= encounter.Combatants.Count)
+            {
+                nextIndex = 0;
+                round++;
+            }
+            campaign.CombatEncounter = encounter with
+            {
+                ActiveIndex = nextIndex,
+                Round = round,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+            Persist();
+            return (true, null, campaign.CombatEncounter);
+        }
+    }
+
+    public (bool Success, string? Error, CombatEncounterDto? Encounter) SetCombatInitiative(
+        string campaignId,
+        CampaignIdentity identity,
+        SetCombatInitiativeRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode alterar a iniciativa.", null);
+            var encounter = campaign.CombatEncounter;
+            if (encounter is null) return (false, "Não há um combate ativo.", null);
+            if (request.Initiative is < -1000 or > 1000)
+                return (false, "A iniciativa deve estar entre -1000 e 1000.", null);
+            if (!encounter.Combatants.Any(item => item.CharacterId == request.CharacterId))
+                return (false, "Esse combatente não está no combate.", null);
+
+            var activeCharacterId = encounter.ActiveCharacterId;
+            var combatants = encounter.Combatants
+                .Select((item, index) => (
+                    Combatant: item.CharacterId == request.CharacterId
+                        ? item with { Initiative = request.Initiative }
+                        : item,
+                    Index: index))
+                .OrderByDescending(item => item.Combatant.Initiative)
+                .ThenBy(item => item.Index)
+                .Select(item => item.Combatant)
+                .ToArray();
+            var activeIndex = Array.FindIndex(combatants, item => item.CharacterId == activeCharacterId);
+            campaign.CombatEncounter = encounter with
+            {
+                Combatants = combatants,
+                ActiveIndex = Math.Max(0, activeIndex),
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+            };
+            Persist();
+            return (true, null, campaign.CombatEncounter);
+        }
+    }
+
+    public (bool Success, string? Error) EndCombat(string campaignId, CampaignIdentity identity)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.");
+            if (identity.Role != "Mestre") return (false, "Somente o mestre pode encerrar o combate.");
+            if (campaign.CombatEncounter is null) return (false, "Não há um combate ativo.");
+
+            campaign.CombatEncounter = null;
+            AddActivity(campaign, "O combate terminou", "combat");
+            Persist();
+            return (true, null);
         }
     }
 
@@ -392,8 +577,58 @@ public sealed class CampaignAccessStore
         }
     }
 
+    public (bool Success, string? Error, CharacterDto? Character) ImportAccountCharacter(
+        string campaignId,
+        CampaignIdentity identity,
+        string accountCharacterId)
+    {
+        if (string.IsNullOrWhiteSpace(identity.AccountId))
+            return (false, "Vincule esta campanha à sua conta HomeDice para importar personagens.", null);
+        var source = _accountCharacters.Get(identity.AccountId, accountCharacterId);
+        if (source is null)
+            return (false, "Esse personagem não está salvo na sua conta HomeDice.", null);
+
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.", null);
+            if (campaign.Characters.Any(character =>
+                    string.Equals(character.Name, source.Name, StringComparison.OrdinalIgnoreCase)))
+                return (false, "Já existe uma ficha com esse nome nesta campanha.", null);
+        }
+
+        var prepared = _accountCharacters.PrepareForCampaign(
+            identity.AccountId,
+            source.Id,
+            campaignId,
+            identity.CampaignName);
+        if (prepared.Character is null)
+            return (false, prepared.Error ?? "Não foi possível preparar a ficha.", null);
+        source = prepared.Character;
+
+        return ImportCharacter(
+            campaignId,
+            identity,
+            new CharacterImportRequest(
+                source.Name,
+                source.Player,
+                source.ClassName,
+                source.Level,
+                source.Hp,
+                source.MaxHp,
+                source.SheetFields,
+                source.System,
+                "character",
+                false,
+                source.TokenImage),
+            source.Id);
+    }
+
     public (bool Success, string? Error, CharacterDto? Character) ImportCharacter(
-        string campaignId, CampaignIdentity identity, CharacterImportRequest request)
+        string campaignId,
+        CampaignIdentity identity,
+        CharacterImportRequest request,
+        string? accountCharacterId = null)
     {
         var name = Clean(request.Name, 100);
         if (name.Length < 1) return (false, "A ficha precisa ter um nome.", null);
@@ -413,7 +648,7 @@ public sealed class CampaignAccessStore
 
             var fields = (request.SheetFields ?? new Dictionary<string, string>())
                 .Where(field => !string.IsNullOrWhiteSpace(field.Key))
-                .Take(300)
+                .Take(MaxSheetFieldsPerCharacter)
                 .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 16_000));
             var sourceId = fields.FirstOrDefault(field =>
                 string.Equals(field.Key, "cris.agentId", StringComparison.OrdinalIgnoreCase)).Value;
@@ -426,24 +661,67 @@ public sealed class CampaignAccessStore
             var player = identity.Role == "Mestre"
                 ? (Clean(request.Player, 60) is { Length: > 0 } owner ? owner : "Mestre")
                 : identity.DisplayName;
-            var character = new CharacterDto(
-                Guid.NewGuid().ToString("N"), name, player,
-                Clean(request.ClassName, 80) is { Length: > 0 } className ? className : kind switch
+            var className = Clean(request.ClassName, 80) is { Length: > 0 } selectedClass
+                ? selectedClass
+                : kind switch
                 {
                     "npc" => "NPC",
                     "creature" => "Criatura",
                     _ => "Aventureiro",
-                },
-                Math.Clamp(request.Level, 1, 100), Math.Clamp(request.Hp, 0, 100_000),
-                Math.Clamp(request.MaxHp, 1, 100_000),
+                };
+            var level = Math.Clamp(request.Level, 1, 100);
+            var hp = Math.Clamp(request.Hp, 0, 100_000);
+            var maxHp = Math.Clamp(request.MaxHp, 1, 100_000);
+            var system = Clean(request.System, 80) is { Length: > 0 } selectedSystem
+                ? selectedSystem
+                : campaign.GameSystem;
+            var accountIdForCharacter = identity.Role == "Mestre"
+                ? campaign.Members.FirstOrDefault(member =>
+                    member.Role == "Jogador" &&
+                    string.Equals(member.DisplayName, player, StringComparison.OrdinalIgnoreCase))
+                    ?.AccountId
+                : identity.AccountId;
+            if (accountCharacterId is null &&
+                kind == "character" &&
+                !string.IsNullOrWhiteSpace(accountIdForCharacter))
+            {
+                var savedCharacter = _accountCharacters.Save(
+                    accountIdForCharacter,
+                    new SaveHomeDiceCharacterRequest(
+                        $"campaign:{campaign.Id}:{Guid.NewGuid():N}",
+                        name,
+                        player,
+                        className,
+                        level,
+                        hp,
+                        maxHp,
+                        fields,
+                        system,
+                        request.TokenImage));
+                if (!savedCharacter.Success || savedCharacter.Character is null)
+                    return (false, savedCharacter.Error ?? "Não foi possível vincular a ficha à conta.", null);
+                var prepared = _accountCharacters.PrepareForCampaign(
+                    accountIdForCharacter,
+                    savedCharacter.Character.Id,
+                    campaign.Id,
+                    campaign.Name);
+                if (prepared.Character is null)
+                    return (false, prepared.Error ?? "Não foi possível vincular a ficha à campanha.", null);
+                accountCharacterId = prepared.Character.Id;
+            }
+            var characterId = Guid.NewGuid().ToString("N");
+            var character = new CharacterDto(
+                characterId, name, player, className,
+                level, hp, maxHp,
                 Math.Clamp(request.X ?? (15 + (campaign.Characters.Count * 17 % 70)), 5, 95),
                 Math.Clamp(request.Y ?? (20 + (campaign.Characters.Count * 23 % 60)), 8, 92),
                 palette[campaign.Characters.Count % palette.Length], fields,
-                Clean(request.System, 80) is { Length: > 0 } system ? system : campaign.GameSystem,
+                system,
                 kind, identity.Role == "Mestre" && request.VisibleToPlayers,
-                true, request.TokenImage, 1, 0, request.VisibleOnBoard);
+                true, request.TokenImage, 1, 0, request.VisibleOnBoard,
+                AccountCharacterId: accountCharacterId);
             campaign.Characters.Add(character);
-            AddRevealForOwner(campaign, character, character.X, character.Y);
+            AddRevealForOwner(campaign, character, character.X, character.Y, "default");
             AddActivity(campaign, $"{name} foi adicionado à campanha", "person");
             Persist();
             return (true, null, character);
@@ -478,7 +756,7 @@ public sealed class CampaignAccessStore
 
             var fields = (request.SheetFields ?? new Dictionary<string, string>())
                 .Where(field => !string.IsNullOrWhiteSpace(field.Key))
-                .Take(300)
+                .Take(MaxSheetFieldsPerCharacter)
                 .ToDictionary(field => Clean(field.Key, 80), field => Clean(field.Value, 16_000));
             var updated = current with
             {
@@ -502,6 +780,7 @@ public sealed class CampaignAccessStore
             campaign.Characters[index] = updated;
             AddActivity(campaign, $"A ficha de {name} foi atualizada", "person");
             Persist();
+            _accountCharacters.SyncFromCampaign(updated.AccountCharacterId, updated);
             return (true, null, updated);
         }
     }
@@ -550,7 +829,7 @@ public sealed class CampaignAccessStore
                     Y = Math.Clamp(request.Y, 8, 92),
                 };
                 campaign.Characters[index] = movedOnCampaign;
-                AddRevealForOwner(campaign, movedOnCampaign, movedOnCampaign.X, movedOnCampaign.Y);
+                AddRevealForOwner(campaign, movedOnCampaign, movedOnCampaign.X, movedOnCampaign.Y, "default");
                 AddActivity(campaign, $"{character.Name} se moveu no mapa", "move");
                 Persist();
                 return (true, null, movedOnCampaign);
@@ -575,6 +854,12 @@ public sealed class CampaignAccessStore
                 request.IsVisible ?? currentPlacement?.IsVisible ?? character.VisibleOnBoard);
             var moved = character with { BoardPlacements = placements };
             campaign.Characters[index] = moved;
+            AddRevealForOwner(
+                campaign,
+                moved,
+                placements[sceneId].X,
+                placements[sceneId].Y,
+                sceneId);
             AddActivity(
                 campaign,
                 request.IsVisible is null
@@ -605,6 +890,7 @@ public sealed class CampaignAccessStore
             campaign.Characters[index] = updated;
             AddActivity(campaign, $"Mestre ajustou os PV de {current.Name}: {updated.Hp}/{updated.MaxHp}", "person");
             Persist();
+            _accountCharacters.SyncFromCampaign(updated.AccountCharacterId, updated);
             return (true, null, updated);
         }
     }
@@ -782,13 +1068,19 @@ public sealed class CampaignAccessStore
         if (campaign.Activity.Count > 20) campaign.Activity.RemoveAt(campaign.Activity.Count - 1);
     }
 
-    private static void AddRevealForOwner(CampaignRecord campaign, CharacterDto character, double x, double y)
+    private static void AddRevealForOwner(
+        CampaignRecord campaign,
+        CharacterDto character,
+        double x,
+        double y,
+        string sceneId)
     {
         var owner = campaign.Members.FirstOrDefault(member => member.Role == "Jogador" &&
             string.Equals(member.DisplayName, character.Player, StringComparison.OrdinalIgnoreCase));
         if (owner is null) return;
-        campaign.FogReveals.Add(new FogRevealDto(owner.Id, x, y));
-        if (campaign.FogReveals.Count > 2_000) campaign.FogReveals.RemoveRange(0, campaign.FogReveals.Count - 2_000);
+        campaign.FogReveals.Add(new FogRevealDto(owner.Id, x, y, sceneId));
+        if (campaign.FogReveals.Count > 10_000)
+            campaign.FogReveals.RemoveRange(0, campaign.FogReveals.Count - 10_000);
     }
 
     private List<CampaignRecord> ReadCampaigns()
@@ -872,6 +1164,10 @@ public sealed class CampaignAccessStore
     private static double ClampPercent(double value) =>
         double.IsFinite(value) ? Math.Clamp(value, 0, 100) : 50;
 
+    private static bool IsValidSceneId(string sceneId) =>
+        sceneId.Length <= 120 &&
+        Regex.IsMatch(sceneId, "^(default|scenario:[A-Za-z0-9_-]+|project:[A-Za-z0-9_-]+)$");
+
     private sealed class CampaignRecord
     {
         public string Id { get; init; } = string.Empty;
@@ -889,6 +1185,7 @@ public sealed class CampaignAccessStore
         public List<FogRevealDto> FogReveals { get; init; } = [];
         public List<MapPingDto> Pings { get; init; } = [];
         public List<CampaignBoardTextDto> BoardTexts { get; init; } = [];
+        public CombatEncounterDto? CombatEncounter { get; set; }
         public bool GridActive { get; set; } = true;
         public int GridCellSize { get; set; } = 34;
     }

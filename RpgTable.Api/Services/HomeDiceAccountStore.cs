@@ -8,6 +8,7 @@ namespace RpgTable.Api.Services;
 public sealed class HomeDiceAccountStore
 {
     private const int PasswordIterations = 310_000;
+    private const int MaxAvatarBytes = 5 * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly object _gate = new();
     private readonly string _storagePath;
@@ -86,9 +87,43 @@ public sealed class HomeDiceAccountStore
                     CryptographicOperations.FixedTimeEquals(
                         Convert.FromHexString(item.TokenHash), Convert.FromHexString(hash)));
                 if (match is not null)
-                    return new HomeDiceAccountDto(account.Id, account.Email, account.DisplayName);
+                    return ToAccountDto(account);
             }
             return null;
+        }
+    }
+
+    public (bool Success, string? Error, HomeDiceAccountDto? Account) UpdateAvatar(
+        string accountId,
+        string base64,
+        string contentType)
+    {
+        if (!TryDecodeAvatar(base64, contentType, out var bytes))
+            return (false, "Escolha uma imagem PNG, JPG, WebP ou GIF válida de até 5 MB.", null);
+        if (bytes.Length > MaxAvatarBytes)
+            return (false, "A imagem do perfil pode ter no máximo 5 MB.", null);
+
+        lock (_gate)
+        {
+            var account = _accounts.FirstOrDefault(item => item.Id == accountId);
+            if (account is null) return (false, "Conta HomeDice não encontrada.", null);
+            account.AvatarBase64 = base64;
+            account.AvatarContentType = contentType;
+            Persist();
+            return (true, null, ToAccountDto(account));
+        }
+    }
+
+    public HomeDiceAccountDto? RemoveAvatar(string accountId)
+    {
+        lock (_gate)
+        {
+            var account = _accounts.FirstOrDefault(item => item.Id == accountId);
+            if (account is null) return null;
+            account.AvatarBase64 = null;
+            account.AvatarContentType = null;
+            Persist();
+            return ToAccountDto(account);
         }
     }
 
@@ -143,7 +178,41 @@ public sealed class HomeDiceAccountStore
     }
 
     private static HomeDiceAccountSessionDto ToSession(AccountRecord account, string token) =>
-        new(token, account.Id, account.Email, account.DisplayName);
+        new(token, account.Id, account.Email, account.DisplayName,
+            account.AvatarBase64, account.AvatarContentType);
+
+    private static HomeDiceAccountDto ToAccountDto(AccountRecord account) =>
+        new(account.Id, account.Email, account.DisplayName,
+            account.AvatarBase64, account.AvatarContentType);
+
+    private static bool TryDecodeAvatar(string base64, string contentType, out byte[] bytes)
+    {
+        bytes = [];
+        if (string.IsNullOrWhiteSpace(base64) || base64.Length > ((MaxAvatarBytes + 2) / 3 * 4))
+            return false;
+        try
+        {
+            bytes = Convert.FromBase64String(base64);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+        if (bytes.Length == 0 || bytes.Length > MaxAvatarBytes) return false;
+        return contentType switch
+        {
+            "image/png" => bytes.Length >= 8 &&
+                bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+            "image/jpeg" => bytes.Length >= 3 &&
+                bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF,
+            "image/gif" => bytes.Length >= 6 &&
+                (Encoding.ASCII.GetString(bytes, 0, 6) is "GIF87a" or "GIF89a"),
+            "image/webp" => bytes.Length >= 12 &&
+                Encoding.ASCII.GetString(bytes, 0, 4) == "RIFF" &&
+                Encoding.ASCII.GetString(bytes, 8, 4) == "WEBP",
+            _ => false,
+        };
+    }
 
     private static string NormalizeEmail(string? email) => Clean(email, 254).ToLowerInvariant();
 
@@ -183,6 +252,8 @@ public sealed class HomeDiceAccountStore
         public string Id { get; init; } = string.Empty;
         public string Email { get; init; } = string.Empty;
         public string DisplayName { get; init; } = string.Empty;
+        public string? AvatarBase64 { get; set; }
+        public string? AvatarContentType { get; set; }
         public string PasswordSalt { get; init; } = string.Empty;
         public string PasswordHash { get; init; } = string.Empty;
         public DateTimeOffset CreatedAt { get; init; }

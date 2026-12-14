@@ -6,57 +6,10 @@ namespace RpgTable.Api.Services;
 public sealed class MapEditorStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly HashSet<string> BuiltInMapAssetIds = new(StringComparer.Ordinal)
-    {
-        "builtin:rpgTile003.png",
-        "builtin:rpgTile008.png",
-        "builtin:rpgTile013.png",
-        "builtin:rpgTile023.png",
-        "builtin:rpgTile039.png",
-        "builtin:rpgTile040.png",
-        "builtin:rpgTile047.png",
-        "builtin:rpgTile056.png",
-        "builtin:rpgTile065.png",
-        "builtin:rpgTile074.png",
-        "builtin:rpgTile083.png",
-        "builtin:props/kenney_tree_green.png",
-        "builtin:props/kenney_tree_orange.png",
-        "builtin:props/kenney_tree_teal.png",
-        "builtin:props/kenney_pine_green.png",
-        "builtin:props/kenney_pine_orange.png",
-        "builtin:props/kenney_pine_teal.png",
-        "builtin:props/kenney_bush_green.png",
-        "builtin:props/kenney_bush_orange.png",
-        "builtin:props/kenney_hedge_green.png",
-        "builtin:props/kenney_campfire.png",
-        "builtin:props/kenney_cauldron.png",
-        "builtin:props/kenney_table_wood.png",
-        "builtin:props/kenney_chest_green.png",
-        "builtin:props/kenney_barrel.png",
-        "builtin:props/kenney_tombstone.png",
-        "builtin:props/kenney_tombstone_cross.png",
-        "builtin:props/kenney_rocks.png",
-        "builtin:props/kenney_coins.png",
-        "builtin:props/rl_bush_green.png",
-        "builtin:props/rl_bush_orange.png",
-        "builtin:props/rl_shelf.png",
-        "builtin:props/rl_dresser.png",
-        "builtin:props/rl_cabinet.png",
-        "builtin:props/nature_tree.png",
-        "builtin:props/nature_bush.png",
-        "builtin:props/nature_rocks.png",
-        "builtin:props/nature_fern.png",
-        "builtin:props/nature_pebbles.png",
-        "builtin:props/modern_sofa.png",
-        "builtin:props/modern_armchair.png",
-        "builtin:props/modern_office_chair.png",
-        "builtin:props/modern_table.png",
-        "builtin:props/modern_car.png",
-        "builtin:props/modern_bed.png",
-        "builtin:props/paranormal_chair.png",
-        "builtin:props/paranormal_desk.png",
-        "builtin:props/paranormal_plant.png",
-    };
+    private static readonly HashSet<string> BuiltInMapAssetIds =
+        LoadMapAssetIds(available: true);
+    private static readonly HashSet<string> UnavailableLegacyMapAssetIds =
+        LoadMapAssetIds(available: false);
     private readonly object _gate = new();
     private readonly string _directory;
     private readonly string _assetDirectory;
@@ -69,6 +22,26 @@ public sealed class MapEditorStore
     private readonly List<MapScenarioDto> _scenarios;
     private readonly Dictionary<string, string> _publishedProjectIds;
     private readonly Dictionary<string, string> _activeScenarioIds;
+
+    private static HashSet<string> LoadMapAssetIds(bool available)
+    {
+        var path = Path.Combine(
+            AppContext.BaseDirectory,
+            "assets",
+            "map_asset_registry.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        return document.RootElement
+            .GetProperty("assets")
+            .EnumerateArray()
+            .Where(asset =>
+            {
+                var isAvailable = !asset.TryGetProperty("available", out var value) ||
+                    value.GetBoolean();
+                return isAvailable == available;
+            })
+            .Select(asset => asset.GetProperty("id").GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+    }
 
     public MapEditorStore(IWebHostEnvironment environment, IConfiguration configuration)
     {
@@ -222,39 +195,91 @@ public sealed class MapEditorStore
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Dê um nome ao mapa.");
         if (request.Elements.Count > 500) throw new ArgumentException("O mapa pode ter até 500 objetos.");
         if (request.Roads.Count > 300) throw new ArgumentException("O mapa pode ter até 300 estradas.");
+        if (request.Roads.Any(road => road.Points.Count > 5000))
+            throw new ArgumentException("Cada traço do mapa pode ter até 5.000 pontos.");
+        var roadTypes = new HashSet<string>(
+            ["wall", "room", "road", "path", "freehand", "shape"],
+            StringComparer.Ordinal);
+        if (request.Roads.Any(road =>
+                !string.IsNullOrEmpty(road.Type) && !roadTypes.Contains(road.Type)))
+            throw new ArgumentException("Um traço do mapa tem um tipo desconhecido.");
+        if (request.SchemaVersion < 0 || request.SchemaVersion > 1)
+            throw new ArgumentException("A versão do formato do mapa não é compatível com esta API.");
+
+        const double defaultWorldWidth = 1000;
+        const double defaultWorldHeight = 1000;
+        var hasWorldCoordinates =
+            double.IsFinite(request.WorldWidth) &&
+            request.WorldWidth > 0 &&
+            double.IsFinite(request.WorldHeight) &&
+            request.WorldHeight > 0;
+        if (request.SchemaVersion > 0 && !hasWorldCoordinates)
+            throw new ArgumentException("O mapa está incompleto: faltam dimensões válidas do mundo.");
+        var worldWidth = hasWorldCoordinates
+            ? Math.Clamp(request.WorldWidth, 100, 100000)
+            : defaultWorldWidth;
+        var worldHeight = hasWorldCoordinates
+            ? Math.Clamp(request.WorldHeight, 100, 100000)
+            : defaultWorldHeight;
+        double Coordinate(double value, double extent)
+        {
+            if (!double.IsFinite(value)) return 0;
+            return Math.Clamp(hasWorldCoordinates ? value : value * extent, 0, extent);
+        }
 
         var project = new MapEditorProjectDto(
             request.Id.Trim(), name[..Math.Min(name.Length, 100)], request.BackgroundAssetId,
             request.Elements.Take(500).Select(element => element with
             {
-                X = Math.Clamp(element.X, 0, 1),
-                Y = Math.Clamp(element.Y, 0, 1),
+                X = Coordinate(element.X, worldWidth),
+                Y = Coordinate(element.Y, worldHeight),
                 Scale = Math.Clamp(element.Scale, .2, 4),
                 Rotation = ((element.Rotation % 360) + 360) % 360,
             }).ToArray(),
             request.Roads.Take(300).Select(road => road with
             {
-                Points = road.Points.Take(5000).Select(point => new MapEditorPointDto(Math.Clamp(point.X, 0, 1), Math.Clamp(point.Y, 0, 1))).ToArray(),
+                Points = road.Points.Select(point => new MapEditorPointDto(
+                    Coordinate(point.X, worldWidth),
+                    Coordinate(point.Y, worldHeight))).ToArray(),
                 Width = Math.Clamp(road.Width, .001, .2),
+                Type = string.IsNullOrEmpty(road.Type)
+                    ? road.Color == "#343434" ? "wall" : "road"
+                    : road.Type,
             }).ToArray(),
             DateTime.UtcNow,
             request.FogEnabled,
             Math.Clamp(request.FogOpacity, .2, .95),
             Math.Clamp(request.VisionRadius, .05, .5),
-            campaignId);
+            campaignId,
+            worldWidth,
+            worldHeight,
+            1);
 
         lock (_gate)
         {
+            var existing = _projects.FirstOrDefault(item =>
+                item.Id == project.Id && item.CampaignId == campaignId);
+            bool IsAllowedAsset(string assetId)
+            {
+                if (BuiltInMapAssetIds.Contains(assetId) ||
+                    _assets.Any(asset =>
+                        asset.Id == assetId && asset.CampaignId == campaignId))
+                    return true;
+                if (!UnavailableLegacyMapAssetIds.Contains(assetId) || existing is null)
+                    return false;
+                return existing.BackgroundAssetId == assetId ||
+                    existing.Elements.Any(element => element.AssetId == assetId);
+            }
+
             if (project.BackgroundAssetId is not null &&
-                !BuiltInMapAssetIds.Contains(project.BackgroundAssetId) &&
-                !_assets.Any(asset => asset.Id == project.BackgroundAssetId && asset.CampaignId == campaignId))
+                !IsAllowedAsset(project.BackgroundAssetId))
                 throw new ArgumentException("A imagem de fundo não pertence a esta campanha.");
             if (project.Elements.Any(element =>
                     element.AssetId is not null &&
-                    !BuiltInMapAssetIds.Contains(element.AssetId) &&
-                    !_assets.Any(asset => asset.Id == element.AssetId && asset.CampaignId == campaignId)))
+                    !IsAllowedAsset(element.AssetId)))
                 throw new ArgumentException("Um dos arquivos do mapa não pertence a esta campanha.");
-            var index = _projects.FindIndex(item => item.Id == project.Id && item.CampaignId == campaignId);
+            var index = _projects.FindIndex(item =>
+                item.Id == project.Id && item.CampaignId == campaignId);
             if (index < 0) _projects.Add(project);
             else _projects[index] = project;
             Persist(_projectsFile, _projects);

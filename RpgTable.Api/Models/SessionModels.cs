@@ -8,7 +8,8 @@ public sealed record CharacterDto(
     bool CanViewSheet = true, string? TokenImage = null,
     double TokenScale = 1, double TokenRotation = 0,
     bool VisibleOnBoard = true,
-    IReadOnlyDictionary<string, CharacterBoardPlacementDto>? BoardPlacements = null);
+    IReadOnlyDictionary<string, CharacterBoardPlacementDto>? BoardPlacements = null,
+    string? AccountCharacterId = null);
 
 public sealed record CharacterBoardPlacementDto(double X, double Y, bool IsVisible = true);
 
@@ -35,9 +36,42 @@ public sealed record SessionDto(
     IReadOnlyList<FogRevealDto>? FogReveals = null,
     string? SystemDefinition = null,
     DateTime? ServerTimeUtc = null,
-    IReadOnlyList<CampaignBoardTextDto>? BoardTexts = null);
+    IReadOnlyList<CampaignBoardTextDto>? BoardTexts = null,
+    CombatEncounterDto? CombatEncounter = null);
 
-public sealed record FogRevealDto(string ParticipantId, double X, double Y);
+public sealed record FogRevealDto(
+    string ParticipantId,
+    double X,
+    double Y,
+    string SceneId = "default",
+    bool? IsRevealed = null);
+
+public sealed record FogRevealMutationRequest(
+    string SceneId,
+    double X,
+    double Y,
+    bool IsRevealed,
+    string? ParticipantId = null);
+
+public sealed record CombatantDto(string CharacterId, int Initiative);
+
+public sealed record CombatEncounterDto(
+    string Id,
+    string SceneId,
+    int Round,
+    int ActiveIndex,
+    IReadOnlyList<CombatantDto> Combatants,
+    DateTimeOffset UpdatedAtUtc)
+{
+    public string? ActiveCharacterId =>
+        Combatants.Count == 0 ? null : Combatants[Math.Clamp(ActiveIndex, 0, Combatants.Count - 1)].CharacterId;
+}
+
+public sealed record StartCombatRequest(
+    string SceneId,
+    IReadOnlyList<CombatantDto> Combatants);
+
+public sealed record SetCombatInitiativeRequest(string CharacterId, int Initiative);
 
 public sealed record MoveCharacterRequest(
     string Role, string PlayerName, int X, int Y,

@@ -1,9 +1,12 @@
-# Built-in map props
+# Built-in map assets
 
-Props recortados do pacote **Kenney Roguelike/RPG** (CC0), arquivo `roguelikeSheet_transparent.png`.
-Cada sprite tem 16 x 16 px, com margem de 1 px entre células na folha. Os PNGs aqui são recortes de 16 x 16 px com fundo transparente, renderizados sem suavização para manter o estilo pixel art.
+O catálogo oficial do editor é `assets/map_asset_registry.json`. Ele registra IDs, caminhos, categoria, estilo, escala padrão, tags e licença; o Flutter e a API leem a mesma lista. Os itens marcados como indisponíveis são apenas referências legadas e não podem ser escolhidos em mapas novos.
 
-Licença: `LICENSE-KENNEY-ROGUELIKE.txt` (CC0, uso livre inclusive comercial).
+## Props
+
+Props recortados do pacote **Kenney Roguelike**, folha `roguelikeSheet_transparent.png`. Cada sprite tem 16 × 16 px, com margem de 1 px entre células. Os PNGs são recortes transparentes e renderizados sem suavização.
+
+Licença: `LICENSE-KENNEY-ROGUELIKE.txt` (CC0 1.0; uso comercial permitido). A origem e licença por asset também constam no catálogo.
 
 | Arquivo | Célula da folha (coluna, linha) |
 | --- | --- |
@@ -26,4 +29,10 @@ Licença: `LICENSE-KENNEY-ROGUELIKE.txt` (CC0, uso livre inclusive comercial).
 | `kenney_rocks.png` | 44, 10 |
 | `kenney_coins.png` | 45, 10 |
 
-Para adicionar um prop: recorte a célula com 16 x 16 px, registre em `_propBrushes` no editor (`map_editor_screen.dart`), em `_defaultPropScale` se precisar de outra escala, e em `BuiltInMapAssetIds` na API.
+## Terrenos
+
+Os tiles vêm do **Kenney RPG Pack**, sob CC0 1.0. Consulte `assets/map_tiles/LICENSE-KENNEY-RPG.txt`.
+
+## Manutenção
+
+Para adicionar um builtin, inclua o registro e o arquivo licenciado no bundle. O teste `map_asset_registry_test.dart` falha se um item disponível não tiver arquivo, licença ou fonte. A API lê o mesmo registro no startup; IDs históricos sem arquivo são preservados somente para mapas que já os referenciam e não aparecem na biblioteca.

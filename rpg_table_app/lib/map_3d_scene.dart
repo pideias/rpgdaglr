@@ -452,13 +452,18 @@ class _Scene3DPainter extends CustomPainter {
   }
 
   void _paintFlatRoads(Canvas canvas, MapProjection projection) {
+    final transform = project.coordinateTransform(mapSize);
     for (final road in project.roads) {
-      if (road.color == '#343434' || road.points.length < 2) continue;
+      if (road.type == 'wall' ||
+          road.type == 'room' ||
+          road.points.length < 2) {
+        continue;
+      }
       final path = Path();
       var started = false;
       for (final point in road.points) {
         final projected = projection.projectMap(
-          Offset(point.x * mapSize.width, point.y * mapSize.height),
+          transform.worldToCanvas(Offset(point.x, point.y)),
         );
         if (projected == null) continue;
         if (started) {
@@ -470,7 +475,7 @@ class _Scene3DPainter extends CustomPainter {
       }
       final first = road.points.first;
       final depth = projection.projectMap(
-        Offset(first.x * mapSize.width, first.y * mapSize.height),
+        transform.worldToCanvas(Offset(first.x, first.y)),
       );
       if (depth == null) continue;
       canvas.drawPath(
@@ -489,14 +494,16 @@ class _Scene3DPainter extends CustomPainter {
   }
 
   void _paintTiles(Canvas canvas, MapProjection projection) {
+    final transform = project.coordinateTransform(mapSize);
     final meshes = <String, _Mesh>{};
     for (final element in project.elements) {
       final assetId = element.assetId;
       if (element.kind != 'tile' || assetId == null) continue;
       final image = images[assetId];
       if (image == null) continue;
-      final centerX = element.x * mapSize.width;
-      final centerY = element.y * mapSize.height;
+      final center = transform.worldToCanvas(Offset(element.x, element.y));
+      final centerX = center.dx;
+      final centerY = center.dy;
       final half = element.scale * _tileSourceSize / 2;
       final corners = [
         Offset(centerX - half, centerY - half),
@@ -536,15 +543,16 @@ class _Scene3DPainter extends CustomPainter {
   }
 
   void _paintWalls(Canvas canvas, MapProjection projection) {
+    final transform = project.coordinateTransform(mapSize);
     final wallHeight = gridSize * .9;
     final segments = <({Offset a, Offset b, double depth})>[];
     for (final road in project.roads) {
-      if (road.color != '#343434') continue;
+      if (road.type != 'wall' && road.type != 'room') continue;
       for (var index = 1; index < road.points.length; index++) {
         final from = road.points[index - 1];
         final to = road.points[index];
-        final a = Offset(from.x * mapSize.width, from.y * mapSize.height);
-        final b = Offset(to.x * mapSize.width, to.y * mapSize.height);
+        final a = transform.worldToCanvas(Offset(from.x, from.y));
+        final b = transform.worldToCanvas(Offset(to.x, to.y));
         final mid = projection.projectMap((a + b) / 2, height: wallHeight / 2);
         if (mid == null) continue;
         segments.add((a: a, b: b, depth: mid.depth));
@@ -576,6 +584,7 @@ class _Scene3DPainter extends CustomPainter {
   }
 
   void _paintProps(Canvas canvas, MapProjection projection) {
+    final transform = project.coordinateTransform(mapSize);
     final props =
         <({MapEditorElement element, ui.Image image, ScreenPoint point})>[];
     for (final element in project.elements) {
@@ -584,7 +593,7 @@ class _Scene3DPainter extends CustomPainter {
       final image = images[assetId];
       if (image == null) continue;
       final point = projection.projectMap(
-        Offset(element.x * mapSize.width, element.y * mapSize.height),
+        transform.worldToCanvas(Offset(element.x, element.y)),
       );
       if (point == null) continue;
       props.add((element: element, image: image, point: point));

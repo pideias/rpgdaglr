@@ -43,6 +43,7 @@ dependencies:
   shared_preferences: ^2.5.3
   image: ^4.5.4
   web: ^1.1.2
+  xml: ^7.0.1
 
 dev_dependencies:
   flutter_test:
@@ -68,6 +69,8 @@ flutter:
 
   assets:
     - assets/homedice/
+    - assets/fog/
+    - assets/map_asset_registry.json
     - assets/map_tiles/
     - assets/map_props/
     - web/icons/board_text_pen.png

@@ -78,7 +78,24 @@ class _MapWaterTileState extends State<MapWaterTile>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 4),
-  )..repeat();
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final shouldAnimate =
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.of(context).disableAnimations;
+    if (shouldAnimate && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!shouldAnimate && _controller.isAnimating) {
+      _controller.stop(canceled: false);
+    }
+  }
 
   @override
   void dispose() {
@@ -181,9 +198,27 @@ class _MapPropVisualState extends State<MapPropVisual>
   );
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.leafColor != null) _controller.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant MapPropVisual oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final shouldAnimate =
+        widget.leafColor != null &&
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.of(context).disableAnimations;
+    if (shouldAnimate && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!shouldAnimate && _controller.isAnimating) {
+      _controller.stop(canceled: false);
+    }
   }
 
   @override

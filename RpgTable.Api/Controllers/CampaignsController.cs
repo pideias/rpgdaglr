@@ -9,6 +9,7 @@ namespace RpgTable.Api.Controllers;
 public sealed class CampaignsController(
     CampaignAccessStore store,
     HomeDiceAccountStore accounts,
+    HomeDiceCharacterStore accountCharacters,
     CampaignDocumentsRealtimeHub realtimeHub) : ControllerBase
 {
     [HttpPost]
@@ -91,6 +92,25 @@ public sealed class CampaignsController(
         var identity = CurrentIdentity();
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
         var result = store.ImportCharacter(id, identity, request);
+        return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
+    }
+
+    [HttpGet("{id}/account-characters")]
+    public IActionResult GetAccountCharacters(string id)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        if (identity.AccountId is null)
+            return BadRequest(new { error = "Vincule esta campanha à sua conta HomeDice para importar personagens." });
+        return Ok(accountCharacters.GetForAccount(identity.AccountId));
+    }
+
+    [HttpPost("{id}/characters/from-account/{accountCharacterId}")]
+    public IActionResult ImportAccountCharacter(string id, string accountCharacterId)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var result = store.ImportAccountCharacter(id, identity, accountCharacterId);
         return result.Success ? Ok(result.Character) : BadRequest(new { error = result.Error });
     }
 
@@ -257,6 +277,75 @@ public sealed class CampaignsController(
         return result.Success ? Ok(result.Result) : BadRequest(new { error = result.Error });
     }
 
+    [HttpPost("{id}/combat/start")]
+    public async Task<IActionResult> StartCombat(
+        string id,
+        StartCombatRequest request,
+        CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para iniciar o combate." });
+        if (identity.Role != "Mestre") return Forbid();
+        var result = store.StartCombat(id, identity, request);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        await NotifySessionStateChanged(id, identity, "combat", cancellationToken);
+        return Ok(result.Encounter);
+    }
+
+    [HttpPost("{id}/combat/next")]
+    public async Task<IActionResult> AdvanceCombat(string id, CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para avançar o combate." });
+        if (identity.Role != "Mestre") return Forbid();
+        var result = store.AdvanceCombat(id, identity);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        await NotifySessionStateChanged(id, identity, "combat", cancellationToken);
+        return Ok(result.Encounter);
+    }
+
+    [HttpPut("{id}/combat/initiative")]
+    public async Task<IActionResult> SetCombatInitiative(
+        string id,
+        SetCombatInitiativeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para alterar a iniciativa." });
+        if (identity.Role != "Mestre") return Forbid();
+        var result = store.SetCombatInitiative(id, identity, request);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        await NotifySessionStateChanged(id, identity, "combat", cancellationToken);
+        return Ok(result.Encounter);
+    }
+
+    [HttpDelete("{id}/combat")]
+    public async Task<IActionResult> EndCombat(string id, CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para encerrar o combate." });
+        if (identity.Role != "Mestre") return Forbid();
+        var result = store.EndCombat(id, identity);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        await NotifySessionStateChanged(id, identity, "combat", cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("{id}/fog/reveals")]
+    public async Task<IActionResult> SetFogReveal(
+        string id,
+        FogRevealMutationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para editar a fog." });
+        if (identity.Role != "Mestre") return Forbid();
+        var result = store.SetFogReveal(id, identity, request);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        await NotifySessionStateChanged(id, identity, "fog", cancellationToken);
+        return Ok(result.Reveals);
+    }
+
     [HttpPost("{id}/map/grid")]
     public IActionResult SetGrid(string id, SetGridActiveRequest request)
     {
@@ -293,6 +382,20 @@ public sealed class CampaignsController(
         var authorization = Request.Headers.Authorization.ToString();
         if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
         return store.Resolve(authorization[7..].Trim());
+    }
+
+    private async Task NotifySessionStateChanged(
+        string campaignId,
+        CampaignIdentity identity,
+        string area,
+        CancellationToken cancellationToken)
+    {
+        var members = store.GetMembers(campaignId, identity) ?? [];
+        await realtimeHub.NotifyAsync(
+            campaignId,
+            members.Select(member => member.Id),
+            new { type = "session-state-changed", area },
+            cancellationToken);
     }
 
     private string? CurrentAccountId()

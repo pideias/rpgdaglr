@@ -6,7 +6,8 @@ public sealed record MapEditorRoadDto(
     string Id,
     IReadOnlyList<MapEditorPointDto> Points,
     double Width,
-    string Color);
+    string Color,
+    string Type = "");
 
 public sealed record MapEditorElementDto(
     string Id,
@@ -30,7 +31,10 @@ public sealed record MapEditorProjectDto(
     bool FogEnabled = false,
     double FogOpacity = .82,
     double VisionRadius = .16,
-    string CampaignId = "demo");
+    string CampaignId = "demo",
+    double WorldWidth = 0,
+    double WorldHeight = 0,
+    int SchemaVersion = 0);
 
 public sealed record SaveMapEditorProjectRequest(
     string Id,
@@ -41,7 +45,10 @@ public sealed record SaveMapEditorProjectRequest(
     bool FogEnabled = false,
     double FogOpacity = .82,
     double VisionRadius = .16,
-    string CampaignId = "demo");
+    string CampaignId = "demo",
+    double WorldWidth = 0,
+    double WorldHeight = 0,
+    int SchemaVersion = 0);
 
 public sealed record MapEditorAssetDto(
     string Id,
