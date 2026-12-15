@@ -40,7 +40,10 @@ public sealed record CampaignAccessDto(
     string ParticipantId,
     string DisplayName,
     string Role,
-    int Members);
+    int Members,
+    long PlayedSeconds = 0);
+
+public sealed record CampaignPlaytimeDto(string CampaignId, long PlayedSeconds);
 
 public sealed record CampaignSummaryDto(
     string Id,

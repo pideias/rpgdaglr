@@ -6,7 +6,8 @@ class BoardViewport {
   static const double minZoom = .5;
   static const double maxZoom = 3;
 
-  static double clampZoom(double value) => value.clamp(minZoom, maxZoom).toDouble();
+  static double clampZoom(double value) =>
+      value.clamp(minZoom, maxZoom).toDouble();
 
   static Offset clampOffset(Offset value, Size size, double zoom) {
     // Keep a navigation margin at 100%, where the old formula clamped to zero.
@@ -29,17 +30,48 @@ class BoardViewport {
     );
   }
 
+  static Offset screenToPercent(
+    Offset screenPosition,
+    Size size,
+    Offset offset,
+    double zoom,
+  ) {
+    if (size.width <= 0 || size.height <= 0 || zoom <= 0) return Offset.zero;
+    final center = Offset(size.width / 2, size.height / 2);
+    final mapPosition = center + (screenPosition - offset - center) / zoom;
+    return Offset(
+      mapPosition.dx / size.width * 100,
+      mapPosition.dy / size.height * 100,
+    );
+  }
+
+  static Offset percentToScreen(
+    Offset position,
+    Size size,
+    Offset offset,
+    double zoom,
+  ) {
+    if (size.width <= 0 || size.height <= 0 || zoom <= 0) return Offset.zero;
+    final center = Offset(size.width / 2, size.height / 2);
+    final mapPosition = Offset(
+      size.width * position.dx / 100,
+      size.height * position.dy / 100,
+    );
+    return offset + center + (mapPosition - center) * zoom;
+  }
+
   static double scaleFromHorizontalDrag({
     required double initialScale,
     required double startX,
     required double currentX,
     required double centerX,
     required double screenDiameter,
-  }) => (initialScale +
-          ((currentX - centerX).abs() - (startX - centerX).abs()) /
-              math.max(screenDiameter, 1))
-      .clamp(.5, 2.5)
-      .toDouble();
+  }) =>
+      (initialScale +
+              ((currentX - centerX).abs() - (startX - centerX).abs()) /
+                  math.max(screenDiameter, 1))
+          .clamp(.5, 2.5)
+          .toDouble();
 
   static double scaleFromRadialDrag({
     required double initialScale,
@@ -47,11 +79,13 @@ class BoardViewport {
     required Offset currentPosition,
     required Offset center,
     required double screenDiameter,
-  }) => (initialScale +
-          ((currentPosition - center).distance - (startPosition - center).distance) /
-              math.max(screenDiameter, 1))
-      .clamp(.5, 2.5)
-      .toDouble();
+  }) =>
+      (initialScale +
+              ((currentPosition - center).distance -
+                      (startPosition - center).distance) /
+                  math.max(screenDiameter, 1))
+          .clamp(.5, 2.5)
+          .toDouble();
 
   static bool isWithinTokenBounds(Offset point, Offset center, double scale) {
     final halfDiameter = 23 * scale;
@@ -59,7 +93,10 @@ class BoardViewport {
         (point.dy - center.dy).abs() <= halfDiameter;
   }
 
-  static double shortestAngularDelta(double previousAngle, double currentAngle) {
+  static double shortestAngularDelta(
+    double previousAngle,
+    double currentAngle,
+  ) {
     var delta = currentAngle - previousAngle;
     if (delta > math.pi) delta -= math.pi * 2;
     if (delta < -math.pi) delta += math.pi * 2;
@@ -71,6 +108,8 @@ class BoardViewport {
     return normalized < 0 ? normalized + 360 : normalized;
   }
 
-  static double rotationDegreesFromDrag(double initialRotation, double accumulatedRadians) =>
-      initialRotation + accumulatedRadians * 180 / math.pi;
+  static double rotationDegreesFromDrag(
+    double initialRotation,
+    double accumulatedRadians,
+  ) => initialRotation + accumulatedRadians * 180 / math.pi;
 }

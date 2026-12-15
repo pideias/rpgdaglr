@@ -23,7 +23,8 @@ class CampaignAccess {
       participantId = json['participantId'] as String,
       displayName = json['displayName'] as String,
       role = json['role'] as String,
-      members = (json['members'] as num).toInt();
+      members = (json['members'] as num).toInt(),
+      playedSeconds = (json['playedSeconds'] as num?)?.toInt() ?? 0;
 
   final String token;
   final String campaignId;
@@ -33,6 +34,7 @@ class CampaignAccess {
   final String displayName;
   final String role;
   final int members;
+  final int playedSeconds;
 
   bool get isMaster => role == 'Mestre';
 
@@ -45,6 +47,7 @@ class CampaignAccess {
     'displayName': displayName,
     'role': role,
     'members': members,
+    'playedSeconds': playedSeconds,
   };
 }
 

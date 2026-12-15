@@ -77,7 +77,9 @@ class _HomeDiceAccountScreenState extends State<HomeDiceAccountScreen> {
   bool _busy = false;
   bool _loading = true;
   bool _loadingCampaigns = false;
+  bool _loadingPlaytime = false;
   String? _error;
+  Timer? _campaignPlaytimeRefresh;
 
   Uri get _accountsUri => Uri.parse('${widget.apiBase}/accounts');
 
@@ -113,12 +115,21 @@ class _HomeDiceAccountScreenState extends State<HomeDiceAccountScreen> {
   void initState() {
     super.initState();
     _restoreAccount();
+    _campaignPlaytimeRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted &&
+          _account != null &&
+          !_loadingCampaigns &&
+          !_loadingPlaytime) {
+        unawaited(_refreshCampaignPlaytime());
+      }
+    });
   }
 
   void _openAccess(CampaignAccess access) => widget.onAccess(access);
 
   @override
   void dispose() {
+    _campaignPlaytimeRefresh?.cancel();
     _email.dispose();
     _displayName.dispose();
     _password.dispose();
@@ -262,6 +273,43 @@ class _HomeDiceAccountScreenState extends State<HomeDiceAccountScreen> {
 
   Future<void> _loadDashboardData() async {
     await Future.wait([_loadCampaigns(), _loadCharacters()]);
+  }
+
+  Future<void> _refreshCampaignPlaytime() async {
+    final account = _account;
+    if (account == null || _loadingPlaytime) return;
+    setState(() => _loadingPlaytime = true);
+    try {
+      final response = await http
+          .get(
+            _accountsUri.resolve('/api/accounts/playtime'),
+            headers: {'Authorization': 'Bearer ${account.token}'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode >= 400) return;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return;
+      final playedSecondsByCampaign = <String, int>{
+        for (final item in decoded.whereType<Map>())
+          if (item['campaignId'] is String)
+            item['campaignId'] as String:
+                (item['playedSeconds'] as num?)?.toInt() ?? 0,
+      };
+      if (!mounted) return;
+      setState(() {
+        _campaigns = _campaigns.map((campaign) {
+          final updated = campaign.toJson();
+          updated['playedSeconds'] =
+              playedSecondsByCampaign[campaign.campaignId] ??
+              campaign.playedSeconds;
+          return CampaignAccess(updated);
+        }).toList();
+      });
+    } catch (_) {
+      // Playtime refresh is best-effort; the dashboard remains usable offline.
+    } finally {
+      if (mounted) setState(() => _loadingPlaytime = false);
+    }
   }
 
   Future<void> _loadAccountDashboard(String token) async {
@@ -532,6 +580,51 @@ class _HomeDiceAccountScreenState extends State<HomeDiceAccountScreen> {
     );
   }
 
+  int get _totalPlayedSeconds =>
+      _campaigns.fold(0, (total, campaign) => total + campaign.playedSeconds);
+
+  Widget _playtimeOverview(HomeDiceThemeOption theme) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: const Color(0xFF0F1320),
+      border: Border.all(color: theme.primary.withValues(alpha: .4)),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.timer_outlined, color: theme.primary, size: 28),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'TEMPO TOTAL DE RPG',
+                style: TextStyle(
+                  fontSize: 10,
+                  letterSpacing: 1.1,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _formatPlayedTime(_totalPlayedSeconds),
+                style: TextStyle(
+                  color: theme.primary,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                'Somado em ${_campaigns.length} campanhas',
+                style: const TextStyle(fontSize: 10, color: Colors.white54),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = HomeDiceThemeOption.byId(widget.themeId);
@@ -704,6 +797,8 @@ class _HomeDiceAccountScreenState extends State<HomeDiceAccountScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 14),
+              _playtimeOverview(theme),
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -1003,9 +1098,23 @@ class _CampaignCard extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text('${access.role} · ${access.members} na campanha'),
+      subtitle: Text(
+        '${access.role} · ${access.members} na campanha\n'
+        '${_formatPlayedTime(access.playedSeconds)} jogados',
+      ),
       trailing: Icon(Icons.arrow_forward_ios, size: 14, color: accent),
       onTap: onOpen,
     ),
   );
+}
+
+String _formatPlayedTime(int playedSeconds) {
+  final safeSeconds = playedSeconds < 0 ? 0 : playedSeconds;
+  final hours = safeSeconds ~/ 3600;
+  final minutes = (safeSeconds % 3600) ~/ 60;
+  if (hours > 0) {
+    return minutes == 0 ? '${hours}h' : '${hours}h ${minutes}min';
+  }
+  if (minutes > 0) return '${minutes}min';
+  return safeSeconds == 0 ? '0min' : '<1min';
 }

@@ -37,21 +37,38 @@ public sealed record SessionDto(
     string? SystemDefinition = null,
     DateTime? ServerTimeUtc = null,
     IReadOnlyList<CampaignBoardTextDto>? BoardTexts = null,
-    CombatEncounterDto? CombatEncounter = null);
+    CombatEncounterDto? CombatEncounter = null,
+    bool? FogEnabled = null,
+    double? FogOpacity = null,
+    double? VisionRadius = null,
+    bool? FogStartsCovered = null);
 
 public sealed record FogRevealDto(
     string ParticipantId,
     double X,
     double Y,
     string SceneId = "default",
-    bool? IsRevealed = null);
+    bool? IsRevealed = null,
+    string? BrushShape = null,
+    double? BrushSize = null);
 
 public sealed record FogRevealMutationRequest(
     string SceneId,
     double X,
     double Y,
     bool IsRevealed,
-    string? ParticipantId = null);
+    string? ParticipantId = null,
+    IReadOnlyList<FogRevealPointDto>? Points = null,
+    bool? StartsCovered = null,
+    string? BrushShape = null,
+    double? BrushSize = null);
+
+public sealed record FogRevealPointDto(double X, double Y);
+
+public sealed record FogSettingsMutationRequest(
+    bool Enabled,
+    double? Opacity = null,
+    double? VisionRadius = null);
 
 public sealed record CombatantDto(string CharacterId, int Initiative);
 

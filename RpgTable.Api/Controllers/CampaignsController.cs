@@ -58,6 +58,17 @@ public sealed class CampaignsController(
         return session is null ? NotFound(new { error = "Campanha não encontrada para este participante." }) : Ok(session);
     }
 
+    [HttpPost("{id}/playtime/{eventName}")]
+    public IActionResult TrackPlaytime(string id, string eventName)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        var result = store.TrackPlaytime(id, identity, eventName);
+        return result.Success
+            ? Ok(new { playedSeconds = result.PlayedSeconds })
+            : BadRequest(new { error = result.Error });
+    }
+
     [HttpGet("{id}/participants")]
     public IActionResult GetParticipants(string id)
     {
@@ -344,6 +355,20 @@ public sealed class CampaignsController(
         if (!result.Success) return BadRequest(new { error = result.Error });
         await NotifySessionStateChanged(id, identity, "fog", cancellationToken);
         return Ok(result.Reveals);
+    }
+
+    [HttpPost("{id}/fog/settings")]
+    public async Task<IActionResult> SetFogSettings(
+        string id,
+        FogSettingsMutationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var identity = CurrentIdentity();
+        if (identity is null) return Unauthorized(new { error = "Entre na campanha para editar a fog." });
+        var result = store.SetFogSettings(id, identity, request);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        await NotifySessionStateChanged(id, identity, "fog", cancellationToken);
+        return Ok(new { fogEnabled = request.Enabled });
     }
 
     [HttpPost("{id}/map/grid")]

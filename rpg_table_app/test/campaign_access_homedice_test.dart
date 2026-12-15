@@ -3,6 +3,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rpg_table_app/campaign_access_screen.dart';
 
 void main() {
+  test('CampaignAccess lê o tempo jogado e mantém compatibilidade antiga', () {
+    final access = CampaignAccess({
+      'token': 'token',
+      'campaignId': 'campanha',
+      'campaignName': 'A Cripta',
+      'inviteCode': 'ABC123',
+      'participantId': 'participante',
+      'displayName': 'Kaio',
+      'role': 'Jogador',
+      'members': 4,
+      'playedSeconds': 7320,
+    });
+    final legacyAccess = CampaignAccess({
+      'token': 'token',
+      'campaignId': 'antiga',
+      'campaignName': 'Campanha antiga',
+      'inviteCode': 'ABC124',
+      'participantId': 'participante',
+      'displayName': 'Kaio',
+      'role': 'Mestre',
+      'members': 1,
+    });
+
+    expect(access.playedSeconds, 7320);
+    expect(legacyAccess.playedSeconds, 0);
+  });
+
   testWidgets('acesso da campanha usa a identidade HomeDice', (tester) async {
     tester.view.physicalSize = const Size(1000, 1000);
     tester.view.devicePixelRatio = 1;

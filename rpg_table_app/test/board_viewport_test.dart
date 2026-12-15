@@ -28,6 +28,32 @@ void main() {
       );
     });
 
+    test('fog converte tela e mapa corretamente após pan e zoom', () {
+      const offset = Offset(74, -36);
+      for (final zoom in [.5, 1.0, 2.0, 3.0]) {
+        for (final point in [
+          const Offset(0, 0),
+          const Offset(50, 50),
+          const Offset(100, 100),
+        ]) {
+          final screen = BoardViewport.percentToScreen(
+            point,
+            size,
+            offset,
+            zoom,
+          );
+          expect(
+            BoardViewport.screenToPercent(screen, size, offset, zoom).dx,
+            closeTo(point.dx, .0001),
+          );
+          expect(
+            BoardViewport.screenToPercent(screen, size, offset, zoom).dy,
+            closeTo(point.dy, .0001),
+          );
+        }
+      }
+    });
+
     test('continua permitindo reduzir o zoom até 50%', () {
       expect(BoardViewport.clampZoom(.1), .5);
     });
@@ -76,10 +102,22 @@ void main() {
 
     test('hitbox do token acompanha o diâmetro nas escalas alteradas', () {
       const center = Offset(200, 150);
-      expect(BoardViewport.isWithinTokenBounds(const Offset(223, 150), center, 1), isTrue);
-      expect(BoardViewport.isWithinTokenBounds(const Offset(223.1, 150), center, 1), isFalse);
-      expect(BoardViewport.isWithinTokenBounds(const Offset(211, 150), center, .5), isTrue);
-      expect(BoardViewport.isWithinTokenBounds(const Offset(211.6, 150), center, .5), isFalse);
+      expect(
+        BoardViewport.isWithinTokenBounds(const Offset(223, 150), center, 1),
+        isTrue,
+      );
+      expect(
+        BoardViewport.isWithinTokenBounds(const Offset(223.1, 150), center, 1),
+        isFalse,
+      );
+      expect(
+        BoardViewport.isWithinTokenBounds(const Offset(211, 150), center, .5),
+        isTrue,
+      );
+      expect(
+        BoardViewport.isWithinTokenBounds(const Offset(211.6, 150), center, .5),
+        isFalse,
+      );
     });
 
     test('rotação segue o sentido e atravessa 180° sem salto', () {

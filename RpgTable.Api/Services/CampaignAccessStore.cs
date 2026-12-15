@@ -11,6 +11,7 @@ public sealed class CampaignAccessStore
 {
     private const int PasswordIterations = 210_000;
     private const int MaxSheetFieldsPerCharacter = 1_000;
+    private static readonly TimeSpan MaxPlaytimeHeartbeatGap = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TemporaryPingLifetime = TimeSpan.FromSeconds(5);
     private static readonly char[] InviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
     private static readonly HashSet<string> BoardTextFonts = new(StringComparer.Ordinal)
@@ -174,16 +175,103 @@ public sealed class CampaignAccessStore
         lock (_gate)
         {
             var result = new List<CampaignAccessDto>();
+            var now = DateTimeOffset.UtcNow;
+            var changed = false;
             foreach (var campaign in _campaigns.OrderByDescending(item => item.CreatedAt))
             {
                 var member = campaign.Members.FirstOrDefault(item => item.AccountId == accountId);
                 if (member is null) continue;
+                changed |= FinalizeStalePlaytime(member, now);
                 var token = IssueToken(campaign, member);
                 result.Add(ToAccess(campaign, member, token));
             }
-            if (result.Count > 0) Persist();
+            if (result.Count > 0 || changed) Persist();
             return result;
         }
+    }
+
+    public IReadOnlyList<CampaignPlaytimeDto> GetAccountPlaytimes(string accountId)
+    {
+        lock (_gate)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var changed = false;
+            var playtimes = new List<CampaignPlaytimeDto>();
+            foreach (var campaign in _campaigns)
+            {
+                var member = campaign.Members.FirstOrDefault(item => item.AccountId == accountId);
+                if (member is null) continue;
+                changed |= FinalizeStalePlaytime(member, now);
+                playtimes.Add(new CampaignPlaytimeDto(
+                    campaign.Id,
+                    member.PlayedSeconds + CurrentPlaytimeSeconds(member, now)));
+            }
+            if (changed) Persist();
+            return playtimes;
+        }
+    }
+
+    public (bool Success, string? Error, long PlayedSeconds) TrackPlaytime(
+        string campaignId,
+        CampaignIdentity identity,
+        string eventName)
+    {
+        var normalizedEvent = Clean(eventName, 16).ToLowerInvariant();
+        if (normalizedEvent is not ("start" or "heartbeat" or "stop"))
+            return (false, "Evento de tempo de jogo inválido.", 0);
+
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null)
+                return (false, "Campanha não encontrada para este participante.", 0);
+            var member = campaign.Members.FirstOrDefault(item => item.Id == identity.ParticipantId);
+            if (member is null)
+                return (false, "Participante não encontrado na campanha.", 0);
+            var now = DateTimeOffset.UtcNow;
+            var changed = false;
+
+            if (member.PlaytimeLastHeartbeatAt is { } lastHeartbeat)
+            {
+                var elapsed = now - lastHeartbeat;
+                var bounded = elapsed < TimeSpan.Zero
+                    ? TimeSpan.Zero
+                    : elapsed > MaxPlaytimeHeartbeatGap
+                        ? MaxPlaytimeHeartbeatGap
+                        : elapsed;
+                member.PlayedSeconds += (long)bounded.TotalSeconds;
+                member.PlaytimeLastHeartbeatAt = null;
+                changed = true;
+            }
+
+            if (normalizedEvent != "stop")
+            {
+                member.PlaytimeLastHeartbeatAt = now;
+                changed = true;
+            }
+
+            if (changed) Persist();
+            return (true, null, member.PlayedSeconds);
+        }
+    }
+
+    private static bool FinalizeStalePlaytime(MemberRecord member, DateTimeOffset now)
+    {
+        if (member.PlaytimeLastHeartbeatAt is not { } lastHeartbeat ||
+            now - lastHeartbeat <= MaxPlaytimeHeartbeatGap)
+            return false;
+
+        member.PlayedSeconds += (long)MaxPlaytimeHeartbeatGap.TotalSeconds;
+        member.PlaytimeLastHeartbeatAt = null;
+        return true;
+    }
+
+    private static long CurrentPlaytimeSeconds(MemberRecord member, DateTimeOffset now)
+    {
+        if (member.PlaytimeLastHeartbeatAt is not { } lastHeartbeat) return 0;
+        var elapsed = now - lastHeartbeat;
+        if (elapsed < TimeSpan.Zero) return 0;
+        return (long)Math.Min(elapsed.TotalSeconds, MaxPlaytimeHeartbeatGap.TotalSeconds);
     }
 
     public CampaignIdentity? Resolve(string? token)
@@ -310,8 +398,11 @@ public sealed class CampaignAccessStore
                 campaign.Members.Count, visibleCharacters, campaign.Activity.ToArray(),
                 campaign.Pings.ToArray(), campaign.GridActive, campaign.GridCellSize,
                 isMaster ? campaign.FogReveals.ToArray() : campaign.FogReveals
-                    .Where(reveal => reveal.ParticipantId == member.Id).ToArray(),
-                campaign.SystemDefinition, DateTime.UtcNow, visibleBoardTexts, campaign.CombatEncounter);
+                    .Where(reveal => string.IsNullOrEmpty(reveal.ParticipantId) ||
+                        reveal.ParticipantId == member.Id).ToArray(),
+                campaign.SystemDefinition, DateTime.UtcNow, visibleBoardTexts, campaign.CombatEncounter,
+                campaign.FogEnabled, campaign.FogOpacity, campaign.VisionRadius,
+                campaign.FogStartsCovered);
         }
     }
 
@@ -329,26 +420,51 @@ public sealed class CampaignAccessStore
             var sceneId = Clean(request.SceneId, 120);
             if (!IsValidSceneId(sceneId))
                 return (false, "Cena inválida.", null);
-            if (!double.IsFinite(request.X) || !double.IsFinite(request.Y))
+            IReadOnlyList<FogRevealPointDto> points =
+                request.Points is { Count: > 0 } providedPoints
+                    ? providedPoints
+                    : [new FogRevealPointDto(request.X, request.Y)];
+            if (points.Count > 300)
+                return (false, "O traço da fog contém pontos demais.", null);
+            if (points.Any(point => !double.IsFinite(point.X) || !double.IsFinite(point.Y)))
                 return (false, "A posição da fog é inválida.", null);
+            var brushShape = Clean(request.BrushShape, 16).ToLowerInvariant();
+            if (brushShape.Length == 0) brushShape = "circle";
+            if (brushShape is not ("circle" or "square"))
+                return (false, "Formato do pincel de fog inválido.", null);
+            if (request.BrushSize is double requestedBrushSize &&
+                !double.IsFinite(requestedBrushSize))
+                return (false, "Tamanho do pincel de fog inválido.", null);
+            var brushSize = request.BrushSize is double size
+                ? Math.Clamp(size, .04, .5)
+                : (double?)null;
 
-            var participants = string.IsNullOrWhiteSpace(request.ParticipantId)
-                ? campaign.Members.Where(member => member.Role == "Jogador").ToArray()
+            var participantIds = string.IsNullOrWhiteSpace(request.ParticipantId)
+                ? new[] { string.Empty }
                 : campaign.Members
                     .Where(member => member.Role == "Jogador" && member.Id == request.ParticipantId)
+                    .Select(member => member.Id)
                     .ToArray();
-            if (participants.Length == 0 && !string.IsNullOrWhiteSpace(request.ParticipantId))
+            if (participantIds.Length == 0)
                 return (false, "Jogador não encontrado.", null);
 
-            foreach (var participant in participants)
+            foreach (var participantId in participantIds)
             {
-                campaign.FogReveals.Add(new FogRevealDto(
-                    participant.Id,
-                    Math.Clamp(request.X, 0, 100),
-                    Math.Clamp(request.Y, 0, 100),
-                    sceneId,
-                    request.IsRevealed));
+                foreach (var point in points)
+                {
+                    campaign.FogReveals.Add(new FogRevealDto(
+                        participantId,
+                        Math.Clamp(point.X, 0, 100),
+                        Math.Clamp(point.Y, 0, 100),
+                        sceneId,
+                        request.IsRevealed,
+                        brushShape,
+                        brushSize));
+                }
             }
+            if (campaign.FogEnabled != true)
+                campaign.FogStartsCovered = request.StartsCovered ?? request.IsRevealed;
+            campaign.FogEnabled = true;
             if (campaign.FogReveals.Count > 10_000)
                 campaign.FogReveals.RemoveRange(0, campaign.FogReveals.Count - 10_000);
 
@@ -357,8 +473,37 @@ public sealed class CampaignAccessStore
                 "map");
             Persist();
             return (true, null, campaign.FogReveals
-                .Where(reveal => reveal.ParticipantId == identity.ParticipantId)
+                .Where(reveal => string.IsNullOrEmpty(reveal.ParticipantId) ||
+                    reveal.ParticipantId == identity.ParticipantId)
                 .ToArray());
+        }
+    }
+
+    public (bool Success, string? Error) SetFogSettings(
+        string campaignId,
+        CampaignIdentity identity,
+        FogSettingsMutationRequest request)
+    {
+        lock (_gate)
+        {
+            var campaign = FindCampaign(campaignId, identity);
+            if (campaign is null) return (false, "Campanha não encontrada.");
+            if (identity.Role != "Mestre")
+                return (false, "Somente o mestre pode alterar a fog.");
+            if (request.Opacity is double opacity && !double.IsFinite(opacity))
+                return (false, "A opacidade da fog é inválida.");
+            if (request.VisionRadius is double radius && !double.IsFinite(radius))
+                return (false, "O raio de visão da fog é inválido.");
+
+            campaign.FogEnabled = request.Enabled;
+            if (request.Enabled && campaign.FogStartsCovered is null)
+                campaign.FogStartsCovered = true;
+            if (request.Opacity is double validOpacity)
+                campaign.FogOpacity = Math.Clamp(validOpacity, .2, .95);
+            if (request.VisionRadius is double validRadius)
+                campaign.VisionRadius = Math.Clamp(validRadius, .05, .5);
+            Persist();
+            return (true, null);
         }
     }
 
@@ -1156,7 +1301,8 @@ public sealed class CampaignAccessStore
 
     private static CampaignAccessDto ToAccess(CampaignRecord campaign, MemberRecord member, string token) =>
         new(token, campaign.Id, campaign.Name, campaign.InviteCode, member.Id,
-            member.DisplayName, member.Role, campaign.Members.Count);
+            member.DisplayName, member.Role, campaign.Members.Count,
+            member.PlayedSeconds + CurrentPlaytimeSeconds(member, DateTimeOffset.UtcNow));
 
     private static string Clean(string? value, int maxLength) =>
         string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim()[..Math.Min(value.Trim().Length, maxLength)];
@@ -1186,6 +1332,10 @@ public sealed class CampaignAccessStore
         public List<MapPingDto> Pings { get; init; } = [];
         public List<CampaignBoardTextDto> BoardTexts { get; init; } = [];
         public CombatEncounterDto? CombatEncounter { get; set; }
+        public bool? FogEnabled { get; set; }
+        public double? FogOpacity { get; set; }
+        public double? VisionRadius { get; set; }
+        public bool? FogStartsCovered { get; set; }
         public bool GridActive { get; set; } = true;
         public int GridCellSize { get; set; } = 34;
     }
@@ -1197,6 +1347,8 @@ public sealed class CampaignAccessStore
         public string Role { get; init; } = string.Empty;
         public string? AccountId { get; set; }
         public DateTimeOffset JoinedAt { get; init; }
+        public long PlayedSeconds { get; set; }
+        public DateTimeOffset? PlaytimeLastHeartbeatAt { get; set; }
     }
 
     private sealed class TokenRecord

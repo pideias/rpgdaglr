@@ -69,6 +69,15 @@ public sealed class HomeDiceAccountsController(
         return Ok(campaigns.GetAccountCampaigns(account.AccountId));
     }
 
+    [HttpGet("playtime")]
+    public IActionResult ListPlaytime()
+    {
+        var account = accounts.Resolve(BearerToken());
+        return account is null
+            ? Unauthorized(new { error = "Entre na sua conta HomeDice." })
+            : Ok(campaigns.GetAccountPlaytimes(account.AccountId));
+    }
+
     [HttpGet("characters")]
     public IActionResult ListCharacters()
     {

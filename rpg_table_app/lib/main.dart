@@ -2703,7 +2703,8 @@ class GameRoomPage extends StatefulWidget {
   State<GameRoomPage> createState() => _GameRoomPageState();
 }
 
-class _GameRoomPageState extends State<GameRoomPage> {
+class _GameRoomPageState extends State<GameRoomPage>
+    with WidgetsBindingObserver {
   String get _api => _configuredApiBase;
   String get _campaignApi => '$_api/campaigns/${widget.access.campaignId}';
   bool get _isMaster => widget.access.isMaster;
@@ -2716,10 +2717,17 @@ class _GameRoomPageState extends State<GameRoomPage> {
   WebSocketChannel? _campaignUpdates;
   StreamSubscription<dynamic>? _campaignUpdatesSubscription;
   Timer? _refreshTimer;
+  Timer? _playtimeTimer;
+  Future<void> _playtimeQueue = Future<void>.value();
+  bool _playtimeInForeground = true;
   List<GameCharacter> _characters = [];
   List<_BoardTextInfo> _boardTexts = [];
   final Set<String> _pendingBoardTextDeletionIds = {};
   List<FogRevealMarker> _fogReveals = [];
+  bool? _campaignFogEnabled;
+  double? _campaignFogOpacity;
+  double? _campaignVisionRadius;
+  bool? _campaignFogStartsCovered;
   CombatEncounterInfo? _combatEncounter;
   List<ActivityItem> _activity = [];
   List<_MapPingInfo> _pings = [];
@@ -2741,13 +2749,18 @@ class _GameRoomPageState extends State<GameRoomPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _homeDiceThemeId = widget.homeDiceThemeId;
     _loadSession();
     unawaited(_connectCampaignUpdates());
+    unawaited(_recordPlaytime('start'));
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 4),
       (_) => _loadSession(quiet: true),
     );
+    _playtimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_playtimeInForeground) unawaited(_recordPlaytime('heartbeat'));
+    });
   }
 
   void _setHomeDiceTheme(int themeId) {
@@ -2757,11 +2770,44 @@ class _GameRoomPageState extends State<GameRoomPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    _playtimeTimer?.cancel();
+    unawaited(_recordPlaytime('stop'));
     unawaited(_campaignUpdatesSubscription?.cancel() ?? Future<void>.value());
     unawaited(_campaignUpdates?.sink.close() ?? Future<void>.value());
     _client.close();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _playtimeInForeground = true;
+      unawaited(_recordPlaytime('start'));
+    } else if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _playtimeInForeground = false;
+      unawaited(_recordPlaytime('stop'));
+    }
+  }
+
+  Future<void> _recordPlaytime(String event) {
+    _playtimeQueue = _playtimeQueue.catchError((Object _) {}).then((_) async {
+      if (!mounted && event != 'stop') return;
+      try {
+        await http
+            .post(
+              Uri.parse('$_campaignApi/playtime/$event'),
+              headers: _authHeaders,
+            )
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {
+        // Playtime is best-effort; gameplay must not be interrupted.
+      }
+    });
+    return _playtimeQueue;
   }
 
   Future<void> _connectCampaignUpdates() async {
@@ -2937,6 +2983,10 @@ class _GameRoomPageState extends State<GameRoomPage> {
             .map((item) => Map<String, dynamic>.from(item))
             .map(FogRevealMarker.fromJson)
             .toList();
+        _campaignFogEnabled = json['fogEnabled'] as bool?;
+        _campaignFogOpacity = (json['fogOpacity'] as num?)?.toDouble();
+        _campaignVisionRadius = (json['visionRadius'] as num?)?.toDouble();
+        _campaignFogStartsCovered = json['fogStartsCovered'] as bool?;
         _combatEncounter = json['combatEncounter'] is Map<String, dynamic>
             ? CombatEncounterInfo.fromJson(
                 json['combatEncounter'] as Map<String, dynamic>,
@@ -3052,6 +3102,7 @@ class _GameRoomPageState extends State<GameRoomPage> {
   }
 
   Future<void> _leaveCampaign() async {
+    await _recordPlaytime('stop');
     try {
       await http
           .post(
@@ -3383,6 +3434,14 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                             characters: _characters,
                                             boardTexts: _boardTexts,
                                             fogReveals: _fogReveals,
+                                            campaignFogEnabled:
+                                                _campaignFogEnabled,
+                                            campaignFogOpacity:
+                                                _campaignFogOpacity,
+                                            campaignVisionRadius:
+                                                _campaignVisionRadius,
+                                            campaignFogStartsCovered:
+                                                _campaignFogStartsCovered,
                                             combatEncounter: _combatEncounter,
                                             onMove: _moveCharacter,
                                             onTokenDragStateChanged:
@@ -3437,6 +3496,14 @@ class _GameRoomPageState extends State<GameRoomPage> {
                                             characters: _characters,
                                             boardTexts: _boardTexts,
                                             fogReveals: _fogReveals,
+                                            campaignFogEnabled:
+                                                _campaignFogEnabled,
+                                            campaignFogOpacity:
+                                                _campaignFogOpacity,
+                                            campaignVisionRadius:
+                                                _campaignVisionRadius,
+                                            campaignFogStartsCovered:
+                                                _campaignFogStartsCovered,
                                             combatEncounter: _combatEncounter,
                                             onMove: _moveCharacter,
                                             onTokenDragStateChanged:
@@ -5195,6 +5262,10 @@ class _Board extends StatefulWidget {
     required this.characters,
     required this.boardTexts,
     required this.fogReveals,
+    required this.campaignFogEnabled,
+    required this.campaignFogOpacity,
+    required this.campaignVisionRadius,
+    required this.campaignFogStartsCovered,
     required this.combatEncounter,
     required this.onMove,
     required this.onTokenDragStateChanged,
@@ -5223,6 +5294,10 @@ class _Board extends StatefulWidget {
   final List<GameCharacter> characters;
   final List<_BoardTextInfo> boardTexts;
   final List<FogRevealMarker> fogReveals;
+  final bool? campaignFogEnabled;
+  final double? campaignFogOpacity;
+  final double? campaignVisionRadius;
+  final bool? campaignFogStartsCovered;
   final CombatEncounterInfo? combatEncounter;
   final _CharacterMove onMove;
   final ValueChanged<String?> onTokenDragStateChanged;
@@ -5323,6 +5398,11 @@ class _BoardState extends State<_Board> {
   String? _draggingCharacterId;
   bool _addingBoardText = false;
   String? _fogBrushMode;
+  String? _fogStrokeMode;
+  String _fogBrushShape = 'circle';
+  double _fogBrushSize = .24;
+  final List<Offset> _fogStrokePoints = [];
+  Offset? _lastFogBrushPosition;
   bool _penPressed = false;
   final ValueNotifier<Offset?> _penCursorPosition = ValueNotifier(null);
   final AudioPlayer _penClickPlayer = AudioPlayer();
@@ -5344,6 +5424,20 @@ class _BoardState extends State<_Board> {
   Size _mapSize = Size.zero;
   final GlobalKey _mapViewportKey = GlobalKey();
   final FocusNode _boardFocusNode = FocusNode();
+
+  bool get _fogEnabled =>
+      widget.campaignFogEnabled ?? _publishedProject?.fogEnabled ?? false;
+  double get _fogOpacity =>
+      widget.campaignFogOpacity ?? _publishedProject?.fogOpacity ?? .82;
+  double get _fogVisionRadius =>
+      widget.campaignVisionRadius ?? _publishedProject?.visionRadius ?? .16;
+  bool get _fogStartsCovered {
+    if (_fogEnabled && widget.campaignFogStartsCovered != null) {
+      return widget.campaignFogStartsCovered!;
+    }
+    if (_fogEnabled && _publishedProject?.fogEnabled == true) return true;
+    return _fogBrushMode == 'reveal';
+  }
 
   static final Uint8List _penClickWave = _createPenClickWave();
 
@@ -6296,7 +6390,7 @@ class _BoardState extends State<_Board> {
     final (columns, rows) = _currentGridResolution;
     await showDialog<void>(
       context: context,
-      builder: (_) => _ScenarioLibraryDialog(
+      builder: (_) => ScenarioLibraryDialog(
         library:
             _scenarioLibrary ??
             const MapScenarioLibrary(scenarios: [], activeScenarioId: null),
@@ -6322,11 +6416,11 @@ class _BoardState extends State<_Board> {
         allowedExtensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
       );
       if (file == null) return null;
-      final length = await file.length();
-      if (length == null || length == 0) {
+      final imageBytes = await file.readAsBytes();
+      if (imageBytes.isEmpty) {
         throw Exception('A imagem do cenário está vazia.');
       }
-      if (length > 20 * 1024 * 1024) {
+      if (imageBytes.length > 20 * 1024 * 1024) {
         throw Exception('O cenário deve ter até 20 MB.');
       }
 
@@ -6360,7 +6454,7 @@ class _BoardState extends State<_Board> {
             ..files.add(
               http.MultipartFile.fromBytes(
                 'file',
-                await file.readAsBytes(),
+                imageBytes,
                 filename: file.name,
               ),
             );
@@ -6372,7 +6466,6 @@ class _BoardState extends State<_Board> {
         final message = body is Map ? body['error'] as String? : null;
         throw Exception(message ?? 'Não consegui importar o cenário.');
       }
-      await _loadMap(quiet: true);
       return MapScenario.fromJson(body as Map<String, dynamic>);
     } catch (error) {
       if (mounted) {
@@ -8017,30 +8110,141 @@ class _BoardState extends State<_Board> {
     _orbitalCharacterId = null;
     _resizingBoardTextId = null;
     _fogBrushMode = null;
+    _fogStrokeMode = null;
+    _fogStrokePoints.clear();
+    _lastFogBrushPosition = null;
     if (!_addingBoardText) _penCursorPosition.value = null;
   });
 
-  void _setFogBrush(String mode) => setState(() {
-    _fogBrushMode = _fogBrushMode == mode ? null : mode;
-    _addingBoardText = false;
-    _penCursorPosition.value = null;
-    _orbitalCharacterId = null;
-  });
+  void _setFogBrush(String mode) {
+    setState(() {
+      _fogBrushMode = _fogBrushMode == mode ? null : mode;
+      _fogStrokeMode = null;
+      _fogStrokePoints.clear();
+      _lastFogBrushPosition = null;
+      _addingBoardText = false;
+      _penCursorPosition.value = null;
+      _orbitalCharacterId = null;
+    });
+  }
 
-  Future<void> _paintFogAt(Offset position) async {
+  Future<void> _configureFogBrush() async {
+    var selectedShape = _fogBrushShape;
+    var selectedSize = _fogBrushSize;
+    final result = await showDialog<(String, double)>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: _panel,
+          title: const Text('Pincel de fog'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Formato do pincel'),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'circle',
+                      label: Text('Redondo'),
+                      icon: Icon(Icons.circle_outlined),
+                    ),
+                    ButtonSegment(
+                      value: 'square',
+                      label: Text('Quadrado'),
+                      icon: Icon(Icons.crop_square),
+                    ),
+                  ],
+                  selected: {selectedShape},
+                  onSelectionChanged: (value) =>
+                      setDialogState(() => selectedShape = value.first),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Tamanho: ${(selectedSize * 100).round()}% do lado menor do mapa',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                Slider(
+                  value: selectedSize,
+                  min: .04,
+                  max: .5,
+                  divisions: 23,
+                  activeColor: _accent,
+                  label: '${(selectedSize * 100).round()}%',
+                  onChanged: (value) =>
+                      setDialogState(() => selectedSize = value),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                dialogContext,
+                (selectedShape, selectedSize),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _accent,
+                foregroundColor: const Color(0xFF061018),
+              ),
+              child: const Text('Aplicar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _fogBrushShape = result.$1;
+        _fogBrushSize = result.$2;
+      });
+    }
+  }
+
+  void _addFogStrokePoint(Offset position) {
     final mode = _fogBrushMode;
     final width = _mapSize.width;
     final height = _mapSize.height;
     if (!widget.isMaster || mode == null || width <= 0 || height <= 0) return;
+    if (_fogStrokePoints.length >= 300) return;
+    if (_fogStrokePoints.isNotEmpty && _lastFogBrushPosition != null) {
+      final minimumSpacing = math.max(
+        3.0,
+        _mapSize.shortestSide * _fogBrushSize * _mapZoom * .35,
+      );
+      if ((position - _lastFogBrushPosition!).distance < minimumSpacing) return;
+    }
 
-    final x =
-        (width / 2 + (position.dx - _mapOffset.dx - width / 2) / _mapZoom) /
-        width *
-        100;
-    final y =
-        (height / 2 + (position.dy - _mapOffset.dy - height / 2) / _mapZoom) /
-        height *
-        100;
+    final normalized = BoardViewport.screenToPercent(
+      position,
+      _mapSize,
+      _mapOffset,
+      _mapZoom,
+    );
+    _fogStrokeMode = mode;
+    _fogStrokePoints.add(
+      Offset(
+        normalized.dx.clamp(0, 100).toDouble(),
+        normalized.dy.clamp(0, 100).toDouble(),
+      ),
+    );
+    _lastFogBrushPosition = position;
+  }
+
+  Future<void> _commitFogStroke() async {
+    final mode = _fogStrokeMode ?? _fogBrushMode;
+    final points = List<Offset>.of(_fogStrokePoints);
+    _fogStrokeMode = null;
+    _fogStrokePoints.clear();
+    _lastFogBrushPosition = null;
+    if (!widget.isMaster || mode == null || points.isEmpty) return;
     try {
       final response = await http.post(
         Uri.parse(
@@ -8052,14 +8256,57 @@ class _BoardState extends State<_Board> {
         },
         body: jsonEncode({
           'sceneId': _currentSceneId,
-          'x': x.clamp(0, 100),
-          'y': y.clamp(0, 100),
+          'x': points.first.dx,
+          'y': points.first.dy,
+          'startsCovered': _fogStartsCovered,
+          'brushShape': _fogBrushShape,
+          'brushSize': _fogBrushSize,
+          'points': [
+            for (final point in points) {'x': point.dx, 'y': point.dy},
+          ],
           'isRevealed': mode == 'reveal',
         }),
       );
       if (response.statusCode >= 400) {
         final body = jsonDecode(response.body) as Map<String, dynamic>;
         throw Exception(body['error'] ?? 'Não consegui atualizar a fog.');
+      }
+      await widget.onRefreshSession();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              mode == 'reveal' ? 'Área revelada.' : 'Área coberta com fog.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _setCampaignFogEnabled(bool enabled) async {
+    try {
+      final response = await http.post(
+        Uri.parse(
+          '${widget.apiBase}/campaigns/${widget.campaignId}/fog/settings',
+        ),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${widget.token}',
+        },
+        body: jsonEncode({'enabled': enabled}),
+      );
+      if (response.statusCode >= 400) {
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(body['error'] ?? 'Não consegui alterar a fog.');
       }
       await widget.onRefreshSession();
     } catch (error) {
@@ -8266,6 +8513,9 @@ class _BoardState extends State<_Board> {
                 }
               }
               final activeScenario = _scenarioLibrary?.activeScenario;
+              final fogEnabled = _fogEnabled;
+              final fogOpacity = _fogOpacity;
+              final fogVisionRadius = _fogVisionRadius;
               final ownCharacterReveals = widget.isMaster
                   ? <FogRevealMarker>[]
                   : widget.characters
@@ -8301,7 +8551,7 @@ class _BoardState extends State<_Board> {
                 onPointerDown: (event) {
                   if (_fogBrushMode != null &&
                       (event.buttons & kPrimaryMouseButton) != 0) {
-                    unawaited(_paintFogAt(event.localPosition));
+                    _addFogStrokePoint(event.localPosition);
                   }
                   final selected = orbitalCharacter;
                   if (selected != null &&
@@ -8341,6 +8591,22 @@ class _BoardState extends State<_Board> {
                       final ping = _pingAt(event.localPosition, w, h);
                       if (ping != null) unawaited(widget.onRemovePing(ping.id));
                     }
+                  }
+                },
+                onPointerMove: (event) {
+                  if (_fogBrushMode != null &&
+                      (event.buttons & kPrimaryMouseButton) != 0) {
+                    _addFogStrokePoint(event.localPosition);
+                  }
+                },
+                onPointerUp: (_) {
+                  if (_fogStrokePoints.isNotEmpty) {
+                    unawaited(_commitFogStroke());
+                  }
+                },
+                onPointerCancel: (_) {
+                  if (_fogStrokePoints.isNotEmpty) {
+                    unawaited(_commitFogStroke());
                   }
                 },
                 child: Focus(
@@ -8761,8 +9027,8 @@ class _BoardState extends State<_Board> {
                                   ),
                                 );
                               }),
-                          if (_publishedProject?.fogEnabled == true &&
-                              !widget.isMaster)
+                          if (fogEnabled ||
+                              (widget.isMaster && _fogBrushMode != null))
                             Positioned.fill(
                               child: IgnorePointer(
                                 child: Transform.translate(
@@ -8776,9 +9042,11 @@ class _BoardState extends State<_Board> {
                                         ...widget.fogReveals,
                                       ],
                                       sceneId: sceneId,
-                                      opacity: _publishedProject!.fogOpacity,
-                                      visionRadius:
-                                          _publishedProject!.visionRadius,
+                                      opacity: widget.isMaster
+                                          ? fogOpacity * .3
+                                          : fogOpacity,
+                                      visionRadius: fogVisionRadius,
+                                      startsCovered: _fogStartsCovered,
                                     ),
                                   ),
                                 ),
@@ -8959,6 +9227,23 @@ class _BoardState extends State<_Board> {
                                                   ),
                                                   const SizedBox(height: 6),
                                                   _toolbeltButton(
+                                                    _fogEnabled
+                                                        ? Icons
+                                                              .cloud_done_outlined
+                                                        : Icons
+                                                              .cloud_off_outlined,
+                                                    _fogEnabled
+                                                        ? 'Desativar fog'
+                                                        : 'Ativar fog',
+                                                    () => unawaited(
+                                                      _setCampaignFogEnabled(
+                                                        !_fogEnabled,
+                                                      ),
+                                                    ),
+                                                    active: _fogEnabled,
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  _toolbeltButton(
                                                     Icons.visibility_outlined,
                                                     'Revelar área da fog',
                                                     () =>
@@ -8975,6 +9260,16 @@ class _BoardState extends State<_Board> {
                                                     () => _setFogBrush('hide'),
                                                     active:
                                                         _fogBrushMode == 'hide',
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  _toolbeltButton(
+                                                    _fogBrushShape == 'circle'
+                                                        ? Icons.circle_outlined
+                                                        : Icons.crop_square,
+                                                    'Pincel ${_fogBrushShape == 'circle' ? 'redondo' : 'quadrado'} · ${(100 * _fogBrushSize).round()}%',
+                                                    _configureFogBrush,
+                                                    active:
+                                                        _fogBrushMode != null,
                                                   ),
                                                   const SizedBox(height: 6),
                                                 ],
@@ -9733,8 +10028,8 @@ class _ScenarioImportDialogState extends State<_ScenarioImportDialog> {
   }
 }
 
-class _ScenarioLibraryDialog extends StatefulWidget {
-  const _ScenarioLibraryDialog({
+class ScenarioLibraryDialog extends StatefulWidget {
+  const ScenarioLibraryDialog({
     required this.library,
     required this.assetBase,
     required this.assetHeaders,
@@ -9759,10 +10054,10 @@ class _ScenarioLibraryDialog extends StatefulWidget {
   final Future<void> Function(String) onDelete;
 
   @override
-  State<_ScenarioLibraryDialog> createState() => _ScenarioLibraryDialogState();
+  State<ScenarioLibraryDialog> createState() => _ScenarioLibraryDialogState();
 }
 
-class _ScenarioLibraryDialogState extends State<_ScenarioLibraryDialog> {
+class _ScenarioLibraryDialogState extends State<ScenarioLibraryDialog> {
   late List<MapScenario> _scenarios;
   late String? _activeScenarioId;
   bool _busy = false;
@@ -9780,15 +10075,15 @@ class _ScenarioLibraryDialogState extends State<_ScenarioLibraryDialog> {
     try {
       final scenario = await widget.onImport();
       if (scenario != null && mounted) {
+        setState(() {
+          _scenarios = [
+            scenario,
+            ..._scenarios.where((item) => item.id != scenario.id),
+          ];
+        });
         final activated = await widget.onUse(scenario.id);
         if (mounted) {
-          setState(() {
-            _scenarios = [
-              scenario,
-              ..._scenarios.where((item) => item.id != scenario.id),
-            ];
-            if (activated) _activeScenarioId = scenario.id;
-          });
+          if (activated) setState(() => _activeScenarioId = scenario.id);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
