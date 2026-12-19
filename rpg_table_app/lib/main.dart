@@ -11005,142 +11005,132 @@ class _ScenarioCard extends StatefulWidget {
 }
 
 class _ScenarioCardState extends State<_ScenarioCard> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
-    final showActions =
-        _hovered || !kIsWeb || MediaQuery.sizeOf(context).width < 900;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(11),
-        child: Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFF090B12),
-            border: Border.all(
-              color: widget.isActive ? _accent : _line,
-              width: widget.isActive ? 2 : 1,
+    const showActions = true;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(11),
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF090B12),
+          border: Border.all(
+            color: widget.isActive ? _accent : _line,
+            width: widget.isActive ? 2 : 1,
+          ),
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.network(
+              widget.imageUrl,
+              headers: widget.imageHeaders,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) => const Center(
+                child: Icon(Icons.broken_image_outlined, color: Colors.white38),
+              ),
             ),
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.network(
-                widget.imageUrl,
-                headers: widget.imageHeaders,
-                fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) => const Center(
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white38,
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(9, 20, 9, 8),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Color(0xEE10120F)],
                   ),
                 ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.scenario.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${widget.scenario.gridCellSize} px por célula',
+                      style: const TextStyle(
+                        fontSize: 9,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ),
+            if (widget.isMaster)
               Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(9, 20, 9, 8),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Color(0xEE10120F)],
+                left: 4,
+                top: 4,
+                child: IgnorePointer(
+                  ignoring: !showActions,
+                  child: AnimatedOpacity(
+                    opacity: showActions ? 1 : 0,
+                    duration: const Duration(milliseconds: 150),
+                    child: Tooltip(
+                      message: 'Trocar cenário',
+                      child: Material(
+                        color: const Color(0xDD191C18),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onUse,
+                          icon: const Icon(
+                            Icons.arrow_upward_rounded,
+                            size: 18,
+                            color: _accent,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.scenario.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${widget.scenario.gridCellSize} px por célula',
-                        style: const TextStyle(
-                          fontSize: 9,
-                          color: Colors.white54,
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ),
-              if (widget.isMaster)
-                Positioned(
-                  left: 4,
-                  top: 4,
-                  child: IgnorePointer(
-                    ignoring: !showActions,
-                    child: AnimatedOpacity(
-                      opacity: showActions ? 1 : 0,
-                      duration: const Duration(milliseconds: 150),
-                      child: Tooltip(
-                        message: 'Trocar cenário',
-                        child: Material(
-                          color: const Color(0xDD191C18),
-                          shape: const CircleBorder(),
-                          child: IconButton(
-                            visualDensity: VisualDensity.compact,
-                            onPressed: widget.onUse,
-                            icon: const Icon(
-                              Icons.arrow_upward_rounded,
-                              size: 18,
-                              color: _accent,
-                            ),
+            if (widget.isActive)
+              const Positioned(
+                right: 7,
+                bottom: 47,
+                child: Icon(Icons.check_circle, color: _accent, size: 17),
+              ),
+            if (widget.isMaster)
+              Positioned(
+                right: 4,
+                top: 4,
+                child: IgnorePointer(
+                  ignoring: !showActions,
+                  child: AnimatedOpacity(
+                    opacity: showActions ? 1 : 0,
+                    duration: const Duration(milliseconds: 150),
+                    child: Tooltip(
+                      message: 'Excluir',
+                      child: Material(
+                        color: const Color(0xDD321A1A),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: widget.onDelete,
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 17,
+                            color: Color(0xFFFF8D8D),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              if (widget.isActive)
-                const Positioned(
-                  right: 7,
-                  bottom: 47,
-                  child: Icon(Icons.check_circle, color: _accent, size: 17),
-                ),
-              if (widget.isMaster)
-                Positioned(
-                  right: 4,
-                  top: 4,
-                  child: IgnorePointer(
-                    ignoring: !showActions,
-                    child: AnimatedOpacity(
-                      opacity: showActions ? 1 : 0,
-                      duration: const Duration(milliseconds: 150),
-                      child: Tooltip(
-                        message: 'Excluir',
-                        child: Material(
-                          color: const Color(0xDD321A1A),
-                          shape: const CircleBorder(),
-                          child: IconButton(
-                            visualDensity: VisualDensity.compact,
-                            onPressed: widget.onDelete,
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              size: 17,
-                              color: Color(0xFFFF8D8D),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
