@@ -1269,6 +1269,7 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final project = _project;
+    final mobile = MediaQuery.sizeOf(context).width < 600;
     return Focus(
       autofocus: true,
       onKeyEvent: _handleEditorKeyEvent,
@@ -1284,48 +1285,143 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
             title: Text(
               widget.standalone ? 'Editor de mapa local' : 'Criador de mapas',
             ),
-            actions: [
-              IconButton(
-                onPressed: _undoStack.isEmpty ? null : _undo,
-                tooltip: 'Desfazer',
-                icon: const Icon(Icons.undo),
-              ),
-              IconButton(
-                onPressed: _redoStack.isEmpty ? null : _redo,
-                tooltip: 'Refazer',
-                icon: const Icon(Icons.redo),
-              ),
-              if (project != null)
-                IconButton(
-                  onPressed: _newProject,
-                  tooltip: 'Novo mapa',
-                  icon: const Icon(Icons.add_box_outlined),
-                ),
-              IconButton(
-                onPressed: _importProject,
-                tooltip: 'Importar mapa JSON',
-                icon: const Icon(Icons.file_open_outlined),
-              ),
-              IconButton(
-                onPressed: _exportProject,
-                tooltip: 'Exportar mapa JSON',
-                icon: const Icon(Icons.file_download_outlined),
-              ),
-              TextButton.icon(
-                onPressed: _saving ? null : _saveProject,
-                icon: const Icon(Icons.save_outlined),
-                label: Text(_saveState),
-              ),
-              if (!widget.standalone)
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: FilledButton.icon(
-                    onPressed: _publishing ? null : _publish,
-                    icon: const Icon(Icons.publish, size: 17),
-                    label: Text(_publishing ? 'Publicando…' : 'Usar na sessão'),
-                  ),
-                ),
-            ],
+            actions: mobile
+                ? [
+                    IconButton(
+                      onPressed: _saving ? null : _saveProject,
+                      tooltip: 'Salvar mapa · $_saveState',
+                      icon: const Icon(Icons.save_outlined),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Mais ações do mapa',
+                      onSelected: (action) {
+                        switch (action) {
+                          case 'undo':
+                            _undo();
+                          case 'redo':
+                            _redo();
+                          case 'new':
+                            _newProject();
+                          case 'import':
+                            _importProject();
+                          case 'export':
+                            _exportProject();
+                          case 'publish':
+                            _publish();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'undo',
+                          enabled: _undoStack.isNotEmpty,
+                          child: const Row(
+                            children: [
+                              Icon(Icons.undo),
+                              SizedBox(width: 12),
+                              Text('Desfazer'),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'redo',
+                          enabled: _redoStack.isNotEmpty,
+                          child: const Row(
+                            children: [
+                              Icon(Icons.redo),
+                              SizedBox(width: 12),
+                              Text('Refazer'),
+                            ],
+                          ),
+                        ),
+                        if (project != null)
+                          const PopupMenuItem(
+                            value: 'new',
+                            child: Row(
+                              children: [
+                                Icon(Icons.add_box_outlined),
+                                SizedBox(width: 12),
+                                Text('Novo mapa'),
+                              ],
+                            ),
+                          ),
+                        const PopupMenuItem(
+                          value: 'import',
+                          child: Row(
+                            children: [
+                              Icon(Icons.file_open_outlined),
+                              SizedBox(width: 12),
+                              Text('Importar mapa'),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'export',
+                          child: Row(
+                            children: [
+                              Icon(Icons.file_download_outlined),
+                              SizedBox(width: 12),
+                              Text('Exportar mapa'),
+                            ],
+                          ),
+                        ),
+                        if (!widget.standalone)
+                          const PopupMenuItem(
+                            value: 'publish',
+                            child: Row(
+                              children: [
+                                Icon(Icons.publish),
+                                SizedBox(width: 12),
+                                Text('Usar na sessão'),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ]
+                : [
+                    IconButton(
+                      onPressed: _undoStack.isEmpty ? null : _undo,
+                      tooltip: 'Desfazer',
+                      icon: const Icon(Icons.undo),
+                    ),
+                    IconButton(
+                      onPressed: _redoStack.isEmpty ? null : _redo,
+                      tooltip: 'Refazer',
+                      icon: const Icon(Icons.redo),
+                    ),
+                    if (project != null)
+                      IconButton(
+                        onPressed: _newProject,
+                        tooltip: 'Novo mapa',
+                        icon: const Icon(Icons.add_box_outlined),
+                      ),
+                    IconButton(
+                      onPressed: _importProject,
+                      tooltip: 'Importar mapa JSON',
+                      icon: const Icon(Icons.file_open_outlined),
+                    ),
+                    IconButton(
+                      onPressed: _exportProject,
+                      tooltip: 'Exportar mapa JSON',
+                      icon: const Icon(Icons.file_download_outlined),
+                    ),
+                    TextButton.icon(
+                      onPressed: _saving ? null : _saveProject,
+                      icon: const Icon(Icons.save_outlined),
+                      label: Text(_saveState),
+                    ),
+                    if (!widget.standalone)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 10),
+                        child: FilledButton.icon(
+                          onPressed: _publishing ? null : _publish,
+                          icon: const Icon(Icons.publish, size: 17),
+                          label: Text(
+                            _publishing ? 'Publicando…' : 'Usar na sessão',
+                          ),
+                        ),
+                      ),
+                  ],
           ),
           body: _loading
               ? const Center(
@@ -1381,24 +1477,54 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
 
   Widget _projectPicker() {
     final project = _project!;
+    final mobile = MediaQuery.sizeOf(context).width < 600;
+    final nameField = TextField(
+      controller: _nameController,
+      style: const TextStyle(fontSize: 12),
+      decoration: const InputDecoration(
+        isDense: true,
+        labelText: 'Nome do mapa',
+      ),
+      onChanged: (name) => _changeProject(project.copyWith(name: name)),
+    );
+    if (mobile) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+        child: Row(
+          children: [
+            const Icon(Icons.map_outlined, size: 17, color: _editorAccent),
+            const SizedBox(width: 8),
+            Expanded(child: nameField),
+            if (_projects.isNotEmpty)
+              PopupMenuButton<String>(
+                tooltip: 'Abrir outro mapa',
+                icon: const Icon(Icons.folder_open_outlined),
+                onSelected: _selectProject,
+                itemBuilder: (context) => _projects
+                    .map(
+                      (item) => PopupMenuItem(
+                        value: item.id,
+                        child: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
       child: Row(
         children: [
           const Icon(Icons.map_outlined, size: 17, color: _editorAccent),
           const SizedBox(width: 8),
-          SizedBox(
-            width: 260,
-            child: TextField(
-              controller: _nameController,
-              style: const TextStyle(fontSize: 12),
-              decoration: const InputDecoration(
-                isDense: true,
-                labelText: 'Nome do mapa',
-              ),
-              onChanged: (name) => _changeProject(project.copyWith(name: name)),
-            ),
-          ),
+          SizedBox(width: 260, child: nameField),
           const Spacer(),
           if (_projects.isNotEmpty)
             DropdownButton<String>(
@@ -2538,70 +2664,123 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     );
     if (index < 0) return const SizedBox.shrink();
     final element = _project!.elements[index];
-    return Container(
-      color: _editorPanel,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '${element.name} · tamanho ${(element.scale * 100).round()}% · ${_displayRotation(element.rotation).round()}°',
-              style: const TextStyle(fontSize: 10),
-            ),
-          ),
-          SizedBox(
-            width: 140,
-            child: Slider(
-              value: element.scale.clamp(.4, 3).toDouble(),
-              min: .4,
-              max: 3,
-              onChanged: (value) =>
-                  _updateElement(element.copyWith(scale: value)),
-              activeColor: _editorAccent,
-            ),
-          ),
-          SizedBox(
-            width: 140,
-            child: Slider(
-              value: _displayRotation(element.rotation),
-              min: -180,
-              max: 180,
-              onChanged: (value) =>
-                  _updateElement(element.copyWith(rotation: value)),
-              activeColor: _editorAccent,
-            ),
-          ),
-          if (element.kind == 'door' || element.kind == 'light')
-            IconButton(
-              onPressed: element.kind == 'door'
-                  ? () => _updateElement(
-                      element.copyWith(isOpen: !element.isOpen),
-                    )
-                  : () => _updateElement(element.copyWith(isOn: !element.isOn)),
-              tooltip: element.kind == 'door'
-                  ? (element.isOpen ? 'Fechar porta' : 'Abrir porta')
-                  : (element.isOn ? 'Apagar luz' : 'Acender luz'),
-              icon: Icon(
-                element.kind == 'door'
-                    ? Icons.door_front_door
-                    : Icons.lightbulb,
-                color: element.isOn || element.isOpen
-                    ? _editorAccent
-                    : Colors.white54,
-                size: 18,
-              ),
-            ),
-          IconButton(
-            onPressed: _deleteSelected,
-            tooltip: 'Remover',
-            icon: const Icon(
-              Icons.delete_outline,
-              color: Color(0xFFE58C7E),
+    final mobile = MediaQuery.sizeOf(context).width < 600;
+    final toggleButton = element.kind == 'door' || element.kind == 'light'
+        ? IconButton(
+            onPressed: element.kind == 'door'
+                ? () =>
+                      _updateElement(element.copyWith(isOpen: !element.isOpen))
+                : () => _updateElement(element.copyWith(isOn: !element.isOn)),
+            tooltip: element.kind == 'door'
+                ? (element.isOpen ? 'Fechar porta' : 'Abrir porta')
+                : (element.isOn ? 'Apagar luz' : 'Acender luz'),
+            icon: Icon(
+              element.kind == 'door' ? Icons.door_front_door : Icons.lightbulb,
+              color: element.isOn || element.isOpen
+                  ? _editorAccent
+                  : Colors.white54,
               size: 18,
             ),
-          ),
-        ],
+          )
+        : null;
+    final deleteButton = IconButton(
+      onPressed: _deleteSelected,
+      tooltip: 'Remover',
+      icon: const Icon(
+        Icons.delete_outline,
+        color: Color(0xFFE58C7E),
+        size: 18,
       ),
+    );
+    final scaleSlider = Slider(
+      value: element.scale.clamp(.4, 3).toDouble(),
+      min: .4,
+      max: 3,
+      onChanged: (value) => _updateElement(element.copyWith(scale: value)),
+      activeColor: _editorAccent,
+    );
+    final rotationSlider = Slider(
+      value: _displayRotation(element.rotation),
+      min: -180,
+      max: 180,
+      onChanged: (value) => _updateElement(element.copyWith(rotation: value)),
+      activeColor: _editorAccent,
+    );
+    return Container(
+      color: _editorPanel,
+      padding: EdgeInsets.symmetric(
+        horizontal: mobile ? 10 : 14,
+        vertical: mobile ? 7 : 5,
+      ),
+      child: mobile
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        element.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (toggleButton != null) toggleButton,
+                    deleteButton,
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Text(
+                            'Tamanho ${(element.scale * 100).round()}%',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Colors.white60,
+                            ),
+                          ),
+                          scaleSlider,
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Text(
+                            'Rotação ${_displayRotation(element.rotation).round()}°',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Colors.white60,
+                            ),
+                          ),
+                          rotationSlider,
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${element.name} · tamanho ${(element.scale * 100).round()}% · ${_displayRotation(element.rotation).round()}°',
+                    style: const TextStyle(fontSize: 10),
+                  ),
+                ),
+                SizedBox(width: 140, child: scaleSlider),
+                SizedBox(width: 140, child: rotationSlider),
+                if (toggleButton != null) toggleButton,
+                deleteButton,
+              ],
+            ),
     );
   }
 

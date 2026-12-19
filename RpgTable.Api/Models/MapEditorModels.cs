@@ -69,8 +69,10 @@ public sealed record MapScenarioDto(
 
 public sealed record MapScenarioLibraryDto(
     IReadOnlyList<MapScenarioDto> Scenarios,
-    string? ActiveScenarioId);
+    string? ActiveScenarioId,
+    IReadOnlyDictionary<string, string>? PlayerScenarioIds = null);
 
 public sealed record ScenarioCommandRequest(string Role);
+public sealed record AssignScenarioRequest(IReadOnlyList<string>? ParticipantIds = null);
 
 public sealed record MapElementInteractionRequest(string Role, string Action);

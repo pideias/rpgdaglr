@@ -73,7 +73,11 @@ public sealed class CampaignMapEditorController(
     [HttpGet("assets/{id}")]
     public IActionResult GetAsset(string campaignId, string id)
     {
-        if (CurrentIdentity(campaignId) is null) return Unauthorized();
+        var identity = CurrentIdentity(campaignId);
+        if (identity is null) return Unauthorized();
+        if (identity.Role != "Mestre" &&
+            !store.CanViewAsset(campaignId, identity.ParticipantId, id))
+            return NotFound();
         var path = store.GetAssetPath(id, campaignId);
         if (path is null) return NotFound();
         var contentType = Path.GetExtension(path).ToLowerInvariant() switch
@@ -115,10 +119,17 @@ public sealed class CampaignMapEditorController(
     }
 
     [HttpGet("scenarios")]
-    public IActionResult GetScenarios(string campaignId)
+    public IActionResult GetScenarios(string campaignId, [FromQuery] string? viewAs = null)
     {
-        if (CurrentIdentity(campaignId) is null) return Unauthorized();
-        return Ok(store.GetScenarioLibrary(campaignId));
+        var identity = CurrentIdentity(campaignId);
+        if (identity is null) return Unauthorized();
+        if (identity.Role == "Mestre")
+        {
+            if (viewAs is not null && !accessStore.IsPlayer(campaignId, viewAs, identity))
+                return BadRequest(new { error = "Jogador inválido para visualizar o mapa." });
+            return Ok(store.GetScenarioLibrary(campaignId, viewAs, includeAll: true));
+        }
+        return Ok(store.GetScenarioLibrary(campaignId, identity.ParticipantId));
     }
 
     [HttpPost("scenarios")]
@@ -165,6 +176,51 @@ public sealed class CampaignMapEditorController(
         if (!result.Success) return NotFound(new { error = result.Error });
         var grid = accessStore.SetGridCellSize(campaignId, identity, result.Scenario!.GridCellSize);
         return Ok(new { scenario = result.Scenario, gridCellSize = grid.GridCellSize });
+    }
+
+    [HttpPost("scenarios/{id}/assign")]
+    public IActionResult AssignScenario(
+        string campaignId,
+        string id,
+        AssignScenarioRequest request)
+    {
+        var identity = CurrentIdentity(campaignId);
+        if (identity is null) return Unauthorized();
+        if (identity.Role != "Mestre") return Forbid();
+        var members = accessStore.GetMembers(campaignId, identity) ?? [];
+        var playerIds = members
+            .Where(member => member.Role == "Jogador")
+            .Select(member => member.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var requestedParticipantIds = request.ParticipantIds ?? [];
+        var participantIds = requestedParticipantIds
+            .Where(participantId => playerIds.Contains(participantId))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (participantIds.Length == 0 ||
+            participantIds.Length != requestedParticipantIds.Distinct(StringComparer.Ordinal).Count())
+            return BadRequest(new { error = "Escolha um ou mais jogadores válidos da campanha." });
+
+        if (participantIds.Length == playerIds.Count)
+        {
+            var everyone = store.UseScenario(id, identity.Role, campaignId);
+            if (!everyone.Success) return NotFound(new { error = everyone.Error });
+            var grid = accessStore.SetGridCellSize(
+                campaignId,
+                identity,
+                everyone.Scenario!.GridCellSize);
+            return Ok(new
+            {
+                scenario = everyone.Scenario,
+                participantIds,
+                gridCellSize = grid.GridCellSize,
+            });
+        }
+
+        var result = store.AssignScenario(id, participantIds, identity.Role, campaignId);
+        return result.Success
+            ? Ok(new { scenario = result.Scenario, participantIds })
+            : NotFound(new { error = result.Error });
     }
 
     [HttpDelete("scenarios/{id}")]

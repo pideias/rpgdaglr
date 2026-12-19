@@ -58,7 +58,9 @@ public sealed class CampaignMusicStore(IWebHostEnvironment environment, IConfigu
                 : Read<MusicPlaybackDto>(PlaybackPath(campaignId)) ?? new MusicPlaybackDto(null, "stopped", 0, 0, DateTime.UtcNow);
             if (state.Status != "playing") return state;
             var elapsed = (long)(DateTime.UtcNow - state.UpdatedAt).TotalMilliseconds;
-            return state with { PositionMs = Math.Max(0, state.PositionMs + elapsed) };
+            var position = Math.Max(0, state.PositionMs + elapsed);
+            if (state.Loop && state.DurationMs > 0) position %= state.DurationMs;
+            return state with { PositionMs = position };
         }
     }
 
@@ -69,20 +71,35 @@ public sealed class CampaignMusicStore(IWebHostEnvironment environment, IConfigu
             var tracks = ReadTracks(campaignId);
             var current = GetPlayback(campaignId);
             var action = request.Action.Trim().ToLowerInvariant();
-            if (action is not ("play" or "pause" or "resume" or "stop" or "seek"))
+            if (action is not ("play" or "pause" or "resume" or "stop" or "seek" or "loop"))
                 return (false, "Comando de música inválido.", null);
             var trackId = string.IsNullOrWhiteSpace(request.TrackId) ? current.TrackId : request.TrackId;
             if ((action is "play" or "seek") && (trackId is null || !tracks.Any(track => track.Id == trackId)))
                 return (false, "Escolha uma música válida antes de tocar.", null);
-            var position = Math.Clamp(request.PositionMs, 0, 86_400_000);
+            var position = action == "loop"
+                ? current.PositionMs
+                : Math.Clamp(request.PositionMs, 0, 86_400_000);
             if (action is "play" or "stop") position = 0;
-            var status = action == "seek" ? current.Status : action switch
+            var status = action is "seek" or "loop" ? current.Status : action switch
             {
                 "play" or "resume" => "playing",
                 "pause" => "paused",
                 _ => "stopped",
             };
-            var state = new MusicPlaybackDto(trackId, status, position, current.Revision + 1, DateTime.UtcNow);
+            var loop = action == "loop" ? request.Loop ?? current.Loop : current.Loop;
+            var durationMs = request.DurationMs > 0
+                ? Math.Clamp(request.DurationMs, 0, 86_400_000)
+                : action == "play" && trackId != current.TrackId
+                    ? 0
+                    : current.DurationMs;
+            var state = new MusicPlaybackDto(
+                trackId,
+                status,
+                position,
+                current.Revision + 1,
+                DateTime.UtcNow,
+                loop,
+                durationMs);
             _playback[campaignId] = state;
             Persist(PlaybackPath(campaignId), state);
             return (true, null, state);

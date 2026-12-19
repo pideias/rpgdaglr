@@ -22,6 +22,7 @@ public sealed class MapEditorStore
     private readonly List<MapScenarioDto> _scenarios;
     private readonly Dictionary<string, string> _publishedProjectIds;
     private readonly Dictionary<string, string> _activeScenarioIds;
+    private readonly Dictionary<string, Dictionary<string, string>> _playerScenarioIds;
 
     private static HashSet<string> LoadMapAssetIds(bool available)
     {
@@ -62,12 +63,30 @@ public sealed class MapEditorStore
         var scenarioLibrary = Read<StoredScenarioLibrary>(_scenariosFile);
         _scenarios = scenarioLibrary?.Scenarios.ToList() ?? [];
         _activeScenarioIds = scenarioLibrary?.ActiveScenarioIds ?? new Dictionary<string, string>();
+        _playerScenarioIds =
+            scenarioLibrary?.PlayerScenarioIds ??
+            new Dictionary<string, Dictionary<string, string>>();
         if (scenarioLibrary?.ActiveScenarioId is { Length: > 0 } legacyScenarioId)
             _activeScenarioIds.TryAdd("demo", legacyScenarioId);
         foreach (var campaignId in _activeScenarioIds.Keys.ToArray())
         {
             if (!_scenarios.Any(scenario => scenario.Id == _activeScenarioIds[campaignId] && scenario.CampaignId == campaignId))
                 _activeScenarioIds.Remove(campaignId);
+        }
+        foreach (var campaignId in _playerScenarioIds.Keys.ToArray())
+        {
+            var assignments = _playerScenarioIds[campaignId];
+            foreach (var participantId in assignments.Keys.ToArray())
+            {
+                if (string.IsNullOrWhiteSpace(participantId) ||
+                    !_scenarios.Any(scenario =>
+                        scenario.Id == assignments[participantId] &&
+                        scenario.CampaignId == campaignId))
+                {
+                    assignments.Remove(participantId);
+                }
+            }
+            if (assignments.Count == 0) _playerScenarioIds.Remove(campaignId);
         }
     }
 
@@ -98,13 +117,69 @@ public sealed class MapEditorStore
             .OrderByDescending(asset => asset.UploadedAt).ToArray();
     }
 
-    public MapScenarioLibraryDto GetScenarioLibrary(string campaignId = "demo")
+    public MapScenarioLibraryDto GetScenarioLibrary(
+        string campaignId = "demo",
+        string? participantId = null,
+        bool includeAll = false)
     {
         lock (_gate)
+        {
+            var activeScenarioId = participantId is null
+                ? _activeScenarioIds.GetValueOrDefault(campaignId)
+                : ActiveScenarioFor(campaignId, participantId);
+            var scenarios = _scenarios
+                .Where(scenario =>
+                    scenario.CampaignId == campaignId &&
+                    (includeAll || scenario.Id == activeScenarioId))
+                .OrderByDescending(scenario => scenario.ImportedAt)
+                .ToArray();
             return new MapScenarioLibraryDto(
-                _scenarios.Where(scenario => scenario.CampaignId == campaignId)
-                    .OrderByDescending(scenario => scenario.ImportedAt).ToArray(),
-                _activeScenarioIds.GetValueOrDefault(campaignId));
+                scenarios,
+                activeScenarioId,
+                includeAll
+                    ? _playerScenarioIds.GetValueOrDefault(campaignId)
+                        ?? new Dictionary<string, string>()
+                    : null);
+        }
+    }
+
+    public HashSet<string> GetVisibleSceneIds(string campaignId, string participantId)
+    {
+        lock (_gate)
+        {
+            var sceneId = ActiveScenarioFor(campaignId, participantId) is { } scenarioId
+                ? $"scenario:{scenarioId}"
+                : _publishedProjectIds.TryGetValue(campaignId, out var projectId)
+                    ? $"project:{projectId}"
+                    : "default";
+            return [sceneId];
+        }
+    }
+
+    public bool CanViewScene(string campaignId, string participantId, string sceneId) =>
+        GetVisibleSceneIds(campaignId, participantId).Contains(sceneId);
+
+    public bool CanViewAsset(string campaignId, string participantId, string assetId)
+    {
+        lock (_gate)
+        {
+            var activeScenarioId = ActiveScenarioFor(campaignId, participantId);
+            if (activeScenarioId is not null &&
+                _scenarios.Any(scenario =>
+                    scenario.CampaignId == campaignId &&
+                    scenario.Id == activeScenarioId &&
+                    scenario.AssetId == assetId))
+            {
+                return true;
+            }
+
+            if (!_publishedProjectIds.TryGetValue(campaignId, out var projectId)) return false;
+            var project = _projects.FirstOrDefault(item =>
+                item.CampaignId == campaignId && item.Id == projectId);
+            return project is not null &&
+                (project.BackgroundAssetId == assetId ||
+                 project.Elements.Any(element => element.AssetId == assetId));
+        }
     }
 
     public MapScenarioDto AddScenario(string name, string assetId, int gridCellSize, string campaignId = "demo")
@@ -136,6 +211,51 @@ public sealed class MapEditorStore
             var scenario = _scenarios.FirstOrDefault(item => item.Id == id && item.CampaignId == campaignId);
             if (scenario is null) return (false, "Cenário não encontrado.", null);
             _activeScenarioIds[campaignId] = scenario.Id;
+            _playerScenarioIds.Remove(campaignId);
+            PersistScenarioLibrary();
+            return (true, null, scenario);
+        }
+    }
+
+    public (bool Success, string? Error, MapScenarioDto? Scenario) AssignScenario(
+        string id,
+        IReadOnlyCollection<string> participantIds,
+        string role,
+        string campaignId = "demo")
+    {
+        if (!string.Equals(role, "Mestre", StringComparison.OrdinalIgnoreCase))
+            return (false, "Somente o mestre pode atribuir cenários.", null);
+        var selectedParticipants = participantIds
+            .Where(participantId => !string.IsNullOrWhiteSpace(participantId))
+            .ToHashSet(StringComparer.Ordinal);
+        if (selectedParticipants.Count == 0)
+            return (false, "Escolha um jogador para atribuir o cenário.", null);
+
+        lock (_gate)
+        {
+            var scenario = _scenarios.FirstOrDefault(item =>
+                item.Id == id && item.CampaignId == campaignId);
+            if (scenario is null) return (false, "Cenário não encontrado.", null);
+            if (_activeScenarioIds.GetValueOrDefault(campaignId) == scenario.Id)
+                _activeScenarioIds.Remove(campaignId);
+            if (!_playerScenarioIds.TryGetValue(campaignId, out var assignments))
+            {
+                assignments = new Dictionary<string, string>();
+                _playerScenarioIds[campaignId] = assignments;
+            }
+            foreach (var oldAssignment in assignments
+                .Where(item =>
+                    item.Value == scenario.Id &&
+                    !selectedParticipants.Contains(item.Key))
+                .Select(item => item.Key)
+                .ToArray())
+            {
+                assignments.Remove(oldAssignment);
+            }
+            foreach (var participantId in selectedParticipants)
+            {
+                assignments[participantId] = scenario.Id;
+            }
             PersistScenarioLibrary();
             return (true, null, scenario);
         }
@@ -154,11 +274,30 @@ public sealed class MapEditorStore
             var wasActive = _activeScenarioIds.GetValueOrDefault(campaignId) == scenario.Id;
             _scenarios.Remove(scenario);
             if (wasActive) _activeScenarioIds.Remove(campaignId);
+            var removedAssignments = false;
+            if (_playerScenarioIds.TryGetValue(campaignId, out var assignments))
+            {
+                foreach (var participantId in assignments
+                    .Where(item => item.Value == scenario.Id)
+                    .Select(item => item.Key)
+                    .ToArray())
+                {
+                    assignments.Remove(participantId);
+                    removedAssignments = true;
+                }
+                if (assignments.Count == 0) _playerScenarioIds.Remove(campaignId);
+            }
             PersistScenarioLibrary();
             RemoveUnusedAsset(scenario.AssetId);
-            return (true, null, wasActive);
+            return (true, null, wasActive || removedAssignments);
         }
     }
+
+    private string? ActiveScenarioFor(string campaignId, string participantId) =>
+        _playerScenarioIds.TryGetValue(campaignId, out var assignments) &&
+            assignments.TryGetValue(participantId, out var assignedScenarioId)
+                ? assignedScenarioId
+                : _activeScenarioIds.GetValueOrDefault(campaignId);
 
     private void RemoveUnusedAsset(string assetId)
     {
@@ -186,7 +325,8 @@ public sealed class MapEditorStore
         Persist(_scenariosFile, new StoredScenarioLibrary(
             _scenarios.ToArray(),
             _activeScenarioIds,
-            _activeScenarioIds.GetValueOrDefault("demo")));
+            _activeScenarioIds.GetValueOrDefault("demo"),
+            _playerScenarioIds));
 
     public MapEditorProjectDto SaveProject(SaveMapEditorProjectRequest request, string campaignId = "demo")
     {
@@ -367,5 +507,6 @@ public sealed class MapEditorStore
     private sealed record StoredScenarioLibrary(
         MapScenarioDto[] Scenarios,
         Dictionary<string, string>? ActiveScenarioIds = null,
-        string? ActiveScenarioId = null);
+        string? ActiveScenarioId = null,
+        Dictionary<string, Dictionary<string, string>>? PlayerScenarioIds = null);
 }

@@ -10,7 +10,8 @@ public sealed class CampaignsController(
     CampaignAccessStore store,
     HomeDiceAccountStore accounts,
     HomeDiceCharacterStore accountCharacters,
-    CampaignDocumentsRealtimeHub realtimeHub) : ControllerBase
+    CampaignDocumentsRealtimeHub realtimeHub,
+    MapEditorStore mapEditorStore) : ControllerBase
 {
     [HttpPost]
     public IActionResult Create(CreateCampaignRequest request)
@@ -55,7 +56,24 @@ public sealed class CampaignsController(
         var identity = CurrentIdentity();
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
         var session = store.GetSession(id, identity);
-        return session is null ? NotFound(new { error = "Campanha não encontrada para este participante." }) : Ok(session);
+        if (session is null) return NotFound(new { error = "Campanha não encontrada para este participante." });
+        if (identity.Role != "Mestre")
+        {
+            var visibleScenes = mapEditorStore.GetVisibleSceneIds(id, identity.ParticipantId);
+            session = session with
+            {
+                Characters = session.Characters.Select(character => character with
+                {
+                    BoardPlacements = character.BoardPlacements?
+                        .Where(placement => visibleScenes.Contains(placement.Key))
+                        .ToDictionary(placement => placement.Key, placement => placement.Value),
+                }).ToArray(),
+                FogReveals = session.FogReveals?
+                    .Where(reveal => visibleScenes.Contains(reveal.SceneId))
+                    .ToArray(),
+            };
+        }
+        return Ok(session);
     }
 
     [HttpPost("{id}/playtime/{eventName}")]
@@ -152,6 +170,10 @@ public sealed class CampaignsController(
     {
         var identity = CurrentIdentity();
         if (identity is null) return Unauthorized(new { error = "Entre na campanha para continuar." });
+        if (identity.Role != "Mestre" &&
+            request.SceneId is { Length: > 0 } requestedSceneId &&
+            !mapEditorStore.CanViewScene(id, identity.ParticipantId, requestedSceneId))
+            return Forbid();
         var result = store.MoveCharacter(id, characterId, identity, request);
         if (!result.Success || result.Character is null)
             return BadRequest(new { error = result.Error });
@@ -163,9 +185,15 @@ public sealed class CampaignsController(
         var scenePlacement = sceneId is null
             ? null
             : result.Character.BoardPlacements?.GetValueOrDefault(sceneId);
+        var recipients = members
+            .Where(member =>
+                sceneId is null ||
+                member.Role == "Mestre" ||
+                mapEditorStore.CanViewScene(id, member.Id, sceneId))
+            .Select(member => member.Id);
         await realtimeHub.NotifyAsync(
             id,
-            members.Select(member => member.Id),
+            recipients,
             new
             {
                 type = "character-moved",
@@ -177,7 +205,14 @@ public sealed class CampaignsController(
                 movedBy = identity.ParticipantId,
             },
             cancellationToken);
-        return Ok(result.Character);
+        if (identity.Role == "Mestre") return Ok(result.Character);
+        var visibleScenes = mapEditorStore.GetVisibleSceneIds(id, identity.ParticipantId);
+        return Ok(result.Character with
+        {
+            BoardPlacements = result.Character.BoardPlacements?
+                .Where(placement => visibleScenes.Contains(placement.Key))
+                .ToDictionary(placement => placement.Key, placement => placement.Value),
+        });
     }
 
     [HttpPut("{id}/characters/{characterId}/hp")]

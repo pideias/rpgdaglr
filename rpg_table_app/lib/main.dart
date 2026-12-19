@@ -285,7 +285,8 @@ class GameCharacter {
   double xForScene(String sceneId) => boardPlacements[sceneId]?.x ?? x;
   double yForScene(String sceneId) => boardPlacements[sceneId]?.y ?? y;
   bool isVisibleInScene(String sceneId) =>
-      boardPlacements[sceneId]?.isVisible ?? visibleOnBoard;
+      boardPlacements[sceneId]?.isVisible ??
+      (!sceneId.startsWith('scenario:') && visibleOnBoard);
 
   void setScenePlacement(
     String sceneId, {
@@ -297,7 +298,10 @@ class GameCharacter {
     boardPlacements[sceneId] = CharacterBoardPlacement(
       x: (x ?? previous?.x ?? this.x).clamp(5, 95).toDouble(),
       y: (y ?? previous?.y ?? this.y).clamp(8, 92).toDouble(),
-      isVisible: isVisible ?? previous?.isVisible ?? visibleOnBoard,
+      isVisible:
+          isVisible ??
+          previous?.isVisible ??
+          (!sceneId.startsWith('scenario:') && visibleOnBoard),
     );
   }
 }
@@ -3427,67 +3431,44 @@ class _GameRoomPageState extends State<GameRoomPage>
                           children: [
                             SizedBox.expand(
                               child: compact
-                                  ? Column(
-                                      children: [
-                                        Expanded(
-                                          child: _Board(
-                                            characters: _characters,
-                                            boardTexts: _boardTexts,
-                                            fogReveals: _fogReveals,
-                                            campaignFogEnabled:
-                                                _campaignFogEnabled,
-                                            campaignFogOpacity:
-                                                _campaignFogOpacity,
-                                            campaignVisionRadius:
-                                                _campaignVisionRadius,
-                                            campaignFogStartsCovered:
-                                                _campaignFogStartsCovered,
-                                            combatEncounter: _combatEncounter,
-                                            onMove: _moveCharacter,
-                                            onTokenDragStateChanged:
-                                                _setActiveTokenDrag,
-                                            onBoardTextInteractionChanged:
-                                                _setActiveBoardTextInteraction,
-                                            onCreateBoardText: _createBoardText,
-                                            onUpdateBoardText: _updateBoardText,
-                                            onDeleteBoardText: _deleteBoardText,
-                                            onAppearanceChanged:
-                                                _updateCharacterAppearance,
-                                            onUpdateHitPoints:
-                                                _updateCharacterHp,
-                                            nowUtc: _serverNowUtc,
-                                            pings: _pings,
-                                            onPing: _createMapPing,
-                                            onRemovePing: _removeMapPing,
-                                            gridActive: _gridActive,
-                                            gridCellSize: _gridCellSize,
-                                            onGridSettingsChanged:
-                                                _setGridSettings,
-                                            onRefreshSession: () =>
-                                                _loadSession(quiet: true),
-                                            apiBase: _api,
-                                            campaignId:
-                                                widget.access.campaignId,
-                                            participantId:
-                                                widget.access.participantId,
-                                            token: widget.access.token,
-                                            isMaster: _isMaster,
-                                            displayName:
-                                                widget.access.displayName,
-                                          ),
-                                        ),
-                                        SizedBox(
-                                          height: 190,
-                                          child: _RightPanel(
-                                            characters: _characters,
-                                            activity: _activity,
-                                            lastRoll: _lastRoll,
-                                            rolling: _rolling,
-                                            onRoll: _rollDice,
-                                            compact: true,
-                                          ),
-                                        ),
-                                      ],
+                                  ? _Board(
+                                      characters: _characters,
+                                      boardTexts: _boardTexts,
+                                      fogReveals: _fogReveals,
+                                      campaignFogEnabled: _campaignFogEnabled,
+                                      campaignFogOpacity: _campaignFogOpacity,
+                                      campaignVisionRadius:
+                                          _campaignVisionRadius,
+                                      campaignFogStartsCovered:
+                                          _campaignFogStartsCovered,
+                                      combatEncounter: _combatEncounter,
+                                      onMove: _moveCharacter,
+                                      onTokenDragStateChanged:
+                                          _setActiveTokenDrag,
+                                      onBoardTextInteractionChanged:
+                                          _setActiveBoardTextInteraction,
+                                      onCreateBoardText: _createBoardText,
+                                      onUpdateBoardText: _updateBoardText,
+                                      onDeleteBoardText: _deleteBoardText,
+                                      onAppearanceChanged:
+                                          _updateCharacterAppearance,
+                                      onUpdateHitPoints: _updateCharacterHp,
+                                      nowUtc: _serverNowUtc,
+                                      pings: _pings,
+                                      onPing: _createMapPing,
+                                      onRemovePing: _removeMapPing,
+                                      gridActive: _gridActive,
+                                      gridCellSize: _gridCellSize,
+                                      onGridSettingsChanged: _setGridSettings,
+                                      onRefreshSession: () =>
+                                          _loadSession(quiet: true),
+                                      apiBase: _api,
+                                      campaignId: widget.access.campaignId,
+                                      participantId:
+                                          widget.access.participantId,
+                                      token: widget.access.token,
+                                      isMaster: _isMaster,
+                                      displayName: widget.access.displayName,
                                     )
                                   : Row(
                                       children: [
@@ -4073,6 +4054,35 @@ class _MusicTrack {
   final int sizeBytes;
 }
 
+class CampaignParticipant {
+  const CampaignParticipant({
+    required this.id,
+    required this.displayName,
+    required this.role,
+  });
+
+  final String id, displayName, role;
+
+  factory CampaignParticipant.fromJson(Map<String, dynamic> json) =>
+      CampaignParticipant(
+        id: json['id'] as String,
+        displayName: json['displayName'] as String,
+        role: json['role'] as String? ?? 'Jogador',
+      );
+}
+
+class ScenarioAssignmentSelection {
+  const ScenarioAssignmentSelection({
+    required this.participantIds,
+    required this.characterIds,
+    required this.allPlayers,
+  });
+
+  final List<String> participantIds;
+  final List<String> characterIds;
+  final bool allPlayers;
+}
+
 class _MusicScreen extends StatefulWidget {
   const _MusicScreen({
     required this.apiBase,
@@ -4095,8 +4105,11 @@ class _MusicScreenState extends State<_MusicScreen> {
   String? _selectedTrackId, _activeTrackId, _loadedTrackId;
   String _playbackStatus = 'stopped';
   int _revision = -1, _syncTicks = 0;
+  int _syncedDurationMs = 0;
   Duration _position = Duration.zero, _duration = Duration.zero;
   double _volume = .75;
+  bool _loopEnabled = false;
+  bool _durationSyncPending = false;
   bool _loading = true, _uploading = false, _commandPending = false;
   bool _polling = false, _audioEnabled = false;
   String? _error;
@@ -4118,13 +4131,24 @@ class _MusicScreenState extends State<_MusicScreen> {
     _subscriptions.add(
       _player.onDurationChanged.listen((value) {
         if (mounted) setState(() => _duration = value);
+        if (widget.isMaster &&
+            _loopEnabled &&
+            _activeTrackId != null &&
+            value.inMilliseconds > 0 &&
+            value.inMilliseconds != _syncedDurationMs) {
+          if (_commandPending) {
+            _durationSyncPending = true;
+          } else {
+            _sendCommand('loop', loop: true);
+          }
+        }
       }),
     );
     _subscriptions.add(
       _player.onPlayerComplete.listen((_) {
         if (mounted) {
-          setState(() => _position = _duration);
-          if (widget.isMaster) _sendCommand('stop');
+          setState(() => _position = _loopEnabled ? Duration.zero : _duration);
+          if (widget.isMaster && !_loopEnabled) _sendCommand('stop');
         }
       }),
     );
@@ -4208,17 +4232,29 @@ class _MusicScreenState extends State<_MusicScreen> {
     final status = state['status'] as String? ?? 'stopped';
     final revision = (state['revision'] as num?)?.toInt() ?? 0;
     final positionMs = (state['positionMs'] as num?)?.toInt() ?? 0;
+    final loopEnabled = state['loop'] as bool? ?? false;
+    final syncedDurationMs = (state['durationMs'] as num?)?.toInt() ?? 0;
+    final loopChanged = loopEnabled != _loopEnabled;
     final changed =
         force ||
         revision != _revision ||
         trackId != _activeTrackId ||
-        status != _playbackStatus;
+        status != _playbackStatus ||
+        loopChanged;
+
+    if (loopChanged) {
+      await _player.setReleaseMode(
+        loopEnabled ? ReleaseMode.loop : ReleaseMode.release,
+      );
+    }
 
     if (mounted) {
       setState(() {
         _revision = revision;
         _activeTrackId = trackId;
         _playbackStatus = status;
+        _loopEnabled = loopEnabled;
+        _syncedDurationMs = syncedDurationMs;
         if (status != 'stopped' && trackId != null) _selectedTrackId = trackId;
         if (changed) _position = Duration(milliseconds: positionMs);
       });
@@ -4259,7 +4295,9 @@ class _MusicScreenState extends State<_MusicScreen> {
       await _player.setVolume(0);
       await _player.play(BytesSource(_silentWave(), mimeType: 'audio/wav'));
       await _player.stop();
-      await _player.setReleaseMode(ReleaseMode.release);
+      await _player.setReleaseMode(
+        _loopEnabled ? ReleaseMode.loop : ReleaseMode.release,
+      );
       await _player.setVolume(_volume);
       if (mounted) setState(() => _audioEnabled = true);
       await _pollPlayback(force: true);
@@ -4354,7 +4392,11 @@ class _MusicScreenState extends State<_MusicScreen> {
     }
   }
 
-  Future<void> _sendCommand(String action, {int? positionMs}) async {
+  Future<void> _sendCommand(
+    String action, {
+    int? positionMs,
+    bool? loop,
+  }) async {
     if (!widget.isMaster || _commandPending) return;
     final trackId = action == 'play'
         ? _selectedTrackId
@@ -4381,6 +4423,8 @@ class _MusicScreenState extends State<_MusicScreen> {
           'role': 'Mestre',
           'trackId': trackId,
           'positionMs': positionMs ?? _position.inMilliseconds,
+          'loop': loop ?? _loopEnabled,
+          'durationMs': _duration.inMilliseconds,
         }),
       );
       final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -4396,7 +4440,15 @@ class _MusicScreenState extends State<_MusicScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _commandPending = false);
+      if (mounted) {
+        setState(() => _commandPending = false);
+        if (_durationSyncPending) {
+          _durationSyncPending = false;
+          if (_loopEnabled && _activeTrackId != null) {
+            unawaited(_sendCommand('loop', loop: true));
+          }
+        }
+      }
     }
   }
 
@@ -4417,6 +4469,8 @@ class _MusicScreenState extends State<_MusicScreen> {
 
     await _sendCommand(action);
   }
+
+  Future<void> _toggleLoop() => _sendCommand('loop', loop: !_loopEnabled);
 
   String _timeLabel(Duration value) {
     final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -4718,6 +4772,19 @@ class _MusicScreenState extends State<_MusicScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            IconButton(
+              onPressed:
+                  widget.isMaster && activeTrack != null && !_commandPending
+                  ? _toggleLoop
+                  : null,
+              icon: Icon(
+                Icons.repeat_one_rounded,
+                color: _loopEnabled ? _accent : Colors.white70,
+              ),
+              tooltip: _loopEnabled ? 'Desativar loop' : 'Repetir faixa',
+              iconSize: 22,
+            ),
+            const SizedBox(width: 8),
             IconButton(
               onPressed:
                   widget.isMaster && activeTrack != null && !_commandPending
@@ -5390,6 +5457,7 @@ class _BoardState extends State<_Board> {
   Timer? _pingHoverTimer;
   MapEditorProject? _publishedProject;
   MapScenarioLibrary? _scenarioLibrary;
+  String? _viewAsParticipantId;
   String _lastMapFingerprint = '';
   Offset? _doubleTapPosition;
   bool _toolbeltOpen = false;
@@ -5438,6 +5506,9 @@ class _BoardState extends State<_Board> {
     if (_fogEnabled && _publishedProject?.fogEnabled == true) return true;
     return _fogBrushMode == 'reveal';
   }
+
+  int get _sceneGridCellSize =>
+      _scenarioLibrary?.activeScenario?.gridCellSize ?? widget.gridCellSize;
 
   static final Uint8List _penClickWave = _createPenClickWave();
 
@@ -6093,6 +6164,15 @@ class _BoardState extends State<_Board> {
 
   Future<void> _loadMap({bool quiet = false}) async {
     try {
+      final scenariosUri = Uri.parse(
+        '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios',
+      );
+      final scenariosRequestUri =
+          widget.isMaster && _viewAsParticipantId != null
+          ? scenariosUri.replace(
+              queryParameters: {'viewAs': _viewAsParticipantId!},
+            )
+          : scenariosUri;
       final responses = await Future.wait([
         http.get(
           Uri.parse(
@@ -6101,9 +6181,7 @@ class _BoardState extends State<_Board> {
           headers: {'Authorization': 'Bearer ${widget.token}'},
         ),
         http.get(
-          Uri.parse(
-            '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios',
-          ),
+          scenariosRequestUri,
           headers: {'Authorization': 'Bearer ${widget.token}'},
         ),
       ]);
@@ -6128,7 +6206,8 @@ class _BoardState extends State<_Board> {
           : project != null
           ? 'project:${project.id}'
           : 'default';
-      final fingerprint = '${projectResponse.body}|${scenariosResponse.body}';
+      final fingerprint =
+          '${projectResponse.body}|${scenariosResponse.body}|$_viewAsParticipantId';
       if (!mounted || fingerprint == _lastMapFingerprint) return;
       _lastMapFingerprint = fingerprint;
       setState(() {
@@ -6366,8 +6445,8 @@ class _BoardState extends State<_Board> {
   }
 
   (int columns, int rows) get _currentGridResolution => (
-    math.max(1, (_mapSize.width / widget.gridCellSize).ceil()),
-    math.max(1, (_mapSize.height / widget.gridCellSize).ceil()),
+    math.max(1, (_mapSize.width / _sceneGridCellSize).ceil()),
+    math.max(1, (_mapSize.height / _sceneGridCellSize).ceil()),
   );
 
   Future<void> _openGridSettings() async {
@@ -6376,7 +6455,7 @@ class _BoardState extends State<_Board> {
     final cellSize = await showDialog<int>(
       context: context,
       builder: (_) => _GridResolutionDialog(
-        currentCellSize: widget.gridCellSize,
+        currentCellSize: _sceneGridCellSize,
         columns: columns,
         rows: rows,
       ),
@@ -6387,6 +6466,10 @@ class _BoardState extends State<_Board> {
   }
 
   Future<void> _openScenarioLibrary() async {
+    final participants = widget.isMaster
+        ? await _loadCampaignParticipants()
+        : <CampaignParticipant>[];
+    if (!mounted) return;
     final (columns, rows) = _currentGridResolution;
     await showDialog<void>(
       context: context,
@@ -6398,14 +6481,130 @@ class _BoardState extends State<_Board> {
             '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/assets',
         assetHeaders: {'Authorization': 'Bearer ${widget.token}'},
         isMaster: widget.isMaster,
-        currentCellSize: widget.gridCellSize,
+        currentCellSize: _sceneGridCellSize,
         columns: columns,
         rows: rows,
+        participants: participants,
+        characters: widget.characters,
+        initialParticipantId: _viewAsParticipantId,
         onImport: _importScenario,
         onUse: _useScenario,
+        onViewAsChanged: _changeSceneViewer,
         onDelete: _deleteScenario,
       ),
     );
+  }
+
+  Future<void> _selectSceneViewer() async {
+    if (!widget.isMaster) return;
+    final participants = await _loadCampaignParticipants();
+    if (!mounted) return;
+    var selectedValue = _viewAsParticipantId ?? 'all';
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: _panel,
+          title: const Text('Visualizar mapa como'),
+          content: SizedBox(
+            width: math.min(MediaQuery.sizeOf(context).width - 72, 360),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Isso muda somente a visualização do mestre. Cada jogador continua vendo o mapa atribuído a ele.',
+                  style: TextStyle(
+                    color: Colors.white60,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedValue,
+                  decoration: const InputDecoration(labelText: 'Jogador'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'all',
+                      child: Text('Mapa padrão da campanha'),
+                    ),
+                    for (final participant in participants)
+                      DropdownMenuItem(
+                        value: participant.id,
+                        child: Text(
+                          participant.displayName,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedValue = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, selectedValue),
+              child: const Text('Visualizar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    await _changeSceneViewer(selected == 'all' ? null : selected);
+  }
+
+  Future<List<CampaignParticipant>> _loadCampaignParticipants() async {
+    if (!widget.isMaster) return [];
+    try {
+      final response = await http.get(
+        Uri.parse(
+          '${widget.apiBase}/campaigns/${widget.campaignId}/participants',
+        ),
+        headers: {'Authorization': 'Bearer ${widget.token}'},
+      );
+      if (response.statusCode != 200) {
+        throw Exception('Não consegui carregar os jogadores da campanha.');
+      }
+      return (jsonDecode(response.body) as List)
+          .map(
+            (item) => CampaignParticipant.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .where(
+            (participant) =>
+                participant.role == 'Jogador' &&
+                participant.id != widget.participantId,
+          )
+          .toList();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
+      return [];
+    }
+  }
+
+  Future<String?> _changeSceneViewer(String? participantId) async {
+    if (!widget.isMaster) return null;
+    setState(() => _viewAsParticipantId = participantId);
+    await _loadMap(quiet: true);
+    return _scenarioLibrary?.activeScenarioId;
   }
 
   Future<MapScenario?> _importScenario() async {
@@ -6433,7 +6632,7 @@ class _BoardState extends State<_Board> {
         context: context,
         builder: (_) => _ScenarioImportDialog(
           initialName: defaultName,
-          currentCellSize: widget.gridCellSize,
+          currentCellSize: _sceneGridCellSize,
           columns: columns,
           rows: rows,
         ),
@@ -6479,30 +6678,55 @@ class _BoardState extends State<_Board> {
     }
   }
 
-  Future<bool> _useScenario(String id) async {
+  Future<bool> _useScenario(
+    MapScenario scenario,
+    ScenarioAssignmentSelection selection,
+  ) async {
     if (!widget.isMaster) return false;
     try {
+      final allPlayers = selection.allPlayers;
       final response = await http.post(
         Uri.parse(
-          '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios/$id/use',
+          '${widget.apiBase}/campaigns/${widget.campaignId}/map-editor/scenarios/${scenario.id}/${allPlayers ? 'use' : 'assign'}',
         ),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer ${widget.token}',
         },
-        body: jsonEncode({'role': 'Mestre'}),
+        body: jsonEncode(
+          allPlayers
+              ? {'role': 'Mestre'}
+              : {'participantIds': selection.participantIds},
+        ),
       );
       final body = jsonDecode(response.body);
       if (response.statusCode >= 400) {
         final message = body is Map ? body['error'] as String? : null;
         throw Exception(message ?? 'Não consegui selecionar o cenário.');
       }
+
+      final sceneId = 'scenario:${scenario.id}';
+      final characters = [...widget.characters];
+      await widget.onRefreshSession();
+      for (final character in characters) {
+        final shouldBeVisible = selection.characterIds.contains(character.id);
+        if (character.isVisibleInScene(sceneId) == shouldBeVisible) continue;
+        await widget.onMove(
+          character,
+          character.xForScene(sceneId),
+          character.yForScene(sceneId),
+          sceneId,
+          isVisible: shouldBeVisible,
+        );
+      }
+
+      final viewerId = allPlayers ? null : selection.participantIds.first;
       setState(() {
+        _viewAsParticipantId = viewerId;
         _mapZoom = 1;
         _mapOffset = Offset.zero;
       });
       await _loadMap(quiet: true);
-      await widget.onRefreshSession();
       return true;
     } catch (error) {
       if (mounted) {
@@ -8069,6 +8293,150 @@ class _BoardState extends State<_Board> {
     ),
   );
 
+  Future<void> _showMobileTools() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: _panel,
+    builder: (sheetContext) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: .72,
+      minChildSize: .45,
+      maxChildSize: .94,
+      builder: (context, scrollController) {
+        final actions = <(String, IconData, VoidCallback, bool)>[
+          (
+            widget.combatEncounter == null
+                ? 'Iniciativa e combate'
+                : 'Combate · rodada ${widget.combatEncounter!.round}',
+            Icons.sports_martial_arts,
+            () => unawaited(_openCombatTracker()),
+            widget.combatEncounter != null,
+          ),
+          if (widget.isMaster) ...[
+            (
+              'Tokens do cenário',
+              Icons.groups_2_outlined,
+              () => unawaited(_showSceneTokenRoster()),
+              false,
+            ),
+            (
+              'Visualizar como jogador',
+              Icons.visibility_outlined,
+              () => unawaited(_selectSceneViewer()),
+              _viewAsParticipantId != null,
+            ),
+            (
+              _fogEnabled ? 'Desativar neblina' : 'Ativar neblina',
+              _fogEnabled
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_off_outlined,
+              () => unawaited(_setCampaignFogEnabled(!_fogEnabled)),
+              _fogEnabled,
+            ),
+            (
+              'Revelar área',
+              Icons.visibility_outlined,
+              () => _setFogBrush('reveal'),
+              _fogBrushMode == 'reveal',
+            ),
+            (
+              'Cobrir área',
+              Icons.visibility_off_outlined,
+              () => _setFogBrush('hide'),
+              _fogBrushMode == 'hide',
+            ),
+            (
+              'Configurar pincel da neblina',
+              _fogBrushShape == 'circle'
+                  ? Icons.circle_outlined
+                  : Icons.crop_square,
+              _configureFogBrush,
+              _fogBrushMode != null,
+            ),
+          ],
+          ('Trocar cenário', Icons.image_outlined, _openScenarioLibrary, false),
+          if (widget.isMaster)
+            (
+              widget.gridActive ? 'Ocultar grade' : 'Mostrar grade',
+              Icons.grid_4x4,
+              () => unawaited(
+                widget.onGridSettingsChanged(
+                  !widget.gridActive,
+                  widget.gridCellSize,
+                ),
+              ),
+              false,
+            ),
+          if (widget.isMaster)
+            (
+              'Configurações da grade',
+              Icons.language_rounded,
+              _openGridSettings,
+              false,
+            ),
+          (
+            _addingBoardText ? 'Parar de adicionar texto' : 'Adicionar texto',
+            Icons.text_fields,
+            _toggleBoardTextTool,
+            _addingBoardText,
+          ),
+        ];
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 8, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Ferramentas da mesa',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Fechar ferramentas',
+                    onPressed: () => Navigator.pop(sheetContext),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: _line),
+            Expanded(
+              child: ListView.builder(
+                controller: scrollController,
+                itemCount: actions.length,
+                itemBuilder: (context, index) {
+                  final (label, icon, action, active) = actions[index];
+                  return ListTile(
+                    minTileHeight: 60,
+                    leading: Icon(
+                      icon,
+                      color: active ? _accent : Colors.white70,
+                    ),
+                    title: Text(label),
+                    trailing: active
+                        ? const Icon(Icons.check, color: _accent)
+                        : null,
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      action();
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
   Widget _gridStatusButton() => _toolIconButton(
     tooltip: widget.isMaster
         ? widget.gridActive
@@ -8186,10 +8554,8 @@ class _BoardState extends State<_Board> {
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(
-                dialogContext,
-                (selectedShape, selectedSize),
-              ),
+              onPressed: () =>
+                  Navigator.pop(dialogContext, (selectedShape, selectedSize)),
               style: FilledButton.styleFrom(
                 backgroundColor: _accent,
                 foregroundColor: const Color(0xFF061018),
@@ -8746,7 +9112,7 @@ class _BoardState extends State<_Board> {
                                                     _publishedProject == null &&
                                                     activeScenario == null,
                                                 showGrid: widget.gridActive,
-                                                cellSize: widget.gridCellSize,
+                                                cellSize: _sceneGridCellSize,
                                                 roads:
                                                     _publishedProject?.roads ??
                                                     const [],
@@ -9173,10 +9539,21 @@ class _BoardState extends State<_Board> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     _toolIconButton(
-                                      tooltip: 'Ferramentas',
-                                      onPressed: () => setState(
-                                        () => _toolbeltOpen = !_toolbeltOpen,
-                                      ),
+                                      tooltip:
+                                          MediaQuery.sizeOf(context).width < 600
+                                          ? 'Ferramentas da mesa'
+                                          : 'Ferramentas',
+                                      onPressed: () {
+                                        if (MediaQuery.sizeOf(context).width <
+                                            600) {
+                                          unawaited(_showMobileTools());
+                                        } else {
+                                          setState(
+                                            () =>
+                                                _toolbeltOpen = !_toolbeltOpen,
+                                          );
+                                        }
+                                      },
                                       icon: AnimatedRotation(
                                         turns: _toolbeltOpen ? .25 : 0,
                                         duration: const Duration(
@@ -9196,7 +9573,10 @@ class _BoardState extends State<_Board> {
                                     duration: const Duration(milliseconds: 260),
                                     curve: Curves.easeInOut,
                                     alignment: Alignment.topRight,
-                                    child: _toolbeltOpen
+                                    child:
+                                        _toolbeltOpen &&
+                                            MediaQuery.sizeOf(context).width >=
+                                                600
                                         ? Padding(
                                             padding: const EdgeInsets.only(
                                               top: 7,
@@ -9224,6 +9604,17 @@ class _BoardState extends State<_Board> {
                                                     () => unawaited(
                                                       _showSceneTokenRoster(),
                                                     ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  _toolbeltButton(
+                                                    Icons.visibility_outlined,
+                                                    'Visualizar como jogador',
+                                                    () => unawaited(
+                                                      _selectSceneViewer(),
+                                                    ),
+                                                    active:
+                                                        _viewAsParticipantId !=
+                                                        null,
                                                   ),
                                                   const SizedBox(height: 6),
                                                   _toolbeltButton(
@@ -9275,7 +9666,7 @@ class _BoardState extends State<_Board> {
                                                 ],
                                                 _toolbeltButton(
                                                   Icons.image_outlined,
-                                                  'Cenário',
+                                                  'Trocar cenário',
                                                   _openScenarioLibrary,
                                                 ),
                                                 const SizedBox(height: 6),
@@ -10028,6 +10419,216 @@ class _ScenarioImportDialogState extends State<_ScenarioImportDialog> {
   }
 }
 
+class ScenarioAssignmentDialog extends StatefulWidget {
+  const ScenarioAssignmentDialog({
+    required this.scenario,
+    required this.participants,
+    required this.characters,
+    required this.initialParticipantIds,
+    required this.initialCharacterIds,
+  });
+
+  final MapScenario scenario;
+  final List<CampaignParticipant> participants;
+  final List<GameCharacter> characters;
+  final List<String> initialParticipantIds;
+  final List<String> initialCharacterIds;
+
+  @override
+  State<ScenarioAssignmentDialog> createState() =>
+      _ScenarioAssignmentDialogState();
+}
+
+class _ScenarioAssignmentDialogState extends State<ScenarioAssignmentDialog> {
+  late final Set<String> _selectedParticipantIds;
+  late final Set<String> _selectedCharacterIds;
+
+  bool get _allPlayersSelected =>
+      widget.participants.isNotEmpty &&
+      widget.participants.every(
+        (participant) => _selectedParticipantIds.contains(participant.id),
+      );
+
+  bool get _allCharactersSelected =>
+      widget.characters.isNotEmpty &&
+      widget.characters.every(
+        (character) => _selectedCharacterIds.contains(character.id),
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedParticipantIds = widget.initialParticipantIds.toSet();
+    _selectedCharacterIds = widget.initialCharacterIds.toSet();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final width = math.min(size.width - 64, 460.0);
+    final height = (size.height * .64).clamp(280.0, 500.0).toDouble();
+    return AlertDialog(
+      backgroundColor: _panel,
+      title: Text('Trocar cenário · ${widget.scenario.name}'),
+      content: SizedBox(
+        width: width,
+        height: height,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Quem vai ver este cenário?',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Todos os jogadores'),
+              value: _allPlayersSelected,
+              onChanged: widget.participants.isEmpty
+                  ? null
+                  : (selected) => setState(() {
+                      if (selected == true) {
+                        _selectedParticipantIds
+                          ..clear()
+                          ..addAll(
+                            widget.participants.map(
+                              (participant) => participant.id,
+                            ),
+                          );
+                      } else {
+                        _selectedParticipantIds.clear();
+                      }
+                    }),
+            ),
+            Expanded(
+              flex: 2,
+              child: widget.participants.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'Ainda não há jogadores na campanha.',
+                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                      ),
+                    )
+                  : ListView(
+                      padding: EdgeInsets.zero,
+                      children: [
+                        for (final participant in widget.participants)
+                          CheckboxListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.only(left: 14),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              participant.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            value: _selectedParticipantIds.contains(
+                              participant.id,
+                            ),
+                            onChanged: (selected) => setState(() {
+                              if (selected == true) {
+                                _selectedParticipantIds.add(participant.id);
+                              } else {
+                                _selectedParticipantIds.remove(participant.id);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+            ),
+            const Divider(height: 16, color: _line),
+            const Text(
+              'Quem vai para este cenário?',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Todos os personagens'),
+              value: _allCharactersSelected,
+              onChanged: widget.characters.isEmpty
+                  ? null
+                  : (selected) => setState(() {
+                      if (selected == true) {
+                        _selectedCharacterIds
+                          ..clear()
+                          ..addAll(
+                            widget.characters.map((character) => character.id),
+                          );
+                      } else {
+                        _selectedCharacterIds.clear();
+                      }
+                    }),
+            ),
+            Expanded(
+              flex: 3,
+              child: widget.characters.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'Ainda não há personagens ou tokens.',
+                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                      ),
+                    )
+                  : ListView(
+                      padding: EdgeInsets.zero,
+                      children: [
+                        for (final character in widget.characters)
+                          CheckboxListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.only(left: 14),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text(
+                              character.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              character.player,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            value: _selectedCharacterIds.contains(character.id),
+                            onChanged: (selected) => setState(() {
+                              if (selected == true) {
+                                _selectedCharacterIds.add(character.id);
+                              } else {
+                                _selectedCharacterIds.remove(character.id);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton.icon(
+          onPressed: _selectedParticipantIds.isEmpty
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  ScenarioAssignmentSelection(
+                    participantIds: _selectedParticipantIds.toList(),
+                    characterIds: _selectedCharacterIds.toList(),
+                    allPlayers: _allPlayersSelected,
+                  ),
+                ),
+          icon: const Icon(Icons.check_rounded),
+          label: const Text('Aplicar cenário'),
+        ),
+      ],
+    );
+  }
+}
+
 class ScenarioLibraryDialog extends StatefulWidget {
   const ScenarioLibraryDialog({
     required this.library,
@@ -10037,8 +10638,12 @@ class ScenarioLibraryDialog extends StatefulWidget {
     required this.currentCellSize,
     required this.columns,
     required this.rows,
+    required this.participants,
+    required this.characters,
+    required this.initialParticipantId,
     required this.onImport,
     required this.onUse,
+    required this.onViewAsChanged,
     required this.onDelete,
   });
 
@@ -10049,8 +10654,12 @@ class ScenarioLibraryDialog extends StatefulWidget {
   final int currentCellSize;
   final int columns;
   final int rows;
+  final List<CampaignParticipant> participants;
+  final List<GameCharacter> characters;
+  final String? initialParticipantId;
   final Future<MapScenario?> Function() onImport;
-  final Future<bool> Function(String) onUse;
+  final Future<bool> Function(MapScenario, ScenarioAssignmentSelection) onUse;
+  final Future<String?> Function(String?) onViewAsChanged;
   final Future<void> Function(String) onDelete;
 
   @override
@@ -10060,6 +10669,7 @@ class ScenarioLibraryDialog extends StatefulWidget {
 class _ScenarioLibraryDialogState extends State<ScenarioLibraryDialog> {
   late List<MapScenario> _scenarios;
   late String? _activeScenarioId;
+  late String? _selectedParticipantId;
   bool _busy = false;
 
   @override
@@ -10067,6 +10677,72 @@ class _ScenarioLibraryDialogState extends State<ScenarioLibraryDialog> {
     super.initState();
     _scenarios = [...widget.library.scenarios];
     _activeScenarioId = widget.library.activeScenarioId;
+    _selectedParticipantId = widget.initialParticipantId;
+  }
+
+  String _assignedScenarioName(String participantId) {
+    final scenarioId = widget.library.playerScenarioIds[participantId];
+    if (scenarioId == null) return 'padrão';
+    for (final scenario in _scenarios) {
+      if (scenario.id == scenarioId) return scenario.name;
+    }
+    return 'padrão';
+  }
+
+  Future<ScenarioAssignmentSelection?> _promptAssignment(MapScenario scenario) {
+    final existingAudience = widget.library.playerScenarioIds.entries
+        .where((entry) => entry.value == scenario.id)
+        .where(
+          (entry) => widget.participants.any(
+            (participant) => participant.id == entry.key,
+          ),
+        )
+        .map((entry) => entry.key)
+        .toList();
+    final initialAudience = existingAudience.isNotEmpty
+        ? existingAudience
+        : scenario.id == widget.library.activeScenarioId
+        ? widget.participants.map((participant) => participant.id).toList()
+        : _selectedParticipantId == null
+        ? <String>[]
+        : [_selectedParticipantId!];
+    final sceneId = 'scenario:${scenario.id}';
+    final initialCharacters = widget.characters
+        .where((character) => character.isVisibleInScene(sceneId))
+        .map((character) => character.id)
+        .toList();
+
+    return showDialog<ScenarioAssignmentSelection>(
+      context: context,
+      builder: (_) => ScenarioAssignmentDialog(
+        scenario: scenario,
+        participants: widget.participants,
+        characters: widget.characters,
+        initialParticipantIds: initialAudience,
+        initialCharacterIds: initialCharacters,
+      ),
+    );
+  }
+
+  Future<bool> _chooseAndApplyScenario(MapScenario scenario) async {
+    final selection = await _promptAssignment(scenario);
+    if (selection == null) return false;
+    final applied = await widget.onUse(scenario, selection);
+    if (!applied || !mounted) return applied;
+    final viewerId = selection.allPlayers
+        ? null
+        : selection.participantIds.first;
+    final activeScenarioId = await widget.onViewAsChanged(viewerId);
+    if (mounted) {
+      setState(() {
+        _selectedParticipantId = viewerId;
+        _activeScenarioId = activeScenarioId;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mapa, jogadores e tokens atualizados.')),
+      );
+    }
+    return true;
   }
 
   Future<void> _importScenario() async {
@@ -10081,17 +10757,10 @@ class _ScenarioLibraryDialogState extends State<ScenarioLibraryDialog> {
             ..._scenarios.where((item) => item.id != scenario.id),
           ];
         });
-        final activated = await widget.onUse(scenario.id);
-        if (mounted) {
-          if (activated) setState(() => _activeScenarioId = scenario.id);
+        final activated = await _chooseAndApplyScenario(scenario);
+        if (mounted && !activated) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                activated
-                    ? 'Cenário importado e aplicado ao tabuleiro.'
-                    : 'Cenário importado para a biblioteca.',
-              ),
-            ),
+            const SnackBar(content: Text('Mapa importado, mas não aplicado.')),
           );
         }
       }
@@ -10104,8 +10773,7 @@ class _ScenarioLibraryDialogState extends State<ScenarioLibraryDialog> {
     if (_busy || !widget.isMaster) return;
     setState(() => _busy = true);
     try {
-      final activated = await widget.onUse(scenario.id);
-      if (mounted && activated) setState(() => _activeScenarioId = scenario.id);
+      await _chooseAndApplyScenario(scenario);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -10173,7 +10841,7 @@ class _ScenarioLibraryDialogState extends State<ScenarioLibraryDialog> {
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
-                      'Cenários',
+                      'Mapas da sessão',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -10196,6 +10864,79 @@ class _ScenarioLibraryDialogState extends State<ScenarioLibraryDialog> {
               ),
             ),
             const Divider(height: 1, color: _line),
+            if (widget.isMaster && widget.participants.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.visibility_outlined,
+                      size: 18,
+                      color: _accent,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Pré-visualizar como',
+                      style: TextStyle(fontSize: 11, color: Colors.white70),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: _selectedParticipantId ?? 'all',
+                        underline: const SizedBox.shrink(),
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'all',
+                            child: Text(
+                              'Todos os jogadores',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          for (final participant in widget.participants)
+                            DropdownMenuItem(
+                              value: participant.id,
+                              child: Text(
+                                '${participant.displayName} · ${_assignedScenarioName(participant.id)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: _busy
+                            ? null
+                            : (value) async {
+                                final participantId = value == 'all'
+                                    ? null
+                                    : value;
+                                setState(
+                                  () => _selectedParticipantId = participantId,
+                                );
+                                setState(() => _busy = true);
+                                final activeScenarioId = await widget
+                                    .onViewAsChanged(participantId);
+                                if (mounted) {
+                                  setState(() {
+                                    _activeScenarioId = activeScenarioId;
+                                    _busy = false;
+                                  });
+                                }
+                              },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (widget.isMaster && widget.participants.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(40, 0, 14, 8),
+                child: Text(
+                  _selectedParticipantId == null
+                      ? 'Ao trocar, escolha quem verá o mapa e quem vai para ele.'
+                      : 'A prévia mostra o mapa atribuído a este jogador.',
+                  style: const TextStyle(color: Colors.white54, fontSize: 10),
+                ),
+              ),
             Expanded(
               child: _scenarios.isEmpty
                   ? const Center(
@@ -10345,7 +11086,7 @@ class _ScenarioCardState extends State<_ScenarioCard> {
                       opacity: showActions ? 1 : 0,
                       duration: const Duration(milliseconds: 150),
                       child: Tooltip(
-                        message: 'Usar',
+                        message: 'Trocar cenário',
                         child: Material(
                           color: const Color(0xDD191C18),
                           shape: const CircleBorder(),

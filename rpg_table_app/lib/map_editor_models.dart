@@ -360,10 +360,12 @@ class MapScenarioLibrary {
   const MapScenarioLibrary({
     required this.scenarios,
     required this.activeScenarioId,
+    this.playerScenarioIds = const {},
   });
 
   final List<MapScenario> scenarios;
   final String? activeScenarioId;
+  final Map<String, String> playerScenarioIds;
 
   MapScenario? get activeScenario {
     for (final scenario in scenarios) {
@@ -381,5 +383,8 @@ class MapScenarioLibrary {
             )
             .toList(),
         activeScenarioId: json['activeScenarioId'] as String?,
+        playerScenarioIds:
+            (json['playerScenarioIds'] as Map<String, dynamic>? ?? const {})
+                .map((key, value) => MapEntry(key, value as String)),
       );
 }

@@ -198,38 +198,41 @@ class _DiceRollerDockState extends State<DiceRollerDock>
     final compact = width < 650;
     return Padding(
       padding: EdgeInsets.fromLTRB(compact ? 8 : 24, 0, compact ? 8 : 24, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedSize(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            child: !_open
-                ? const SizedBox.shrink()
-                : _Tray(
-                    animation: _animation,
-                    result: _visibleResult,
-                    sides: _selectedSides,
-                    rolling: widget.rolling,
-                    onClear: () => setState(() => _visibleResult = null),
-                    onClose: () => setState(() => _open = false),
-                  ),
-          ),
-          _Dock(
-            compact: compact,
-            sides: _sides,
-            selectedSides: _selectedSides,
-            count: _count,
-            modifier: _modifier,
-            rolling: widget.rolling,
-            onDie: _roll,
-            onCount: (value) => setState(() => _count = value.clamp(1, 20)),
-            onModifier: (value) =>
-                setState(() => _modifier = value.clamp(-100, 100)),
-            onHistory: _showHistory,
-            onOpen: () => setState(() => _open = true),
-          ),
-        ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: math.max(0, width - 16)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              child: !_open
+                  ? const SizedBox.shrink()
+                  : _Tray(
+                      animation: _animation,
+                      result: _visibleResult,
+                      sides: _selectedSides,
+                      rolling: widget.rolling,
+                      onClear: () => setState(() => _visibleResult = null),
+                      onClose: () => setState(() => _open = false),
+                    ),
+            ),
+            _Dock(
+              compact: compact,
+              sides: _sides,
+              selectedSides: _selectedSides,
+              count: _count,
+              modifier: _modifier,
+              rolling: widget.rolling,
+              onDie: _roll,
+              onCount: (value) => setState(() => _count = value.clamp(1, 20)),
+              onModifier: (value) =>
+                  setState(() => _modifier = value.clamp(-100, 100)),
+              onHistory: _showHistory,
+              onOpen: () => setState(() => _open = true),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -362,61 +365,76 @@ class _Dock extends StatelessWidget {
     borderRadius: BorderRadius.circular(18),
     child: Padding(
       padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 9, vertical: 5),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ...sides.map(
-            (side) => _DockButton(
-              label: 'd$side',
-              selected: side == selectedSides,
-              enabled: !rolling,
-              onPressed: () => onDie(side),
-            ),
-          ),
-          const _DockDivider(),
-          _DockButton(
-            label: '−',
-            enabled: !rolling,
-            onPressed: () => onModifier(modifier - 1),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              modifier == 0
-                  ? '±0'
-                  : (modifier > 0 ? '+$modifier' : '$modifier'),
-              style: const TextStyle(
-                fontSize: 11,
-                color: Colors.white70,
-                fontWeight: FontWeight.bold,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ...sides.map(
+              (side) => _DockButton(
+                label: 'd$side',
+                selected: side == selectedSides,
+                enabled: !rolling,
+                compact: compact,
+                onPressed: () => onDie(side),
               ),
             ),
-          ),
-          _DockButton(
-            label: '+',
-            enabled: !rolling,
-            onPressed: () => onModifier(modifier + 1),
-          ),
-          if (!compact) ...[
             const _DockDivider(),
-            _DockButton(label: '×', enabled: true, onPressed: onHistory),
-          ],
-          if (compact)
+            _DockButton(
+              label: '−',
+              enabled: !rolling,
+              compact: compact,
+              onPressed: () => onModifier(modifier - 1),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                modifier == 0
+                    ? '±0'
+                    : (modifier > 0 ? '+$modifier' : '$modifier'),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Colors.white70,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            _DockButton(
+              label: '+',
+              enabled: !rolling,
+              compact: compact,
+              onPressed: () => onModifier(modifier + 1),
+            ),
+            if (!compact) ...[
+              const _DockDivider(),
+              _DockButton(
+                label: '×',
+                enabled: true,
+                compact: compact,
+                onPressed: onHistory,
+              ),
+            ],
+            if (compact)
+              IconButton(
+                onPressed: onHistory,
+                tooltip: 'Histórico',
+                icon: const Icon(
+                  Icons.history,
+                  size: 19,
+                  color: Colors.white70,
+                ),
+              ),
             IconButton(
-              onPressed: onHistory,
-              tooltip: 'Histórico',
-              icon: const Icon(Icons.history, size: 19, color: Colors.white70),
+              onPressed: onOpen,
+              tooltip: 'Abrir bandeja',
+              icon: const Icon(
+                Icons.keyboard_arrow_up_rounded,
+                size: 21,
+                color: _diceGreen,
+              ),
             ),
-          IconButton(
-            onPressed: onOpen,
-            tooltip: 'Abrir bandeja',
-            icon: const Icon(
-              Icons.keyboard_arrow_up_rounded,
-              size: 21,
-              color: _diceGreen,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
@@ -428,10 +446,11 @@ class _DockButton extends StatelessWidget {
     required this.onPressed,
     this.selected = false,
     this.enabled = true,
+    this.compact = false,
   });
   final String label;
   final VoidCallback onPressed;
-  final bool selected, enabled;
+  final bool selected, enabled, compact;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -440,8 +459,8 @@ class _DockButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        width: 38,
-        height: 38,
+        width: compact ? 44 : 38,
+        height: compact ? 44 : 38,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? _diceGreen : const Color(0xFF2B2E37),

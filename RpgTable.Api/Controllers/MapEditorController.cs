@@ -62,7 +62,8 @@ public sealed class MapEditorController(
     }
 
     [HttpGet("scenarios")]
-    public MapScenarioLibraryDto GetScenarios() => store.GetScenarioLibrary();
+    public MapScenarioLibraryDto GetScenarios() =>
+        store.GetScenarioLibrary(includeAll: true);
 
     [HttpPost("scenarios")]
     [RequestSizeLimit(MaxAssetBytes + 1024 * 1024)]

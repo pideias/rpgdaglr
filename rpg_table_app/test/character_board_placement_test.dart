@@ -55,14 +55,14 @@ void main() {
       expect(token.isVisibleInScene('scenario:castelo'), isTrue);
     });
 
-    test('cena ainda sem formação usa a posição e o padrão da ficha', () {
+    test('cena nova usa a posição padrão mas começa sem tokens visíveis', () {
       final token = character();
 
       token.setScenePlacement('scenario:caverna', x: 70, y: 62);
 
       expect(token.xForScene('scenario:ruínas'), 20);
       expect(token.yForScene('scenario:ruínas'), 35);
-      expect(token.isVisibleInScene('scenario:ruínas'), isTrue);
+      expect(token.isVisibleInScene('scenario:ruínas'), isFalse);
     });
   });
 }

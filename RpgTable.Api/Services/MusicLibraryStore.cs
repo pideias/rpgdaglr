@@ -67,7 +67,9 @@ public sealed class MusicLibraryStore
         {
             if (_playback.Status != "playing") return _playback;
             var elapsed = (long)(DateTime.UtcNow - _playback.UpdatedAt).TotalMilliseconds;
-            return _playback with { PositionMs = Math.Max(0, _playback.PositionMs + elapsed) };
+            var position = Math.Max(0, _playback.PositionMs + elapsed);
+            if (_playback.Loop && _playback.DurationMs > 0) position %= _playback.DurationMs;
+            return _playback with { PositionMs = position };
         }
     }
 
@@ -76,23 +78,39 @@ public sealed class MusicLibraryStore
         lock (_gate)
         {
             var action = request.Action.Trim().ToLowerInvariant();
-            if (action is not ("play" or "pause" or "resume" or "stop" or "seek"))
+            if (action is not ("play" or "pause" or "resume" or "stop" or "seek" or "loop"))
                 return (false, "Comando de música inválido.", null);
 
-            var trackId = string.IsNullOrWhiteSpace(request.TrackId) ? _playback.TrackId : request.TrackId;
+            var current = GetPlayback();
+            var trackId = string.IsNullOrWhiteSpace(request.TrackId) ? current.TrackId : request.TrackId;
             if ((action is "play" or "seek") && (trackId is null || !_tracks.Any(track => track.Id == trackId)))
                 return (false, "Escolha uma música válida antes de tocar.", null);
 
-            var position = Math.Clamp(request.PositionMs, 0, 86_400_000);
+            var position = action == "loop"
+                ? current.PositionMs
+                : Math.Clamp(request.PositionMs, 0, 86_400_000);
             if (action == "play") position = 0;
             if (action == "stop") position = 0;
-            var status = action == "seek" ? _playback.Status : action switch
+            var status = action is "seek" or "loop" ? current.Status : action switch
             {
                 "play" or "resume" => "playing",
                 "pause" => "paused",
                 _ => "stopped",
             };
-            _playback = new MusicPlaybackDto(trackId, status, position, _playback.Revision + 1, DateTime.UtcNow);
+            var loop = action == "loop" ? request.Loop ?? current.Loop : current.Loop;
+            var durationMs = request.DurationMs > 0
+                ? Math.Clamp(request.DurationMs, 0, 86_400_000)
+                : action == "play" && trackId != current.TrackId
+                    ? 0
+                    : current.DurationMs;
+            _playback = new MusicPlaybackDto(
+                trackId,
+                status,
+                position,
+                current.Revision + 1,
+                DateTime.UtcNow,
+                loop,
+                durationMs);
             return (true, null, _playback);
         }
     }
