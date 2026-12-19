@@ -1,0 +1,81 @@
+name: Build HomeDice apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "rpg_table_app/**"
+      - ".github/workflows/build-apps.yml"
+
+permissions:
+  contents: read
+
+env:
+  API_BASE_URL: https://vps77056.publiccloud.com.br/api
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: rpg_table_app
+        run: flutter pub get
+
+      - name: Run Flutter tests
+        working-directory: rpg_table_app
+        run: flutter test
+
+      - name: Build sideloadable APK
+        working-directory: rpg_table_app
+        run: flutter build apk --release --dart-define=API_BASE_URL=${{ env.API_BASE_URL }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homedice-android-apk
+          path: rpg_table_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows desktop
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: rpg_table_app
+        run: flutter pub get
+
+      - name: Build Windows desktop app
+        working-directory: rpg_table_app
+        run: flutter build windows --release --dart-define=API_BASE_URL=${{ env.API_BASE_URL }}
+
+      - name: Package Windows app
+        working-directory: rpg_table_app
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/HomeDice-windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homedice-windows-x64
+          path: rpg_table_app/build/HomeDice-windows-x64.zip
+          if-no-files-found: error

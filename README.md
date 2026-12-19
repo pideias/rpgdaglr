@@ -16,6 +16,14 @@ O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, 
 
 Requisitos: Flutter 3.50.2 ou superior, .NET SDK 10 e `curl`. Na raiz do projeto, execute `./start-local.sh` e abra **http://localhost:5080**. O script compila o app Flutter, inicia a API e abre o navegador; encerre com `Ctrl+C`.
 
+## Apps instaláveis
+
+- O Flutter gera um APK Android para instalação direta e um pacote ZIP Windows.
+- O workflow `.github/workflows/build-apps.yml` compila e publica os dois artefatos na aba **Actions** do GitHub.
+- Ambos apontam para a API Locaweb em `https://vps77056.publiccloud.com.br/api`.
+- O APK atual é para testes por sideload; publicação na Play Store exige uma chave de assinatura própria.
+- O Windows ZIP deve ser extraído antes de abrir `HomeDice.exe`.
+
 ## Deploy de teste (Netlify + VPS Locaweb)
 
 - O frontend Flutter continua no Netlify; a API ASP.NET Core roda em Docker na VPS.

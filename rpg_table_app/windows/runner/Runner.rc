@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "rpg_table_app" "\0"
+            VALUE "CompanyName", "HomeDice" "\0"
+            VALUE "FileDescription", "HomeDice RPG Table" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "rpg_table_app" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "rpg_table_app.exe" "\0"
-            VALUE "ProductName", "rpg_table_app" "\0"
+            VALUE "InternalName", "HomeDice" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 HomeDice. All rights reserved." "\0"
+            VALUE "OriginalFilename", "HomeDice.exe" "\0"
+            VALUE "ProductName", "HomeDice" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
