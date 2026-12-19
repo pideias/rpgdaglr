@@ -6,3 +6,8 @@
 **/.dart_tool/
 **/node_modules/
 RpgTable.Api/App_Data/
+.env
+.env.*
+rpg_table_app/assets/homedice/
+rpg_table_app/assets/map_props/
+rpg_table_app/assets/map_tiles/

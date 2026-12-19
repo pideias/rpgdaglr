@@ -5,6 +5,7 @@ COPY RpgTable.Api/RpgTable.Api.csproj RpgTable.Api/
 RUN dotnet restore RpgTable.Api/RpgTable.Api.csproj
 
 COPY RpgTable.Api/ RpgTable.Api/
+COPY rpg_table_app/assets/map_asset_registry.json rpg_table_app/assets/map_asset_registry.json
 WORKDIR /src/RpgTable.Api
 RUN dotnet publish RpgTable.Api.csproj \
     --configuration Release \

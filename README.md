@@ -16,12 +16,14 @@ O editor PDF já vem compilado. Para reconstruí-lo após alterar `pdf_editor`, 
 
 Requisitos: Flutter 3.50.2 ou superior, .NET SDK 10 e `curl`. Na raiz do projeto, execute `./start-local.sh` e abra **http://localhost:5080**. O script compila o app Flutter, inicia a API e abre o navegador; encerre com `Ctrl+C`.
 
-## Deploy de teste (Netlify + Render)
+## Deploy de teste (Netlify + VPS Locaweb)
 
-- No Render, crie um **Web Service** usando **Docker**, com o diretório raiz do repositório. O `Dockerfile` publica somente a API; não use os comandos Node/Yarn sugeridos automaticamente.
-- Configure `Cors__AllowedOrigins__0` com a URL HTTPS do site Netlify e `Addam__Enabled=false`.
-- A API escuta na porta `10000`. Para manter contas, personagens da conta e campanhas entre reinícios, conecte um disco persistente em `/app/App_Data`; sem disco, o plano Free perde os arquivos ao reiniciar.
-- O `netlify.toml` configura o build Flutter e a pasta publicada. Nas variáveis do site Netlify, defina `API_BASE_URL` com a URL HTTPS **ativa** da API terminada em `/api`. `https://homedice-api.onrender.com/api` é apenas um exemplo de formato: confirme o endereço real do serviço no Render e que `/health` responde antes de configurá-lo.
+- O frontend Flutter continua no Netlify; a API ASP.NET Core roda em Docker na VPS.
+- O `compose.yaml` inicia a API e o Caddy, que fornece HTTPS para o domínio da API.
+- Campanhas, contas, mapas e uploads persistem no volume do host montado em `/app/App_Data`. Faça backups desse diretório.
+- Configure `API_DOMAIN`, `NETLIFY_ORIGIN`, `NETLIFY_CUSTOM_ORIGIN` e `APP_DATA_DIR` no `.env` da VPS com os valores reais.
+- No Netlify, configure `API_BASE_URL` com a URL HTTPS da API terminada em `/api` e publique o site novamente.
+- O guia detalhado, incluindo DNS, firewall e atualização, está em `deploy/locaweb/README.md`.
 
 ## Campanhas e acesso
 

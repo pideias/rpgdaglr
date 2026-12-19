@@ -1,0 +1,45 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://0.0.0.0:10000
+      Addam__Enabled: "false"
+      Accounts__StorageDirectory: /app/App_Data/accounts
+      Campaigns__StorageDirectory: /app/App_Data/campaigns
+      CampaignDocuments__StorageDirectory: /app/App_Data/campaign-documents
+      CampaignNotebook__StorageDirectory: /app/App_Data/campaign-notebook
+      CampaignMusic__StorageDirectory: /app/App_Data/campaign-music
+      MapEditor__StorageDirectory: /app/App_Data/map-editor
+      Addam__ImageStorageDirectory: /app/App_Data/addam-images
+      Cors__AllowedOrigins__0: ${NETLIFY_ORIGIN:?Configure NETLIFY_ORIGIN no .env}
+      Cors__AllowedOrigins__1: ${NETLIFY_CUSTOM_ORIGIN:-${NETLIFY_ORIGIN}}
+      Cors__AllowedOrigins__2: ${NETLIFY_ORIGIN}
+      Cors__AllowedOrigins__3: ${NETLIFY_ORIGIN}
+    volumes:
+      - ${APP_DATA_DIR:?Configure APP_DATA_DIR no .env}:/app/App_Data
+    expose:
+      - "10000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Configure API_DOMAIN no .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/locaweb/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
