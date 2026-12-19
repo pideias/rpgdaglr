@@ -11009,7 +11009,8 @@ class _ScenarioCardState extends State<_ScenarioCard> {
 
   @override
   Widget build(BuildContext context) {
-    final showActions = _hovered || !kIsWeb;
+    final showActions =
+        _hovered || !kIsWeb || MediaQuery.sizeOf(context).width < 900;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
