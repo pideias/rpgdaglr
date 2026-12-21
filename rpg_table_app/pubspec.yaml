@@ -69,6 +69,7 @@ flutter:
 
   assets:
     - assets/homedice/
+    - assets/ordem/
     - assets/fog/
     - assets/map_asset_registry.json
     - assets/map_tiles/

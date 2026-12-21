@@ -30,6 +30,68 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('selecionar Ordem Paranormal abre o montador guiado', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: StandaloneCharacterCreatorScreen(
+          apiBase: 'http://localhost:5080/api',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('standalone-character-system-selector')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ordem Paranormal').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('HomeDice  /  Ordem Paranormal'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('criador mostra resumo e montador guiado de D&D 5e', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: StandaloneCharacterCreatorScreen(
+          apiBase: 'http://localhost:5080/api',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('dnd-character-build-summary')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Sua ficha guiada de D&D 5e ainda está vazia.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('edit-dnd-character-build')),
+      findsOneWidget,
+    );
+    expect(find.text('Atributos do sistema'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('ficha salva pode ser aberta no modo de edição', (tester) async {
     SharedPreferences.setMockInitialValues({
       'homedice.standalone-characters.v1': '''
@@ -90,13 +152,11 @@ void main() {
       find.byKey(const ValueKey('standalone-character-name')),
     );
     expect(nameField.controller?.text, 'Lina');
-    final strengthField = tester.widget<TextField>(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is TextField && widget.decoration?.labelText == 'Força',
-      ),
+    expect(
+      find.byKey(const ValueKey('ordem-character-build-summary')),
+      findsOneWidget,
     );
-    expect(strengthField.controller?.text, '1');
+    expect(find.text('NEX 10%'), findsOneWidget);
     expect(find.byKey(const ValueKey('cris-sheet-preview')), findsOneWidget);
     expect(find.text('PERÍCIAS · 1'), findsOneWidget);
     expect(find.text('Acrobacia'), findsOneWidget);
@@ -108,22 +168,23 @@ void main() {
     expect(find.text('HABILIDADES · 1'), findsOneWidget);
     expect(find.text('INVENTÁRIO · 1'), findsOneWidget);
     expect(find.text('Poção de cura'), findsOneWidget);
-    for (final entry in {
-      'NEX': '10%',
-      'Sanidade': '18',
-      'PE': '10',
-      'Defesa': '10/10',
-    }.entries) {
-      final field = tester.widget<TextField>(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is TextField && widget.decoration?.labelText == entry.key,
-        ),
-      );
-      expect(field.controller?.text, entry.value);
-    }
     expect(find.text('Atualizar ficha'), findsOneWidget);
     expect(find.text('Cancelar edição'), findsOneWidget);
+    final openBuilder = find.byKey(
+      const ValueKey('edit-ordem-character-build'),
+    );
+    await tester.ensureVisible(openBuilder);
+    await tester.tap(openBuilder);
+    await tester.pumpAndSettle();
+    final strengthNode = find.byKey(const ValueKey('attribute-node-forca'));
+    await tester.ensureVisible(strengthNode);
+    await tester.tap(strengthNode);
+    await tester.pumpAndSettle();
+    final strengthSliderFinder = find.byKey(
+      const ValueKey('ordem-attribute-forca'),
+    );
+    final strengthSlider = tester.widget<Slider>(strengthSliderFinder);
+    expect(strengthSlider.value, 1);
     expect(tester.takeException(), isNull);
   });
 }

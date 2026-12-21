@@ -25,6 +25,11 @@ import 'homedice_settings.dart';
 import 'homedice_landing.dart';
 import 'homedice_account_screen.dart';
 import 'homedice_theme.dart';
+import 'character_sheet_view.dart';
+import 'dnd_character_builder.dart';
+import 'legacy_character_builds.dart';
+import 'ordem_character_builder.dart';
+import 'ordem_paranormal_rules.dart';
 import 'homedice_favicon_stub.dart'
     if (dart.library.js_interop) 'homedice_favicon_web.dart'
     as home_dice_favicon;
@@ -417,6 +422,7 @@ class _BoardTextInfo {
 
 class _CharacterManagerScreen extends StatefulWidget {
   const _CharacterManagerScreen({
+    super.key,
     required this.apiBase,
     required this.access,
     required this.campaignId,
@@ -478,6 +484,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         normalized.contains('automation') ||
         normalized.startsWith('itemslimit') ||
         normalized.startsWith('cris') ||
+        normalized == 'homediceordemcharacterv1' ||
         normalized == 'source' ||
         normalized == 'isnexlevelon';
   }
@@ -638,6 +645,8 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
           'Sanidade',
           'PE',
           'Defesa',
+          'Deslocamento',
+          'Resistências',
           'Força',
           'Agilidade',
           'Intelecto',
@@ -645,9 +654,12 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
           'Vigor',
           'Perícias',
           'Poderes',
+          'Poderes paranormais',
           'Rituais',
           'Ataques / dano',
+          'Proteções',
           'Inventário',
+          'Patente',
           'Anotações',
         ];
       }
@@ -697,6 +709,182 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     }
 
     ensureAttributeControllers(selectedSystem);
+    final existingFields = existing == null
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.from(existing.sheetFields);
+    Map<String, dynamic>? ordemBuild;
+    if (existing != null && existing.system == 'Ordem Paranormal') {
+      ordemBuild = readOrdemBuildMap(
+        existingFields,
+        force: true,
+        fallbackClassName: existing.className,
+        fallbackLevel: existing.level,
+        fallbackHp: existing.hp,
+      );
+    }
+    Map<String, dynamic>? dndBuild;
+    if (existing != null && existing.system == 'D&D 5e') {
+      dndBuild = readDndBuildMap(
+        existingFields,
+        force: true,
+        fallbackClassName: existing.className,
+        fallbackLevel: existing.level,
+        fallbackHp: existing.hp,
+        fallbackMaxHp: existing.maxHp,
+      );
+    }
+
+    Future<void> openOrdemBuilder(
+      BuildContext dialogContext,
+      StateSetter setDialogState,
+    ) async {
+      final result = await Navigator.of(dialogContext)
+          .push<Map<String, dynamic>>(
+            MaterialPageRoute<Map<String, dynamic>>(
+              builder: (_) => OrdemCharacterBuilderScreen(
+                initialBuild: ordemBuild,
+                characterName: name.text.trim(),
+                playerName: player.text.trim(),
+                tokenImage: tokenImage,
+              ),
+            ),
+          );
+      if (result == null || !dialogContext.mounted) return;
+      final build = OrdemCharacterBuild.fromJson(result);
+      final rawTokenImage = result['tokenImage']?.toString();
+      final updatedTokenImage = rawTokenImage == null || rawTokenImage.isEmpty
+          ? null
+          : base64Decode(rawTokenImage);
+      setDialogState(() {
+        selectedSystem = 'Ordem Paranormal';
+        ensureAttributeControllers(selectedSystem);
+        ordemBuild = build.toJson();
+        name.text = result['characterName']?.toString() ?? name.text;
+        player.text = result['playerName']?.toString() ?? player.text;
+        tokenImage = updatedTokenImage;
+        className.text = [
+          build.className,
+          if (build.trailName.isNotEmpty) build.trailName,
+        ].join(' · ');
+        level.text = '${build.level}';
+        hp.text = '${build.currentPv ?? build.maxPv}';
+        maxHp.text = '${build.maxPv}';
+        fieldControllers['NEX']!.text = '${build.effectiveNex}%';
+        fieldControllers['Sanidade']!.text =
+            '${build.currentSan ?? build.maxSan}/${build.maxSan}';
+        fieldControllers['PE']!.text =
+            '${build.currentPe ?? build.maxPe}/${build.maxPe}';
+        fieldControllers['Defesa']!.text = '${build.baseDefense}';
+        fieldControllers['Deslocamento']!.text = build.movement;
+        fieldControllers['Resistências']!.text = build.resistances;
+        fieldControllers['Força']!.text = '${build.attributes['forca'] ?? 1}';
+        fieldControllers['Agilidade']!.text =
+            '${build.attributes['agilidade'] ?? 1}';
+        fieldControllers['Intelecto']!.text =
+            '${build.attributes['intelecto'] ?? 1}';
+        fieldControllers['Presença']!.text =
+            '${build.attributes['presenca'] ?? 1}';
+        fieldControllers['Vigor']!.text = '${build.attributes['vigor'] ?? 1}';
+        fieldControllers['Perícias']!.text = build.skillTraining.entries
+            .where((entry) => entry.value > 0)
+            .map((entry) => '${entry.key} · +${entry.value}')
+            .join('\n');
+        fieldControllers['Poderes']!.text = [
+          ...build.selectedPowers,
+          if (build.versatilitySummary.isNotEmpty) build.versatilitySummary,
+        ].join('\n');
+        fieldControllers['Rituais']!.text = build.selectedRituals.join('\n');
+        fieldControllers['Ataques / dano']!.text = build.selectedWeapons.join(
+          '\n',
+        );
+        fieldControllers['Proteções']!.text = build.selectedProtections.join(
+          '\n',
+        );
+        fieldControllers['Inventário']!.text = [
+          ...build.selectedWeapons,
+          ...build.selectedProtections,
+          ...build.customItems.map(
+            (item) =>
+                '${item['name']} ×${item['quantity']} · Cat. ${item['category']}',
+          ),
+        ].join('\n');
+        fieldControllers['Anotações']!.text = build.className == 'Sobrevivente'
+            ? 'Estágio ${build.level} · NEX 0% · sem patente · Carga ${build.inventorySlotsUsed}/${build.maxLoad}'
+            : 'Patente ${build.patent.name} · ${build.prestigePoints} PP · crédito ${build.patent.creditLimit} · Carga ${build.inventorySlotsUsed}/${build.maxLoad}';
+      });
+    }
+
+    Future<void> openDndBuilder(
+      BuildContext dialogContext,
+      StateSetter setDialogState,
+    ) async {
+      final result = await Navigator.of(dialogContext)
+          .push<Map<String, dynamic>>(
+            MaterialPageRoute<Map<String, dynamic>>(
+              builder: (_) => DndCharacterBuilderScreen(
+                initialBuild: dndBuild,
+                characterName: name.text.trim(),
+                playerName: player.text.trim(),
+                tokenImage: tokenImage,
+              ),
+            ),
+          );
+      if (result == null || !dialogContext.mounted) return;
+      final build = Dnd5eCharacterBuild.fromJson(result);
+      final rawTokenImage = result['tokenImage']?.toString();
+      final updatedTokenImage = rawTokenImage == null || rawTokenImage.isEmpty
+          ? null
+          : base64Decode(rawTokenImage);
+      setDialogState(() {
+        selectedSystem = 'D&D 5e';
+        ensureAttributeControllers(selectedSystem);
+        dndBuild = build.toJson();
+        name.text = result['characterName']?.toString() ?? name.text;
+        player.text = result['playerName']?.toString() ?? player.text;
+        tokenImage = updatedTokenImage;
+        className.text = [
+          build.className,
+          if (build.subclass.isNotEmpty) build.subclass,
+        ].join(' · ');
+        level.text = '${build.level}';
+        hp.text = '${build.currentHp}';
+        maxHp.text = '${build.maxHp}';
+        fieldControllers['Classe de Armadura']!.text = '${build.armorClass}';
+        fieldControllers['Iniciativa']!.text = '${build.initiativeBonus}';
+        fieldControllers['Deslocamento']!.text = build.speed;
+        fieldControllers['Proficiência']!.text = '+${build.proficiencyBonus}';
+        fieldControllers['Força']!.text = '${build.abilities['str'] ?? 10}';
+        fieldControllers['Destreza']!.text = '${build.abilities['dex'] ?? 10}';
+        fieldControllers['Constituição']!.text =
+            '${build.abilities['con'] ?? 10}';
+        fieldControllers['Inteligência']!.text =
+            '${build.abilities['int'] ?? 10}';
+        fieldControllers['Sabedoria']!.text = '${build.abilities['wis'] ?? 10}';
+        fieldControllers['Carisma']!.text = '${build.abilities['cha'] ?? 10}';
+        fieldControllers['Testes de resistência']!.text = build
+            .savingThrowProficiencies
+            .entries
+            .where((entry) => entry.value)
+            .map(
+              (entry) =>
+                  Dnd5eCharacterBuild.abilityNames[entry.key] ?? entry.key,
+            )
+            .join('\n');
+        fieldControllers['Perícias']!.text = Dnd5eCharacterBuild.skills
+            .map(
+              (skill) =>
+                  '${skill.name} · ${Dnd5eCharacterBuild.abilityNames[skill.ability]} · ${build.skillBonus(skill)}${build.skillProficiencies[skill.name] == true ? ' (prof.)' : ''}',
+            )
+            .join('\n');
+        fieldControllers['Ataques / dano']!.text = build.notes['attacks'] ?? '';
+        fieldControllers['Magias']!.text = build.notes['spells'] ?? '';
+        fieldControllers['Equipamento']!.text = build.notes['equipment'] ?? '';
+        fieldControllers['Traços / habilidades']!.text =
+            build.notes['features'] ?? '';
+        fieldControllers['Anotações']!.text = build.notes['backstory'] ?? '';
+      });
+    }
+
     final importedFields = <String, String>{};
     var loadingCrisLink = false;
 
@@ -877,464 +1065,808 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
       );
     }
 
+    Widget summaryCard(List<String> items) => Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: _accent.withValues(alpha: .07),
+        border: Border.all(color: _accent.withValues(alpha: .28)),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final item in items)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: _accent.withValues(alpha: .1),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: _accent.withValues(alpha: .3)),
+              ),
+              child: Text(
+                item,
+                style: TextStyle(
+                  color: _accent,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    var openedGuidedBuilder = false;
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: _panel,
-          title: Text(
-            existing != null
-                ? 'Editar ficha'
-                : widget.isMaster
-                ? 'Criar ficha de combate'
-                : 'Criar personagem',
-          ),
-          content: SizedBox(
-            width: 500,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.isMaster)
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedKind,
-                      decoration: const InputDecoration(
-                        labelText: 'Tipo de ficha',
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'character',
-                          child: Text('Personagem'),
+        builder: (context, setDialogState) {
+          if (existing != null &&
+              !openedGuidedBuilder &&
+              (selectedSystem == 'Ordem Paranormal' ||
+                  selectedSystem == 'D&D 5e')) {
+            openedGuidedBuilder = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!dialogContext.mounted) return;
+              if (selectedSystem == 'Ordem Paranormal') {
+                openOrdemBuilder(dialogContext, setDialogState);
+              } else {
+                openDndBuilder(dialogContext, setDialogState);
+              }
+            });
+          }
+          return AlertDialog(
+            backgroundColor: _panel,
+            title: Text(
+              existing != null
+                  ? 'Editar ficha'
+                  : widget.isMaster
+                  ? 'Criar ficha de combate'
+                  : 'Criar personagem',
+            ),
+            content: SizedBox(
+              width: 500,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.isMaster)
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedKind,
+                        decoration: const InputDecoration(
+                          labelText: 'Tipo de ficha',
                         ),
-                        DropdownMenuItem(value: 'npc', child: Text('NPC')),
-                        DropdownMenuItem(
-                          value: 'creature',
-                          child: Text('Criatura / monstro'),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'character',
+                            child: Text('Personagem'),
+                          ),
+                          DropdownMenuItem(value: 'npc', child: Text('NPC')),
+                          DropdownMenuItem(
+                            value: 'creature',
+                            child: Text('Criatura / monstro'),
+                          ),
+                        ],
+                        onChanged: (value) => setDialogState(
+                          () => selectedKind = value ?? 'character',
+                        ),
+                      ),
+                    if (selectedKind == 'character') ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0A0D15),
+                          border: Border.all(color: _line),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Importar ficha por link',
+                              style: TextStyle(
+                                color: _accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              key: const ValueKey(
+                                'campaign-character-cris-url',
+                              ),
+                              controller: _characterLinkController,
+                              keyboardType: TextInputType.url,
+                              decoration: const InputDecoration(
+                                labelText: 'Link da ficha',
+                                hintText: 'https://crisordemparanormal.com/agente/...',
+                                isDense: true,
+                              ),
+                              onSubmitted: (_) =>
+                                  readCrisLink(dialogContext, setDialogState),
+                            ),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: OutlinedButton.icon(
+                                onPressed: loadingCrisLink
+                                    ? null
+                                    : () => readCrisLink(
+                                        dialogContext,
+                                        setDialogState,
+                                      ),
+                                icon: loadingCrisLink
+                                    ? const SizedBox.square(
+                                        dimension: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.download_outlined,
+                                        size: 15,
+                                      ),
+                                label: Text(
+                                  loadingCrisLink ? 'Lendo…' : 'Ler ficha',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => importCharacterFile(
+                                  dialogContext,
+                                  setDialogState,
+                                ),
+                                icon: const Icon(
+                                  Icons.file_open_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Importar arquivo JSON, CSV ou XML',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Links públicos compatíveis: C.R.I.S. Para outras plataformas, use o arquivo exportado JSON, CSV ou XML. Campos sem equivalente são mantidos como extras; revise antes de salvar.',
+                              style: TextStyle(
+                                color: Colors.white54,
+                                fontSize: 10,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              key: const ValueKey(
+                                'campaign-character-import-data',
+                              ),
+                              controller: _pasteController,
+                              minLines: 2,
+                              maxLines: 4,
+                              decoration: const InputDecoration(
+                                labelText: 'Ou cole JSON, CSV ou XML',
+                                hintText: 'Cole os dados exportados da ficha',
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: () => importPastedCharacter(
+                                  dialogContext,
+                                  setDialogState,
+                                ),
+                                icon: const Icon(Icons.content_paste, size: 15),
+                                label: const Text(
+                                  'Ler dados colados',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: name,
+                      decoration: const InputDecoration(labelText: 'Nome'),
+                    ),
+                    if (widget.isMaster)
+                      TextField(
+                        controller: player,
+                        decoration: const InputDecoration(
+                          labelText: 'Jogador responsável (opcional)',
+                        ),
+                      ),
+                    if (selectedSystem == 'D&D 5e') ...[
+                      TextField(
+                        controller: className,
+                        readOnly: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Classe e subclasse',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        key: const ValueKey('campaign-open-dnd-builder'),
+                        onPressed: () =>
+                            openDndBuilder(dialogContext, setDialogState),
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                        label: Text(
+                          dndBuild == null
+                              ? 'Montar ficha guiada de D&D 5e'
+                              : 'Editar ficha guiada de D&D 5e',
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _accent,
+                          foregroundColor: const Color(0xFF061018),
+                        ),
+                      ),
+                      if (dndBuild != null) ...[
+                        const SizedBox(height: 8),
+                        Builder(
+                          builder: (_) {
+                            final build = Dnd5eCharacterBuild.fromJson(
+                              dndBuild!,
+                            );
+                            return summaryCard([
+                              'Nível ${build.level}',
+                              'PV ${build.currentHp}/${build.maxHp}',
+                              'CA ${build.armorClass}',
+                              'Prof. +${build.proficiencyBonus}',
+                              if (build.spellcastingAbility.isNotEmpty)
+                                'CD ${build.spellSaveDc} · ataque +${build.spellAttackBonus}',
+                            ]);
+                          },
                         ),
                       ],
-                      onChanged: (value) => setDialogState(
-                        () => selectedKind = value ?? 'character',
+                    ] else if (selectedSystem != 'Ordem Paranormal')
+                      TextField(
+                        controller: className,
+                        decoration: const InputDecoration(
+                          labelText: 'Classe, origem ou tipo',
+                        ),
+                      )
+                    else ...[
+                      TextField(
+                        controller: className,
+                        readOnly: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Classe e trilha',
+                        ),
                       ),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        key: const ValueKey('campaign-open-ordem-builder'),
+                        onPressed: () =>
+                            openOrdemBuilder(dialogContext, setDialogState),
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                        label: Text(
+                          ordemBuild == null
+                              ? 'Montar ficha guiada'
+                              : 'Editar ficha guiada',
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _accent,
+                          foregroundColor: const Color(0xFF061018),
+                        ),
+                      ),
+                      if (ordemBuild != null) ...[
+                        const SizedBox(height: 8),
+                        Builder(
+                          builder: (_) {
+                            final build = OrdemCharacterBuild.fromJson(
+                              ordemBuild!,
+                            );
+                            final progressionLabel =
+                                build.className == 'Sobrevivente'
+                                ? 'Estágio ${build.level}'
+                                : 'NEX ${build.effectiveNex}%';
+                            final patentLabel =
+                                build.className == 'Sobrevivente'
+                                ? 'Sem patente'
+                                : 'Patente ${build.patent.name}';
+                            return summaryCard([
+                              progressionLabel,
+                              'PV ${build.currentPv ?? build.maxPv}/${build.maxPv}',
+                              'PE ${build.currentPe ?? build.maxPe}/${build.maxPe}',
+                              'SAN ${build.currentSan ?? build.maxSan}/${build.maxSan}',
+                              'Defesa ${build.baseDefense}',
+                              patentLabel,
+                              '${build.selectedRituals.length} rituais',
+                            ]);
+                          },
+                        ),
+                      ],
+                    ],
+                    DropdownButtonFormField<String>(
+                      key: const ValueKey('campaign-character-system-selector'),
+                      initialValue: selectedSystem,
+                      decoration: const InputDecoration(
+                        labelText: 'Sistema da ficha',
+                      ),
+                      items: systems
+                          .map(
+                            (system) => DropdownMenuItem(
+                              value: system,
+                              child: Text(system),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        final nextSystem = value ?? selectedSystem;
+                        setDialogState(() {
+                          selectedSystem = nextSystem;
+                          ensureAttributeControllers(selectedSystem);
+                        });
+                        if (nextSystem == 'Ordem Paranormal') {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (dialogContext.mounted) {
+                              openOrdemBuilder(dialogContext, setDialogState);
+                            }
+                          });
+                        } else if (nextSystem == 'D&D 5e') {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (dialogContext.mounted) {
+                              openDndBuilder(dialogContext, setDialogState);
+                            }
+                          });
+                        }
+                      },
                     ),
-                  if (selectedKind == 'character') ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0A0D15),
-                        border: Border.all(color: _line),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    if (selectedSystem != 'Ordem Paranormal' &&
+                        selectedSystem != 'D&D 5e')
+                      Row(
                         children: [
-                          const Text(
-                            'Importar ficha por link',
-                            style: TextStyle(
-                              color: _accent,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            key: const ValueKey('campaign-character-cris-url'),
-                            controller: _characterLinkController,
-                            keyboardType: TextInputType.url,
-                            decoration: const InputDecoration(
-                              labelText: 'Link da ficha',
-                              hintText:
-                                  'https://crisordemparanormal.com/agente/...',
-                              isDense: true,
-                            ),
-                            onSubmitted: (_) =>
-                                readCrisLink(dialogContext, setDialogState),
-                          ),
-                          const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: OutlinedButton.icon(
-                              onPressed: loadingCrisLink
-                                  ? null
-                                  : () => readCrisLink(
-                                      dialogContext,
-                                      setDialogState,
-                                    ),
-                              icon: loadingCrisLink
-                                  ? const SizedBox.square(
-                                      dimension: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.download_outlined,
-                                      size: 15,
-                                    ),
-                              label: Text(
-                                loadingCrisLink ? 'Lendo…' : 'Ler ficha',
-                                style: const TextStyle(fontSize: 11),
+                          Expanded(
+                            child: TextField(
+                              controller: level,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Nível / ND',
                               ),
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              onPressed: () => importCharacterFile(
-                                dialogContext,
-                                setDialogState,
-                              ),
-                              icon: const Icon(
-                                Icons.file_open_outlined,
-                                size: 15,
-                              ),
-                              label: const Text(
-                                'Importar arquivo JSON, CSV ou XML',
-                                style: TextStyle(fontSize: 11),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: hp,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'PV atual',
                               ),
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Links públicos compatíveis: C.R.I.S. Para outras plataformas, use o arquivo exportado JSON, CSV ou XML. Campos sem equivalente são mantidos como extras; revise antes de salvar.',
-                            style: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 10,
-                              height: 1.4,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            key: const ValueKey(
-                              'campaign-character-import-data',
-                            ),
-                            controller: _pasteController,
-                            minLines: 2,
-                            maxLines: 4,
-                            decoration: const InputDecoration(
-                              labelText: 'Ou cole JSON, CSV ou XML',
-                              hintText: 'Cole os dados exportados da ficha',
-                              isDense: true,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton.icon(
-                              onPressed: () => importPastedCharacter(
-                                dialogContext,
-                                setDialogState,
-                              ),
-                              icon: const Icon(Icons.content_paste, size: 15),
-                              label: const Text(
-                                'Ler dados colados',
-                                style: TextStyle(fontSize: 11),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: maxHp,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'PV máximo',
                               ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Nome'),
-                  ),
-                  if (widget.isMaster)
-                    TextField(
-                      controller: player,
-                      decoration: const InputDecoration(
-                        labelText: 'Jogador responsável (opcional)',
-                      ),
-                    ),
-                  TextField(
-                    controller: className,
-                    decoration: const InputDecoration(
-                      labelText: 'Classe, origem ou tipo',
-                    ),
-                  ),
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedSystem,
-                    decoration: const InputDecoration(
-                      labelText: 'Sistema da ficha',
-                    ),
-                    items: systems
-                        .map(
-                          (system) => DropdownMenuItem(
-                            value: system,
-                            child: Text(system),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) => setDialogState(() {
-                      selectedSystem = value ?? selectedSystem;
-                      ensureAttributeControllers(selectedSystem);
-                    }),
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: level,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Nível / ND',
+                    if (selectedSystem != 'Ordem Paranormal' &&
+                        selectedSystem != 'D&D 5e' &&
+                        attributesFor(selectedSystem).isNotEmpty) ...[
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: EdgeInsets.only(top: 12),
+                          child: Text(
+                            'Atributos do sistema',
+                            style: TextStyle(
+                              color: _accent,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: hp,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'PV atual',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: maxHp,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'PV máximo',
-                          ),
+                      ...attributesFor(selectedSystem).map(
+                        (attribute) => TextField(
+                          controller: fieldControllers[attribute],
+                          decoration: InputDecoration(labelText: attribute),
                         ),
                       ),
                     ],
-                  ),
-                  if (attributesFor(selectedSystem).isNotEmpty) ...[
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: EdgeInsets.only(top: 12),
-                        child: Text(
-                          'Atributos do sistema',
+                    if (otherFieldKeys().isNotEmpty)
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Editar outros valores da ficha',
                           style: TextStyle(
                             color: _accent,
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ),
-                    ),
-                    ...attributesFor(selectedSystem).map(
-                      (attribute) => TextField(
-                        controller: fieldControllers[attribute],
-                        decoration: InputDecoration(labelText: attribute),
-                      ),
-                    ),
-                  ],
-                  if (otherFieldKeys().isNotEmpty)
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Editar outros valores da ficha',
-                        style: TextStyle(
-                          color: _accent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                        subtitle: Text(
+                          '${otherFieldKeys().length} campos importados',
+                          style: const TextStyle(fontSize: 10),
                         ),
-                      ),
-                      subtitle: Text(
-                        '${otherFieldKeys().length} campos importados',
-                        style: const TextStyle(fontSize: 10),
-                      ),
-                      children: otherFieldKeys().map((key) {
-                        final value =
-                            fieldControllers[key]?.text ??
-                            existing?.sheetFields[key] ??
-                            '';
-                        final multiline =
-                            value.length > 100 ||
-                            key.toLowerCase().contains('description') ||
-                            key.toLowerCase().contains('anotation');
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: TextField(
-                            controller: fieldControllers.putIfAbsent(
-                              key,
-                              () => TextEditingController(text: value),
-                            ),
-                            minLines: multiline ? 2 : 1,
-                            maxLines: multiline ? 5 : 1,
-                            decoration: InputDecoration(
-                              labelText: _sheetFieldLabel(key),
-                              isDense: true,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final file = await FilePicker.pickFile(
-                        type: FileType.custom,
-                        allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
-                      );
-                      if (file == null) return;
-                      final imageLength = await file.length();
-                      if (imageLength == null ||
-                          imageLength == 0 ||
-                          imageLength > 12 * 1024 * 1024) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Escolha uma imagem de até 12 MB.'),
+                        children: otherFieldKeys().map((key) {
+                          final value =
+                              fieldControllers[key]?.text ??
+                              existing?.sheetFields[key] ??
+                              '';
+                          final multiline =
+                              value.length > 100 ||
+                              key.toLowerCase().contains('description') ||
+                              key.toLowerCase().contains('anotation');
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: TextField(
+                              controller: fieldControllers.putIfAbsent(
+                                key,
+                                () => TextEditingController(text: value),
+                              ),
+                              minLines: multiline ? 2 : 1,
+                              maxLines: multiline ? 5 : 1,
+                              decoration: InputDecoration(
+                                labelText: _sheetFieldLabel(key),
+                                isDense: true,
+                              ),
                             ),
                           );
+                        }).toList(),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final file = await FilePicker.pickFile(
+                          type: FileType.custom,
+                          allowedExtensions: const [
+                            'png',
+                            'jpg',
+                            'jpeg',
+                            'webp',
+                          ],
+                        );
+                        if (file == null) return;
+                        final imageLength = await file.length();
+                        if (imageLength == null ||
+                            imageLength == 0 ||
+                            imageLength > 12 * 1024 * 1024) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Escolha uma imagem de até 12 MB.',
+                                ),
+                              ),
+                            );
+                          }
+                          return;
                         }
-                        return;
-                      }
-                      final bytes = await file.readAsBytes();
-                      if (!context.mounted) return;
-                      final cropped = await showTokenCropDialog(context, bytes);
-                      if (!context.mounted) return;
-                      if (cropped != null)
-                        setDialogState(() => tokenImage = cropped);
-                    },
-                    icon: Icon(
-                      tokenImage == null
-                          ? Icons.add_photo_alternate_outlined
-                          : Icons.check_circle_outline,
-                    ),
-                    label: Text(
-                      tokenImage == null
-                          ? 'Adicionar e recortar token'
-                          : 'Trocar imagem do token',
-                    ),
-                  ),
-                  if (tokenImage != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: CircleAvatar(
-                        radius: 30,
-                        backgroundImage: MemoryImage(tokenImage!),
+                        final bytes = await file.readAsBytes();
+                        if (!context.mounted) return;
+                        final cropped = await showTokenCropDialog(
+                          context,
+                          bytes,
+                        );
+                        if (!context.mounted) return;
+                        if (cropped != null)
+                          setDialogState(() => tokenImage = cropped);
+                      },
+                      icon: Icon(
+                        tokenImage == null
+                            ? Icons.add_photo_alternate_outlined
+                            : Icons.check_circle_outline,
+                      ),
+                      label: Text(
+                        tokenImage == null
+                            ? 'Adicionar e recortar token'
+                            : 'Trocar imagem do token',
                       ),
                     ),
-                  if (widget.isMaster)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Permitir que jogadores vejam esta ficha',
-                        style: TextStyle(fontSize: 12),
+                    if (tokenImage != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: CircleAvatar(
+                          radius: 30,
+                          backgroundImage: MemoryImage(tokenImage!),
+                        ),
                       ),
-                      value: visibleToPlayers,
-                      onChanged: (value) =>
-                          setDialogState(() => visibleToPlayers = value),
-                    ),
-                  if (widget.isMaster)
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Exibir por padrão em novos cenários',
-                        style: TextStyle(fontSize: 12),
+                    if (widget.isMaster)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Permitir que jogadores vejam esta ficha',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: visibleToPlayers,
+                        onChanged: (value) =>
+                            setDialogState(() => visibleToPlayers = value),
                       ),
-                      subtitle: const Text(
-                        'Cada cenário pode ter sua própria seleção e posição de tokens.',
-                        style: TextStyle(fontSize: 10, color: Colors.white54),
+                    if (widget.isMaster)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Exibir por padrão em novos cenários',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        subtitle: const Text(
+                          'Cada cenário pode ter sua própria seleção e posição de tokens.',
+                          style: TextStyle(fontSize: 10, color: Colors.white54),
+                        ),
+                        value: visibleOnBoard,
+                        onChanged: (value) =>
+                            setDialogState(() => visibleOnBoard = value),
                       ),
-                      value: visibleOnBoard,
-                      onChanged: (value) =>
-                          setDialogState(() => visibleOnBoard = value),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            if (existing != null && widget.isMaster)
-              TextButton.icon(
-                onPressed: () async {
-                  final confirmed = await showDialog<bool>(
-                    context: dialogContext,
-                    builder: (confirmContext) => AlertDialog(
-                      backgroundColor: _panel,
-                      title: const Text('Excluir ficha?'),
-                      content: Text(
-                        'A ficha de ${existing.name} será removida permanentemente da campanha.',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(confirmContext, false),
-                          child: const Text('Cancelar'),
+            actions: [
+              if (existing != null && widget.isMaster)
+                TextButton.icon(
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: dialogContext,
+                      builder: (confirmContext) => AlertDialog(
+                        backgroundColor: _panel,
+                        title: const Text('Excluir ficha?'),
+                        content: Text(
+                          'A ficha de ${existing.name} será removida permanentemente da campanha.',
                         ),
-                        FilledButton.icon(
-                          onPressed: () => Navigator.pop(confirmContext, true),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFFB83232),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(confirmContext, false),
+                            child: const Text('Cancelar'),
                           ),
-                          icon: const Icon(Icons.delete_forever_outlined),
-                          label: const Text('Excluir ficha'),
+                          FilledButton.icon(
+                            onPressed: () =>
+                                Navigator.pop(confirmContext, true),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFB83232),
+                            ),
+                            icon: const Icon(Icons.delete_forever_outlined),
+                            label: const Text('Excluir ficha'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true && dialogContext.mounted) {
+                      Navigator.pop(dialogContext, {'delete': true});
+                    }
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFFF6666),
+                  ),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: Color(0xFFFF4444),
+                  ),
+                  label: const Text('Excluir ficha'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  if (name.text.trim().isEmpty) return;
+                  if (selectedSystem == 'Ordem Paranormal' &&
+                      ordemBuild == null) {
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Monte a ficha guiada de Ordem Paranormal antes de salvar.',
                         ),
-                      ],
-                    ),
+                      ),
+                    );
+                    return;
+                  }
+                  if (selectedSystem == 'D&D 5e' && dndBuild == null) {
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Monte a ficha guiada de D&D 5e antes de salvar.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  final fields = Map<String, String>.from(
+                    existing?.sheetFields ?? const {},
                   );
-                  if (confirmed == true && dialogContext.mounted) {
-                    Navigator.pop(dialogContext, {'delete': true});
+                  for (final attribute in attributesFor(selectedSystem)) {
+                    final value =
+                        fieldControllers[attribute]?.text.trim() ?? '';
+                    if (value.isEmpty) {
+                      fields.remove(attribute);
+                    } else {
+                      fields[attribute] = value;
+                    }
                   }
+                  for (final key in otherFieldKeys()) {
+                    final value = fieldControllers[key]?.text.trim();
+                    if (value == null || value.isEmpty) {
+                      fields.remove(key);
+                    } else {
+                      fields[key] = value;
+                    }
+                  }
+                  var savedClassName = className.text.trim();
+                  var savedLevel = int.tryParse(level.text) ?? 1;
+                  var savedHp = int.tryParse(hp.text) ?? 10;
+                  var savedMaxHp = int.tryParse(maxHp.text) ?? 10;
+                  if (selectedSystem == 'Ordem Paranormal' &&
+                      ordemBuild != null) {
+                    final build = OrdemCharacterBuild.fromJson(ordemBuild!);
+                    fields['homedice.ordem.character.v1'] = jsonEncode(
+                      build.toJson(),
+                    );
+                    fields['NEX'] = '${build.effectiveNex}%';
+                    if (build.className == 'Sobrevivente') {
+                      fields['Estágio'] = '${build.level}';
+                    }
+                    fields['Sanidade'] =
+                        '${build.currentSan ?? build.maxSan}/${build.maxSan}';
+                    fields['PE'] =
+                        '${build.currentPe ?? build.maxPe}/${build.maxPe}';
+                    fields['Defesa'] = '${build.baseDefense}';
+                    fields['Deslocamento'] = build.movement;
+                    fields['Resistências'] = build.resistances;
+                    fields['Força'] = '${build.attributes['forca'] ?? 1}';
+                    fields['Agilidade'] =
+                        '${build.attributes['agilidade'] ?? 1}';
+                    fields['Intelecto'] =
+                        '${build.attributes['intelecto'] ?? 1}';
+                    fields['Presença'] = '${build.attributes['presenca'] ?? 1}';
+                    fields['Vigor'] = '${build.attributes['vigor'] ?? 1}';
+                    fields['Patente'] = build.className == 'Sobrevivente'
+                        ? 'Sem patente · equipamento limitado por categoria'
+                        : '${build.patent.name} · ${build.prestigePoints} PP · crédito ${build.patent.creditLimit}';
+                    fields['Perícias'] = OrdemParanormalRules.skills
+                        .where((skill) {
+                          return (build.skillTraining[skill.name] ?? 0) > 0 ||
+                              (build.skillBonus[skill.name] ?? '0') != '0' ||
+                              (build.skillOther[skill.name] ?? '0') != '0';
+                        })
+                        .map((skill) {
+                          final degree = build.skillTraining[skill.name] ?? 0;
+                          final bonus = build.skillBonus[skill.name] ?? '0';
+                          final other = build.skillOther[skill.name] ?? '0';
+                          final attributeKey = OrdemCharacterBuild
+                              .attributeNames
+                              .entries
+                              .firstWhere(
+                                (entry) => entry.value == skill.attribute,
+                              )
+                              .key;
+                          final attributeValue =
+                              build.attributes[attributeKey] ?? 1;
+                          return '${skill.name} · Dados: ${skill.attribute} ${attributeValue}d20 · Bônus: $bonus · Treino: +$degree · Outros: $other';
+                        })
+                        .join('\n');
+                    fields['Trilhas'] = build.trailName;
+                    fields['Poderes'] = [
+                      ...build.selectedPowers,
+                      if (build.versatilitySummary.isNotEmpty)
+                        build.versatilitySummary,
+                    ].join('\n');
+                    fields['Poderes paranormais'] = build
+                        .selectedParanormalPowers
+                        .join('\n');
+                    fields['Rituais'] = build.selectedRituals.join('\n');
+                    fields['Ataques / dano'] = build.selectedWeapons.join('\n');
+                    fields['Proteções'] = build.selectedProtections.join('\n');
+                    fields['Inventário'] = [
+                      ...build.selectedWeapons,
+                      ...build.selectedProtections,
+                      ...build.selectedCoreItems,
+                      ...build.customItems.map(
+                        (item) =>
+                            '${item['name']} ×${item['quantity']} · Cat. ${item['category']}',
+                      ),
+                      'Carga ${build.inventorySlotsUsed}/${build.maxLoad}',
+                    ].join('\n');
+                    for (final entry in build.description.entries) {
+                      if (entry.value.trim().isNotEmpty) {
+                        fields['Descrição · ${entry.key}'] = entry.value.trim();
+                      }
+                    }
+                    savedClassName = [
+                      build.className,
+                      if (build.trailName.isNotEmpty) build.trailName,
+                    ].join(' · ');
+                    savedLevel = build.level;
+                    savedMaxHp = build.maxPv < 1 ? savedMaxHp : build.maxPv;
+                    savedHp = (build.currentPv ?? savedMaxHp)
+                        .clamp(0, savedMaxHp)
+                        .toInt();
+                  }
+                  if (selectedSystem == 'D&D 5e' && dndBuild != null) {
+                    final build = Dnd5eCharacterBuild.fromJson(dndBuild!);
+                    fields['homedice.dnd.character.v1'] = jsonEncode(
+                      build.toJson(),
+                    );
+                    fields['Classe de Armadura'] = '${build.armorClass}';
+                    fields['Iniciativa'] = '${build.initiativeBonus}';
+                    fields['Deslocamento'] = build.speed;
+                    fields['Proficiência'] = '+${build.proficiencyBonus}';
+                    fields['Força'] = '${build.abilities['str'] ?? 10}';
+                    fields['Destreza'] = '${build.abilities['dex'] ?? 10}';
+                    fields['Constituição'] = '${build.abilities['con'] ?? 10}';
+                    fields['Inteligência'] = '${build.abilities['int'] ?? 10}';
+                    fields['Sabedoria'] = '${build.abilities['wis'] ?? 10}';
+                    fields['Carisma'] = '${build.abilities['cha'] ?? 10}';
+                    fields['Testes de resistência'] = build
+                        .savingThrowProficiencies
+                        .entries
+                        .where((entry) => entry.value)
+                        .map(
+                          (entry) =>
+                              Dnd5eCharacterBuild.abilityNames[entry.key] ??
+                              entry.key,
+                        )
+                        .join('\n');
+                    fields['Perícias'] = Dnd5eCharacterBuild.skills
+                        .map(
+                          (skill) =>
+                              '${skill.name} · ${Dnd5eCharacterBuild.abilityNames[skill.ability]} · ${build.skillBonus(skill)}${build.skillProficiencies[skill.name] == true ? ' (prof.)' : ''}',
+                        )
+                        .join('\n');
+                    fields['Ataques / dano'] = build.notes['attacks'] ?? '';
+                    fields['Magias'] = build.notes['spells'] ?? '';
+                    fields['Equipamento'] = build.notes['equipment'] ?? '';
+                    fields['Traços / habilidades'] =
+                        build.notes['features'] ?? '';
+                    fields['Nível'] = '${build.level}';
+                    fields['PV'] = '${build.currentHp}/${build.maxHp}';
+                    fields['PV temporários'] = '${build.temporaryHp}';
+                    fields['Dados de vida'] = build.hitDice;
+                    fields['Antecedente'] = build.background;
+                    fields['Espécie'] = build.species;
+                    fields['Subclasse'] = build.subclass;
+                    fields['Alinhamento / conceito'] = build.alignment;
+                    fields['Anotações'] = build.notes['backstory'] ?? '';
+                    savedClassName = [
+                      build.className,
+                      if (build.subclass.isNotEmpty) build.subclass,
+                    ].join(' · ');
+                    savedLevel = build.level;
+                    savedMaxHp = build.maxHp.clamp(1, 100000);
+                    savedHp = build.currentHp.clamp(0, savedMaxHp);
+                  }
+                  Navigator.pop(dialogContext, {
+                    'name': name.text.trim(),
+                    'player': player.text.trim(),
+                    'className': savedClassName,
+                    'level': savedLevel,
+                    'hp': savedHp,
+                    'maxHp': savedMaxHp,
+                    'sheetFields': fields,
+                    'system': selectedSystem,
+                    'kind': selectedKind,
+                    'visibleToPlayers': visibleToPlayers,
+                    'visibleOnBoard': visibleOnBoard,
+                    if (tokenImage != null)
+                      'tokenImage': base64Encode(tokenImage!),
+                  });
                 },
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFFF6666),
+                icon: const Icon(Icons.auto_awesome, size: 16),
+                label: Text(
+                  existing == null ? 'Salvar ficha' : 'Salvar alterações',
                 ),
-                icon: const Icon(
-                  Icons.delete_outline,
-                  color: Color(0xFFFF4444),
-                ),
-                label: const Text('Excluir ficha'),
               ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton.icon(
-              onPressed: () {
-                if (name.text.trim().isEmpty) return;
-                final fields = Map<String, String>.from(
-                  existing?.sheetFields ?? const {},
-                );
-                for (final attribute in attributesFor(selectedSystem)) {
-                  final value = fieldControllers[attribute]?.text.trim() ?? '';
-                  if (value.isEmpty) {
-                    fields.remove(attribute);
-                  } else {
-                    fields[attribute] = value;
-                  }
-                }
-                for (final key in otherFieldKeys()) {
-                  final value = fieldControllers[key]?.text.trim();
-                  if (value == null || value.isEmpty) {
-                    fields.remove(key);
-                  } else {
-                    fields[key] = value;
-                  }
-                }
-                Navigator.pop(dialogContext, {
-                  'name': name.text.trim(),
-                  'player': player.text.trim(),
-                  'className': className.text.trim(),
-                  'level': int.tryParse(level.text) ?? 1,
-                  'hp': int.tryParse(hp.text) ?? 10,
-                  'maxHp': int.tryParse(maxHp.text) ?? 10,
-                  'sheetFields': fields,
-                  'system': selectedSystem,
-                  'kind': selectedKind,
-                  'visibleToPlayers': visibleToPlayers,
-                  'visibleOnBoard': visibleOnBoard,
-                  if (tokenImage != null)
-                    'tokenImage': base64Encode(tokenImage!),
-                });
-              },
-              icon: const Icon(Icons.auto_awesome, size: 16),
-              label: Text(
-                existing == null ? 'Salvar ficha' : 'Salvar alterações',
-              ),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
     name.dispose();
@@ -2138,557 +2670,29 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
                   ),
                 ),
               ]
-            : [_ImportedSheetDetails(character: character)],
-      ),
-    );
-  }
-}
-
-enum _SheetDetailsMode { all, inventory, status }
-
-class _ImportedSheetDetails extends StatelessWidget {
-  const _ImportedSheetDetails({
-    required this.character,
-    this.mode = _SheetDetailsMode.all,
-  });
-
-  final GameCharacter character;
-  final _SheetDetailsMode mode;
-
-  String _field(String name) => character.sheetFields[name] ?? '';
-
-  String _displayField(String name) {
-    final raw = _field(name);
-    if (raw.isEmpty) return '';
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        return decoded
-            .map(_plainText)
-            .where((item) => item.isNotEmpty)
-            .join(' · ');
-      }
-      if (decoded is Map) {
-        return decoded.entries
-            .map(
-              (item) =>
-                  '${_label(item.key.toString())}: ${_plainText(item.value)}',
-            )
-            .where((item) => !item.endsWith(': '))
-            .join(' · ');
-      }
-    } catch (_) {}
-    return _humanValue(_plainText(raw));
-  }
-
-  String _plainText(Object? value) => (value?.toString() ?? '')
-      .replaceAll(RegExp(r'<br\s*/?>|</(p|li|div)>', caseSensitive: false), ' ')
-      .replaceAll(RegExp(r'<[^>]*>'), ' ')
-      .replaceAll('&nbsp;', ' ')
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', '’')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-
-  List<Map<String, dynamic>> _list(String name) {
-    final raw = _field(name);
-    if (raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          final rows = decoded
-              .whereType<Map>()
-              .map((item) => Map<String, dynamic>.from(item))
-              .toList();
-          if (rows.isNotEmpty) return rows;
-        }
-      } catch (_) {}
-    }
-
-    final indexedField = RegExp(
-      '^${RegExp.escape(name)}\\[(\\d+)\\]\\.(.+)\$',
-      caseSensitive: false,
-    );
-    final indexed = <int, Map<String, dynamic>>{};
-    for (final entry in character.sheetFields.entries) {
-      final match = indexedField.firstMatch(entry.key);
-      if (match == null) continue;
-      final index = int.parse(match.group(1)!);
-      indexed.putIfAbsent(index, () => {})[match.group(2)!] = entry.value;
-    }
-    final ordered = indexed.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    return ordered.map((entry) => entry.value).toList();
-  }
-
-  String _value(Map<String, dynamic> entry, String key) {
-    final match = entry.entries.where(
-      (item) => item.key.toLowerCase() == key.toLowerCase(),
-    );
-    if (match.isEmpty) return '';
-    final text = _plainText(match.first.value);
-    if (text.toLowerCase() == 'true') return 'Sim';
-    if (text.toLowerCase() == 'false') return 'Não';
-    return text;
-  }
-
-  String _first(Map<String, dynamic> entry, List<String> keys) {
-    for (final key in keys) {
-      final value = _value(entry, key);
-      if (value.isNotEmpty) return value;
-    }
-    return '';
-  }
-
-  String _label(String key) {
-    final leaf = key.split('.').last.replaceAll(RegExp(r'\[\d+\]'), '');
-    const labels = {
-      'str': 'Força',
-      'dex': 'Agilidade',
-      'int': 'Intelecto',
-      'pre': 'Presença',
-      'con': 'Vigor',
-      'backgroundName': 'Origem',
-      'nex': 'NEX',
-      'nexString': 'NEX',
-      'peTurn': 'PE por turno',
-      'maxPe': 'PE máximo',
-      'currentPe': 'PE atual',
-      'currentSan': 'Sanidade atual',
-      'maxSan': 'Sanidade máxima',
-      'movement': 'Deslocamento',
-      'evade': 'Esquiva',
-      'protectionDefense': 'Defesa',
-      'bonusDefense': 'Bônus de defesa',
-      'itemType': 'Tipo',
-      'equipped': 'Equipado',
-      'quantity': 'Quantidade',
-      'slots': 'Espaços',
-      'damageType': 'Tipo de dano',
-      'damageAttribute': 'Atributo de dano',
-      'criticalRange': 'Margem de crítico',
-      'criticalMult': 'Multiplicador crítico',
-      'trainingDegree': 'Treinamento',
-      'attribute': 'Atributo',
-      'bonus': 'Bônus',
-      'circle': 'Círculo',
-      'execution': 'Execução',
-      'range': 'Alcance',
-      'duration': 'Duração',
-      'description': 'Descrição',
-      'physical': 'Aparência',
-      'personal': 'Personalidade',
-      'history': 'Histórico',
-      'goal': 'Objetivo',
-      'anotation': 'Anotações',
-      'patent': 'Patente',
-      'initiative': 'Iniciativa',
-      'resistances': 'Resistências',
-      'proficiencies': 'Proficiências',
-    };
-    return labels[leaf] ??
-        leaf
-            .replaceAllMapped(
-              RegExp(r'([a-z])([A-Z])'),
-              (match) => '${match[1]} ${match[2]}',
-            )
-            .replaceAll('_', ' ')
-            .replaceFirstMapped(
-              RegExp(r'^[a-z]'),
-              (match) => match[0]!.toUpperCase(),
-            );
-  }
-
-  String _humanValue(String value) => switch (value.toLowerCase()) {
-    'misc' => 'Diversos',
-    'melee' => 'Corpo a corpo',
-    'str' => 'Força',
-    'dex' => 'Agilidade',
-    'int' => 'Intelecto',
-    'pre' => 'Presença',
-    'con' => 'Vigor',
-    'true' => 'Sim',
-    'false' => 'Não',
-    _ => value,
-  };
-
-  bool _isInternalKey(String key) {
-    final normalized = key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    return normalized == 'id' ||
-        normalized.endsWith('id') ||
-        normalized == 'uid' ||
-        normalized.contains('url') ||
-        normalized.contains('path') ||
-        normalized.contains('image') ||
-        normalized.contains('picture') ||
-        normalized.contains('automation') ||
-        normalized.startsWith('itemslimit') ||
-        normalized == 'source';
-  }
-
-  List<String> _metadata(Map<String, dynamic> item, String group) {
-    final fields = switch (group) {
-      'inventory' => const [
-        ('itemType', 'Categoria'),
-        ('type', 'Tipo'),
-        ('tag', 'Categoria'),
-        ('quantity', 'Quantidade'),
-        ('slots', 'Espaços'),
-        ('equipped', 'Equipado'),
-        ('rarity', 'Raridade'),
-        ('damage', 'Dano'),
-        ('damageType', 'Tipo de dano'),
-        ('damageAttribute', 'Atributo de dano'),
-      ],
-      'skills' => const [
-        ('attribute', 'Atributo'),
-        ('bonus', 'Bônus'),
-        ('trainingDegree', 'Treinamento'),
-      ],
-      'attacks' => const [
-        ('damage', 'Dano'),
-        ('damageType', 'Tipo'),
-        ('damageAttribute', 'Atributo'),
-        ('criticalRange', 'Crítico'),
-      ],
-      'rituals' => const [
-        ('circle', 'Círculo'),
-        ('execution', 'Execução'),
-        ('range', 'Alcance'),
-        ('duration', 'Duração'),
-      ],
-      _ => const [
-        ('cost', 'Custo'),
-        ('peCost', 'Custo em PE'),
-        ('level', 'Nível'),
-      ],
-    };
-    return fields
-        .map((field) {
-          final value = _value(item, field.$1);
-          if (value.isEmpty) return '';
-          if (field.$1 == 'equipped')
-            return value == 'Sim' ? 'Equipado' : 'Não equipado';
-          return '${field.$2}: ${_humanValue(value)}';
-        })
-        .where((value) => value.isNotEmpty)
-        .toList();
-  }
-
-  Widget? _collectionSection(
-    String title,
-    List<Map<String, dynamic>> items,
-    String group,
-  ) {
-    final cards = <Widget>[];
-    for (var index = 0; index < items.length; index++) {
-      final item = items[index];
-      var name = _first(item, ['name', 'itemName', 'title', 'powerName']);
-      final type = _first(item, ['itemType', 'type', 'category']);
-      if (name.isEmpty) {
-        name = switch (group) {
-          'inventory' => 'Item ${index + 1}',
-          'skills' => 'Perícia ${index + 1}',
-          'attacks' => 'Ataque ${index + 1}',
-          'rituals' => 'Ritual ${index + 1}',
-          _ => 'Habilidade ${index + 1}',
-        };
-      }
-      final description = _first(item, [
-        'description',
-        'effect',
-        'details',
-        'summary',
-      ]);
-      final metadata = _metadata(item, group);
-      final details = <String>[];
-      if (description.isNotEmpty) details.add(description);
-      for (final entry in item.entries) {
-        final leaf = entry.key.split('.').last;
-        if (_isInternalKey(leaf) ||
-            const {
-              'name',
-              'itemName',
-              'title',
-              'powerName',
-              'description',
-              'effect',
-              'details',
-              'summary',
-              'itemType',
-              'type',
-              'category',
-              'tag',
-              'quantity',
-              'slots',
-              'equipped',
-              'rarity',
-              'attribute',
-              'bonus',
-              'trainingDegree',
-              'damage',
-              'damageType',
-              'damageAttribute',
-              'criticalRange',
-              'circle',
-              'execution',
-              'range',
-              'duration',
-              'cost',
-              'peCost',
-              'level',
-            }.contains(leaf)) {
-          continue;
-        }
-        final value = _humanValue(_value(item, entry.key));
-        if (value.isNotEmpty) details.add('${_label(leaf)}: $value');
-      }
-      if (description.isEmpty &&
-          metadata.isEmpty &&
-          details.isEmpty &&
-          type.isEmpty &&
-          _first(item, ['name', 'itemName', 'title', 'powerName']).isEmpty) {
-        continue;
-      }
-      cards.add(
-        _rowCard(name, metadata.join('  ·  '), detail: details.join('\n\n')),
-      );
-    }
-    if (cards.isEmpty) return null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 14),
-        _sectionTitle('$title · ${cards.length}'),
-        ...cards,
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const attributes = [
-      ('Força', 'attributes.str'),
-      ('Agilidade', 'attributes.dex'),
-      ('Intelecto', 'attributes.int'),
-      ('Presença', 'attributes.pre'),
-      ('Vigor', 'attributes.con'),
-    ];
-    final skillRows = _list('skills');
-    final attackRows = _list('attacks');
-    final powerRows = _list('powers');
-    final ritualRows = _list('rituals');
-    final inventoryRows = _list('inventory');
-    final descriptionKeys = [
-      ('Anotações', 'description.anotation'),
-      ('Aparência', 'description.physical'),
-      ('Personalidade', 'description.personal'),
-      ('Histórico', 'description.history'),
-      ('Objetivo', 'description.goal'),
-    ];
-    final showStatus = mode != _SheetDetailsMode.inventory;
-    final showInventory = mode != _SheetDetailsMode.status;
-    final statusInfo = <Widget?>[
-      _info('PONTOS DE VIDA', '${character.hp}/${character.maxHp}'),
-      _info(
-        'NEX',
-        _field('nexString').isNotEmpty ? _field('nexString') : _field('nex'),
-      ),
-      _info('PE POR TURNO', _field('peTurn')),
-      _info('PE MÁXIMO', _field('maxPe')),
-      _info(
-        'SANIDADE',
-        _field('currentSan').isNotEmpty && _field('maxSan').isNotEmpty
-            ? '${_field('currentSan')}/${_field('maxSan')}'
-            : _field('currentSan').isNotEmpty
-            ? _field('currentSan')
-            : _field('maxSan'),
-      ),
-      _info('ESQUIVA', _field('evade')),
-      _info('DEFESA', _field('protectionDefense')),
-      _info('BÔNUS DE DEFESA', _field('bonusDefense')),
-      _info('INICIATIVA', _field('initiative')),
-      _info('RESISTÊNCIAS', _displayField('resistances')),
-      _info('PROFICIÊNCIAS', _displayField('proficiencies')),
-      _info(
-        'DESLOCAMENTO',
-        _field('movement').isEmpty ? '' : '${_field('movement')} m',
-      ),
-      _info('ORIGEM', _field('backgroundName')),
-      _info('PATENTE', _field('patent')),
-    ].whereType<Widget>().toList();
-    final hasAttributes = attributes.any((item) => _field(item.$2).isNotEmpty);
-    final sections = <Widget?>[
-      if (showInventory) _collectionSection('PERÍCIAS', skillRows, 'skills'),
-      if (showInventory) _collectionSection('COMBATE', attackRows, 'attacks'),
-      if (showInventory) _collectionSection('HABILIDADES', powerRows, 'powers'),
-      if (showInventory) _collectionSection('RITUAIS', ritualRows, 'rituals'),
-      if (showInventory)
-        _collectionSection('INVENTÁRIO', inventoryRows, 'inventory'),
-    ];
-    final visibleDescriptions = descriptionKeys
-        .where((item) => _field(item.$2).isNotEmpty)
-        .toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (showStatus && statusInfo.isNotEmpty)
-          Wrap(spacing: 7, runSpacing: 7, children: statusInfo),
-        if (showStatus && hasAttributes) ...[
-          const SizedBox(height: 12),
-          _sectionTitle('ATRIBUTOS'),
-          const SizedBox(height: 7),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: attributes
-                .where((item) => _field(item.$2).isNotEmpty)
-                .map(
-                  (item) => Container(
-                    width: 74,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F1320),
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: _line),
+            : [
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: CharacterSheetView(
+                    data: CharacterSheetData(
+                      name: character.name,
+                      player: character.player,
+                      system: character.system,
+                      kindLabel: kindLabel,
+                      className: character.className,
+                      level: character.level,
+                      hp: character.hp,
+                      maxHp: character.maxHp,
+                      fields: character.sheetFields,
+                      tokenImage: character.tokenImageProvider,
                     ),
-                    child: Column(
-                      children: [
-                        Text(
-                          _field(item.$2),
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: _accent,
-                          ),
-                        ),
-                        Text(
-                          item.$1,
-                          style: const TextStyle(
-                            fontSize: 8,
-                            letterSpacing: .7,
-                            color: Colors.white60,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
+                    accent: _accent,
                   ),
-                )
-                .toList(),
-          ),
-        ],
-        if (showInventory) ...sections.whereType<Widget>(),
-        if (mode == _SheetDetailsMode.all &&
-            visibleDescriptions.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _sectionTitle('DESCRIÇÃO'),
-          ...visibleDescriptions.map(
-            (item) => _rowCard(item.$1, _plainText(_field(item.$2))),
-          ),
-        ],
-        if (showStatus && statusInfo.isEmpty && !hasAttributes)
-          const Text(
-            'Ainda não há informações de status cadastradas nesta ficha.',
-            style: TextStyle(fontSize: 11, color: Colors.white60),
-          ),
-        if (showInventory && sections.every((section) => section == null))
-          const Text(
-            'Esta ficha ainda não possui itens, perícias, habilidades ou ataques cadastrados.',
-            style: TextStyle(fontSize: 11, color: Colors.white60),
-          ),
-      ],
-    );
-  }
-
-  Widget? _info(String label, String value) {
-    if (value.isEmpty) return null;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F1320),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: _line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 8,
-              letterSpacing: .6,
-              color: Colors.white54,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 10, color: Colors.white70),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sectionTitle(String title) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Text(
-      title,
-      style: const TextStyle(
-        fontSize: 9,
-        letterSpacing: .9,
-        color: _accent,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
-
-  Widget _rowCard(String title, String subtitle, {String detail = ''}) =>
-      Container(
-        margin: const EdgeInsets.only(bottom: 5),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0F1320),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: ExpansionTile(
-          dense: true,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-          childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          title: Text(
-            title.isEmpty ? 'Sem nome' : title,
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-          ),
-          subtitle: subtitle.isEmpty
-              ? null
-              : Text(
-                  subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 9, color: Colors.white54),
                 ),
-          children: detail.isEmpty
-              ? const []
-              : [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      detail,
-                      style: const TextStyle(
-                        fontSize: 9,
-                        color: Colors.white70,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ],
-        ),
-      );
+              ],
+      ),
+    );
+  }
 }
 
 class GameRoomPage extends StatefulWidget {
@@ -2718,6 +2722,7 @@ class _GameRoomPageState extends State<GameRoomPage>
   Duration _serverClockOffset = Duration.zero;
   DateTime _serverNowUtc() => DateTime.now().toUtc().add(_serverClockOffset);
   final _client = http.Client();
+  final _characterManagerKey = GlobalKey<_CharacterManagerScreenState>();
   WebSocketChannel? _campaignUpdates;
   StreamSubscription<dynamic>? _campaignUpdatesSubscription;
   Timer? _refreshTimer;
@@ -2770,6 +2775,22 @@ class _GameRoomPageState extends State<GameRoomPage>
   void _setHomeDiceTheme(int themeId) {
     setState(() => _homeDiceThemeId = themeId);
     widget.onHomeDiceThemeChanged(themeId);
+  }
+
+  Future<void> _editCharacterFromBoard(GameCharacter character) async {
+    final characterManager = _characterManagerKey.currentState;
+    if (characterManager != null) {
+      await characterManager._createCharacter(existing: character);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _selectedPage = 'characters');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final manager = _characterManagerKey.currentState;
+      if (mounted && manager != null) {
+        unawaited(manager._createCharacter(existing: character));
+      }
+    });
   }
 
   @override
@@ -3453,6 +3474,7 @@ class _GameRoomPageState extends State<GameRoomPage>
                                       onAppearanceChanged:
                                           _updateCharacterAppearance,
                                       onUpdateHitPoints: _updateCharacterHp,
+                                      onEditCharacter: _editCharacterFromBoard,
                                       nowUtc: _serverNowUtc,
                                       pings: _pings,
                                       onPing: _createMapPing,
@@ -3498,6 +3520,8 @@ class _GameRoomPageState extends State<GameRoomPage>
                                                 _updateCharacterAppearance,
                                             onUpdateHitPoints:
                                                 _updateCharacterHp,
+                                            onEditCharacter:
+                                                _editCharacterFromBoard,
                                             nowUtc: _serverNowUtc,
                                             pings: _pings,
                                             onPing: _createMapPing,
@@ -3543,6 +3567,7 @@ class _GameRoomPageState extends State<GameRoomPage>
                             ),
                             SizedBox.expand(
                               child: _CharacterManagerScreen(
+                                key: _characterManagerKey,
                                 apiBase: _api,
                                 access: widget.access,
                                 campaignId: widget.access.campaignId,
@@ -5342,6 +5367,7 @@ class _Board extends StatefulWidget {
     required this.onDeleteBoardText,
     required this.onAppearanceChanged,
     required this.onUpdateHitPoints,
+    required this.onEditCharacter,
     required this.nowUtc,
     required this.pings,
     required this.onPing,
@@ -5375,6 +5401,7 @@ class _Board extends StatefulWidget {
   final Future<void> Function(GameCharacter, double, double)
   onAppearanceChanged;
   final Future<void> Function(GameCharacter, int) onUpdateHitPoints;
+  final Future<void> Function(GameCharacter) onEditCharacter;
   final DateTime Function() nowUtc;
   final List<_MapPingInfo> pings;
   final Future<void> Function(double, double, bool) onPing;
@@ -5784,108 +5811,106 @@ class _BoardState extends State<_Board> {
     );
   }
 
-  void _showCharacterSheet(GameCharacter character) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0F1320),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              character.name,
-              style: const TextStyle(color: Color(0xFFF3F6FF)),
+  void _showCharacterSheet(GameCharacter character, {int initialTab = 0}) {
+    final canEdit = widget.isMaster || character.player == widget.displayName;
+    if (!character.canViewSheet) {
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: const Color(0xFF0F1320),
+          title: Text(character.name),
+          content: const SizedBox(
+            width: 360,
+            child: Text(
+              'O mestre ainda não autorizou você a ver esta ficha completa.',
+              style: TextStyle(color: Colors.white60),
             ),
-            const SizedBox(height: 3),
-            Text(
-              '${character.system} · ${_kindLabel(character.kind)}',
-              style: const TextStyle(fontSize: 12, color: Colors.white54),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fechar'),
             ),
           ],
         ),
-        content: SizedBox(
-          width: (MediaQuery.sizeOf(context).width - 72)
-              .clamp(0, 520)
-              .toDouble(),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!character.canViewSheet)
-                  const Text(
-                    'O mestre ainda não autorizou você a ver esta ficha completa.',
-                    style: TextStyle(color: Colors.white60),
-                  )
-                else ...[
-                  Text(
-                    '${character.className} · Nível ${character.level} · PV ${character.hp}/${character.maxHp}',
+      );
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: .7),
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: CharacterSheetView(
+                  data: CharacterSheetData(
+                    name: character.name,
+                    player: character.player,
+                    system: character.system,
+                    kindLabel: _kindLabel(character.kind),
+                    className: character.className,
+                    level: character.level,
+                    hp: character.hp,
+                    maxHp: character.maxHp,
+                    fields: character.sheetFields,
+                    tokenImage: character.tokenImageProvider,
                   ),
-                  const SizedBox(height: 12),
-                  _ImportedSheetDetails(character: character),
-                ],
-              ],
-            ),
+                  accent: _accent,
+                  initialTab: initialTab,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F1320),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _line),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (canEdit) ...[
+                      FilledButton.icon(
+                        key: const ValueKey('board-edit-full-character-sheet'),
+                        onPressed: () {
+                          Navigator.pop(dialogContext);
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) {
+                              unawaited(widget.onEditCharacter(character));
+                            }
+                          });
+                        },
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text('Editar e evoluir'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Fechar'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Fechar'),
-          ),
-        ],
       ),
     );
   }
 
   void _showCharacterData(GameCharacter character, {required bool inventory}) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0F1320),
-        title: Row(
-          children: [
-            Icon(
-              inventory ? Icons.backpack_outlined : Icons.accessibility_new,
-              color: _accent,
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                inventory
-                    ? 'Inventário · ${character.name}'
-                    : 'Status · ${character.name}',
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: (MediaQuery.sizeOf(context).width - 72)
-              .clamp(0, 520)
-              .toDouble(),
-          child: SingleChildScrollView(
-            child: !character.canViewSheet
-                ? const Text(
-                    'O mestre ainda não autorizou você a ver os dados detalhados desta ficha.',
-                    style: TextStyle(color: Colors.white60),
-                  )
-                : _ImportedSheetDetails(
-                    character: character,
-                    mode: inventory
-                        ? _SheetDetailsMode.inventory
-                        : _SheetDetailsMode.status,
-                  ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Fechar'),
-          ),
-        ],
-      ),
-    );
+    _showCharacterSheet(character, initialTab: inventory ? 4 : 1);
   }
 
   String _kindLabel(String kind) => switch (kind) {

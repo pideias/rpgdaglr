@@ -8,6 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'homedice_account_screen.dart';
 import 'homedice_theme.dart';
+import 'dnd_character_builder.dart';
+import 'legacy_character_builds.dart';
+import 'ordem_character_builder.dart';
+import 'ordem_paranormal_rules.dart';
 import 'sheet_import.dart';
 import 'token_crop_dialog.dart';
 
@@ -49,6 +53,8 @@ class _StandaloneCharacterCreatorScreenState
   bool _showImportedFields = false;
 
   List<Map<String, dynamic>> _characters = [];
+  Map<String, dynamic> _dndBuild = <String, dynamic>{};
+  Map<String, dynamic> _ordemBuild = <String, dynamic>{};
   String? _editingClientId;
   String? _accountToken;
   String _system = 'D&D 5e';
@@ -65,6 +71,8 @@ class _StandaloneCharacterCreatorScreenState
       'Sanidade',
       'PE',
       'Defesa',
+      'Deslocamento',
+      'Resistências',
       'Força',
       'Agilidade',
       'Intelecto',
@@ -72,9 +80,12 @@ class _StandaloneCharacterCreatorScreenState
       'Vigor',
       'Perícias',
       'Poderes',
+      'Poderes paranormais',
       'Rituais',
       'Ataques / dano',
+      'Proteções',
       'Inventário',
+      'Patente',
       'Anotações',
     ],
     'Outro' => const [
@@ -264,6 +275,12 @@ class _StandaloneCharacterCreatorScreenState
     if (_nameController.text.trim().isEmpty) {
       return 'Dê um nome ao personagem.';
     }
+    if (_system == 'Ordem Paranormal' && _ordemBuild.isEmpty) {
+      return 'Monte a ficha guiada de Ordem Paranormal antes de salvar.';
+    }
+    if (_system == 'D&D 5e' && _dndBuild.isEmpty) {
+      return 'Monte a ficha guiada de D&D 5e antes de salvar.';
+    }
     if (_system == 'Outro' && _customSystemController.text.trim().isEmpty) {
       return 'Informe o nome do sistema autoral.';
     }
@@ -287,9 +304,6 @@ class _StandaloneCharacterCreatorScreenState
     setState(() => _saving = true);
     try {
       final maxHp = int.tryParse(_maxHpController.text) ?? 10;
-      final hp = (int.tryParse(_hpController.text) ?? maxHp)
-          .clamp(0, maxHp)
-          .toInt();
       final fields = <String, String>{};
       fields.addAll(_importedExtraFields);
       for (final key in _importedExtraFields.keys) {
@@ -305,6 +319,140 @@ class _StandaloneCharacterCreatorScreenState
         final value = _attributeController(attribute).text.trim();
         if (value.isNotEmpty) fields[attribute] = value;
       }
+      var className = _classController.text.trim();
+      var level = (int.tryParse(_levelController.text) ?? 1)
+          .clamp(1, 100)
+          .toInt();
+      var hp = (int.tryParse(_hpController.text) ?? maxHp)
+          .clamp(0, maxHp)
+          .toInt();
+      var characterMaxHp = maxHp;
+      if (_system == 'D&D 5e' && _dndBuild.isNotEmpty) {
+        final build = Dnd5eCharacterBuild.fromJson(_dndBuild);
+        fields['homedice.dnd.character.v1'] = jsonEncode(build.toJson());
+        fields['Classe de Armadura'] = '${build.armorClass}';
+        fields['Iniciativa'] = '${build.initiativeBonus}';
+        fields['Deslocamento'] = build.speed;
+        fields['Proficiência'] = '+${build.proficiencyBonus}';
+        fields['Força'] = '${build.abilities['str'] ?? 10}';
+        fields['Destreza'] = '${build.abilities['dex'] ?? 10}';
+        fields['Constituição'] = '${build.abilities['con'] ?? 10}';
+        fields['Inteligência'] = '${build.abilities['int'] ?? 10}';
+        fields['Sabedoria'] = '${build.abilities['wis'] ?? 10}';
+        fields['Carisma'] = '${build.abilities['cha'] ?? 10}';
+        fields['Testes de resistência'] = build.savingThrowProficiencies.entries
+            .where((entry) => entry.value)
+            .map(
+              (entry) =>
+                  Dnd5eCharacterBuild.abilityNames[entry.key] ?? entry.key,
+            )
+            .join('\n');
+        fields['Perícias'] = Dnd5eCharacterBuild.skills
+            .map(
+              (skill) =>
+                  '${skill.name} · ${Dnd5eCharacterBuild.abilityNames[skill.ability]} · ${build.skillBonus(skill)}${build.skillProficiencies[skill.name] == true ? ' (prof.)' : ''}',
+            )
+            .join('\n');
+        fields['Ataques / dano'] = build.notes['attacks'] ?? '';
+        fields['Magias'] = build.notes['spells'] ?? '';
+        fields['Equipamento'] = build.notes['equipment'] ?? '';
+        fields['Traços / habilidades'] = build.notes['features'] ?? '';
+        fields['Nível'] = '${build.level}';
+        fields['PV'] = '${build.currentHp}/${build.maxHp}';
+        fields['PV temporários'] = '${build.temporaryHp}';
+        fields['Dados de vida'] = build.hitDice;
+        fields['Antecedente'] = build.background;
+        fields['Espécie'] = build.species;
+        fields['Subclasse'] = build.subclass;
+        fields['Alinhamento / conceito'] = build.alignment;
+        for (final entry in build.notes.entries) {
+          if (entry.value.trim().isNotEmpty) {
+            fields['D&D · ${entry.key}'] = entry.value.trim();
+          }
+        }
+        className = [
+          build.className,
+          if (build.subclass.isNotEmpty) build.subclass,
+        ].join(' · ');
+        level = build.level;
+        characterMaxHp = build.maxHp.clamp(1, 100000);
+        hp = build.currentHp.clamp(0, characterMaxHp);
+      }
+      if (_system == 'Ordem Paranormal' && _ordemBuild.isNotEmpty) {
+        final build = OrdemCharacterBuild.fromJson(_ordemBuild);
+        final savedBuild = build.toJson();
+        fields['homedice.ordem.character.v1'] = jsonEncode(savedBuild);
+        fields['NEX'] = '${build.effectiveNex}%';
+        if (build.className == 'Sobrevivente') {
+          fields['Estágio'] = '${build.level}';
+        }
+        fields['Sanidade'] =
+            '${build.currentSan ?? build.maxSan}/${build.maxSan}';
+        fields['PE'] = '${build.currentPe ?? build.maxPe}/${build.maxPe}';
+        fields['Defesa'] = '${build.baseDefense}';
+        fields['Deslocamento'] = build.movement;
+        fields['Resistências'] = build.resistances;
+        fields['Força'] = '${build.attributes['forca'] ?? 1}';
+        fields['Agilidade'] = '${build.attributes['agilidade'] ?? 1}';
+        fields['Intelecto'] = '${build.attributes['intelecto'] ?? 1}';
+        fields['Presença'] = '${build.attributes['presenca'] ?? 1}';
+        fields['Vigor'] = '${build.attributes['vigor'] ?? 1}';
+        fields['Patente'] = build.className == 'Sobrevivente'
+            ? 'Sem patente · equipamento limitado por categoria'
+            : '${build.patent.name} · ${build.prestigePoints} PP · crédito ${build.patent.creditLimit}';
+        fields['Proteções'] = build.selectedProtections.join('\n');
+        fields['Perícias'] = OrdemParanormalRules.skills
+            .where((skill) {
+              return (build.skillTraining[skill.name] ?? 0) > 0 ||
+                  (build.skillBonus[skill.name] ?? '0') != '0' ||
+                  (build.skillOther[skill.name] ?? '0') != '0';
+            })
+            .map((skill) {
+              final degree = build.skillTraining[skill.name] ?? 0;
+              final bonus = build.skillBonus[skill.name] ?? '0';
+              final other = build.skillOther[skill.name] ?? '0';
+              final attributeKey = OrdemCharacterBuild.attributeNames.entries
+                  .firstWhere((entry) => entry.value == skill.attribute)
+                  .key;
+              final attributeValue = build.attributes[attributeKey] ?? 1;
+              return '${skill.name} · Dados: ${skill.attribute} ${attributeValue}d20 · Bônus: $bonus · Treino: +$degree · Outros: $other';
+            })
+            .join('\n');
+        fields['Trilhas'] = build.trailName;
+        fields['Poderes'] = [
+          ...build.selectedPowers,
+          if (build.versatilitySummary.isNotEmpty) build.versatilitySummary,
+        ].join('\n');
+        fields['Poderes paranormais'] = build.selectedParanormalPowers.join(
+          '\n',
+        );
+        fields['Rituais'] = build.selectedRituals.join('\n');
+        fields['Ataques / dano'] = build.selectedWeapons.join('\n');
+        fields['Inventário'] = [
+          ...build.selectedWeapons,
+          ...build.selectedProtections,
+          ...build.selectedCoreItems,
+          ...build.customItems.map(
+            (item) =>
+                '${item['name']} ×${item['quantity']} · Cat. ${item['category']}',
+          ),
+          'Carga ${build.inventorySlotsUsed}/${build.maxLoad} espaços',
+        ].join('\n');
+        for (final section in build.description.entries) {
+          if (section.value.trim().isNotEmpty) {
+            fields['Descrição · ${section.key}'] = section.value.trim();
+          }
+        }
+        className = [
+          build.className,
+          if (build.trailName.isNotEmpty) build.trailName,
+        ].join(' · ');
+        level = build.level;
+        characterMaxHp = build.maxPv < 1 ? maxHp : build.maxPv;
+        hp = (build.currentPv ?? characterMaxHp)
+            .clamp(0, characterMaxHp)
+            .toInt();
+      }
       final clientId =
           _editingClientId ?? DateTime.now().microsecondsSinceEpoch.toString();
       final character = <String, dynamic>{
@@ -312,14 +460,12 @@ class _StandaloneCharacterCreatorScreenState
         'clientId': clientId,
         'name': _nameController.text.trim(),
         'player': _playerController.text.trim(),
-        'className': _classController.text.trim(),
+        'className': className,
         'system': _selectedSystemName,
         'kind': 'character',
-        'level': (int.tryParse(_levelController.text) ?? 1)
-            .clamp(1, 100)
-            .toInt(),
+        'level': level,
         'hp': hp,
-        'maxHp': maxHp,
+        'maxHp': characterMaxHp,
         'sheetFields': fields,
         if (_tokenImage != null) 'tokenImage': base64Encode(_tokenImage!),
       };
@@ -390,6 +536,8 @@ class _StandaloneCharacterCreatorScreenState
     _crisUrlController.clear();
     _importedExtraFields = {};
     _showImportedFields = false;
+    _dndBuild = <String, dynamic>{};
+    _ordemBuild = <String, dynamic>{};
     for (final controller in _attributeControllers.values) {
       controller.clear();
     }
@@ -410,6 +558,35 @@ class _StandaloneCharacterCreatorScreenState
     final fields = character['sheetFields'] is Map
         ? Map<String, dynamic>.from(character['sheetFields'] as Map)
         : <String, dynamic>{};
+    final characterClassName = character['className']?.toString() ?? '';
+    final characterLevel = (character['level'] as num?)?.toInt() ?? 1;
+    final characterHp = (character['hp'] as num?)?.toInt() ?? 10;
+    final characterMaxHp = (character['maxHp'] as num?)?.toInt() ?? 10;
+    final dndBuild = selectedSystem == 'D&D 5e'
+        ? readDndBuildMap(
+                fields,
+                force: true,
+                fallbackClassName: characterClassName,
+                fallbackLevel: characterLevel,
+                fallbackHp: characterHp,
+                fallbackMaxHp: characterMaxHp,
+              ) ??
+              <String, dynamic>{}
+        : <String, dynamic>{};
+    final ordemBuild =
+        readOrdemBuildMap(
+          fields,
+          force: selectedSystem == 'Ordem Paranormal',
+          fallbackClassName: characterClassName,
+          fallbackLevel: characterLevel,
+          fallbackHp: characterHp,
+        ) ??
+        <String, dynamic>{};
+    ordemBuild['className'] =
+        ordemBuild['className']?.toString().isNotEmpty == true
+        ? ordemBuild['className']
+        : (character['className']?.toString().split(' · ').first ?? '');
+    ordemBuild['currentPv'] ??= character['hp'];
     final knownAttributes = _attributesForSystem(selectedSystem).toSet();
     for (final controller in _attributeControllers.values) {
       controller.clear();
@@ -446,6 +623,8 @@ class _StandaloneCharacterCreatorScreenState
       _customSystemController.text = selectedSystem == 'Outro' ? system : '';
       _importedExtraFields = extraFields;
       _showImportedFields = extraFields.length <= 30 && extraFields.isNotEmpty;
+      _dndBuild = dndBuild;
+      _ordemBuild = ordemBuild;
       _tokenImage = tokenImage;
       _editingClientId =
           character['clientId']?.toString() ?? character['id']?.toString();
@@ -469,6 +648,32 @@ class _StandaloneCharacterCreatorScreenState
     };
     final knownAttributes = _attributesForSystem(selectedSystem).toSet();
     final extraFields = <String, String>{};
+    final importedFields = Map<String, dynamic>.from(imported.fields);
+    final ordemBuild =
+        readOrdemBuildMap(
+          importedFields,
+          force: importedSystem == 'Ordem Paranormal',
+          fallbackClassName: imported.className,
+          fallbackLevel: imported.level,
+          fallbackHp: imported.hp,
+        ) ??
+        <String, dynamic>{};
+    final dndBuild = selectedSystem == 'D&D 5e'
+        ? readDndBuildMap(
+                importedFields,
+                force: true,
+                fallbackClassName: imported.className,
+                fallbackLevel: imported.level,
+                fallbackHp: imported.hp,
+                fallbackMaxHp: imported.maxHp,
+              ) ??
+              <String, dynamic>{}
+        : <String, dynamic>{};
+    ordemBuild['className'] =
+        ordemBuild['className']?.toString().isNotEmpty == true
+        ? ordemBuild['className']
+        : imported.className;
+    ordemBuild['currentPv'] ??= imported.hp;
     for (final controller in _attributeControllers.values) {
       controller.clear();
     }
@@ -503,7 +708,101 @@ class _StandaloneCharacterCreatorScreenState
       _maxHpController.text = '${imported.maxHp}';
       _importedExtraFields = extraFields;
       _showImportedFields = extraFields.length <= 30 && extraFields.isNotEmpty;
+      _dndBuild = dndBuild;
+      _ordemBuild = ordemBuild;
       _tokenImage = importedToken;
+    });
+  }
+
+  Future<void> _openOrdemBuilder() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute<Map<String, dynamic>>(
+        builder: (_) => OrdemCharacterBuilderScreen(
+          initialBuild: _ordemBuild.isEmpty ? null : _ordemBuild,
+          characterName: _nameController.text.trim(),
+          playerName: _playerController.text.trim(),
+          tokenImage: _tokenImage,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final build = OrdemCharacterBuild.fromJson(result);
+    final rawTokenImage = result['tokenImage']?.toString();
+    final updatedTokenImage = rawTokenImage == null || rawTokenImage.isEmpty
+        ? null
+        : base64Decode(rawTokenImage);
+    setState(() {
+      _ordemBuild = build.toJson();
+      _nameController.text =
+          result['characterName']?.toString() ?? _nameController.text;
+      _playerController.text =
+          result['playerName']?.toString() ?? _playerController.text;
+      _tokenImage = updatedTokenImage;
+      _classController.text = [
+        build.className,
+        if (build.trailName.isNotEmpty) build.trailName,
+      ].join(' · ');
+      _levelController.text = '${build.level}';
+      _hpController.text = '${build.currentPv ?? build.maxPv}';
+      _maxHpController.text = '${build.maxPv}';
+      _attributeController('NEX').text = '${build.effectiveNex}%';
+      _attributeController('Sanidade').text =
+          '${build.currentSan ?? build.maxSan}/${build.maxSan}';
+      _attributeController('PE').text =
+          '${build.currentPe ?? build.maxPe}/${build.maxPe}';
+      _attributeController('Defesa').text = '${build.baseDefense}';
+      _attributeController('Deslocamento').text = build.movement;
+      _attributeController('Resistências').text = build.resistances;
+      _attributeController('Força').text = '${build.attributes['forca'] ?? 1}';
+      _attributeController('Agilidade').text =
+          '${build.attributes['agilidade'] ?? 1}';
+      _attributeController('Intelecto').text =
+          '${build.attributes['intelecto'] ?? 1}';
+      _attributeController('Presença').text =
+          '${build.attributes['presenca'] ?? 1}';
+      _attributeController('Vigor').text = '${build.attributes['vigor'] ?? 1}';
+      _attributeController('Trilhas').text = build.trailName;
+      _attributeController('Poderes').text = build.selectedPowers.join('\n');
+      _attributeController('Rituais').text = build.selectedRituals.join('\n');
+      _attributeController('Ataques / dano').text = build.selectedWeapons.join(
+        '\n',
+      );
+      _attributeController('Inventário').text =
+          'Carga máxima: ${build.maxLoad} espaços';
+    });
+  }
+
+  Future<void> _openDndBuilder() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute<Map<String, dynamic>>(
+        builder: (_) => DndCharacterBuilderScreen(
+          initialBuild: _dndBuild.isEmpty ? null : _dndBuild,
+          characterName: _nameController.text.trim(),
+          playerName: _playerController.text.trim(),
+          tokenImage: _tokenImage,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final build = Dnd5eCharacterBuild.fromJson(result);
+    final rawTokenImage = result['tokenImage']?.toString();
+    final updatedTokenImage = rawTokenImage == null || rawTokenImage.isEmpty
+        ? null
+        : base64Decode(rawTokenImage);
+    setState(() {
+      _dndBuild = build.toJson();
+      _nameController.text =
+          result['characterName']?.toString() ?? _nameController.text;
+      _playerController.text =
+          result['playerName']?.toString() ?? _playerController.text;
+      _tokenImage = updatedTokenImage;
+      _classController.text = [
+        build.className,
+        if (build.subclass.isNotEmpty) build.subclass,
+      ].join(' · ');
+      _levelController.text = '${build.level}';
+      _hpController.text = '${build.currentHp}';
+      _maxHpController.text = '${build.maxHp}';
     });
   }
 
@@ -747,6 +1046,7 @@ class _StandaloneCharacterCreatorScreenState
         normalized.contains('image') ||
         normalized.contains('picture') ||
         normalized.contains('automation') ||
+        normalized == 'homediceordemcharacterv1' ||
         normalized.startsWith('cris') ||
         normalized == 'source';
   }
@@ -1495,6 +1795,22 @@ class _StandaloneCharacterCreatorScreenState
     ],
   );
 
+  void _selectSystem(String? value) {
+    if (value == null || value == _system) return;
+    setState(() {
+      _system = value;
+    });
+    if (value == 'Ordem Paranormal') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _system == 'Ordem Paranormal') _openOrdemBuilder();
+      });
+    } else if (value == 'D&D 5e') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _system == 'D&D 5e') _openDndBuilder();
+      });
+    }
+  }
+
   Widget _basicFields() => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
@@ -1524,15 +1840,8 @@ class _StandaloneCharacterCreatorScreenState
           decoration: const InputDecoration(labelText: 'Jogador (opcional)'),
         ),
         const SizedBox(height: 10),
-        TextField(
-          controller: _classController,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'Classe, origem ou tipo',
-          ),
-        ),
-        const SizedBox(height: 10),
         DropdownButtonFormField<String>(
+          key: const ValueKey('standalone-character-system-selector'),
           initialValue: _system,
           decoration: const InputDecoration(labelText: 'Sistema'),
           items: const [
@@ -1543,8 +1852,34 @@ class _StandaloneCharacterCreatorScreenState
             ),
             DropdownMenuItem(value: 'Outro', child: Text('Sistema autoral')),
           ],
-          onChanged: (value) => setState(() => _system = value ?? _system),
+          onChanged: _selectSystem,
         ),
+        if (_system == 'D&D 5e') ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _classController,
+            readOnly: true,
+            decoration: const InputDecoration(labelText: 'Classe e subclasse'),
+          ),
+        ] else if (_system != 'Ordem Paranormal') ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _classController,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              labelText: 'Classe, origem ou tipo',
+            ),
+          ),
+        ] else ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _classController,
+            readOnly: true,
+            decoration: const InputDecoration(
+              labelText: 'Classe, trilha e origem',
+            ),
+          ),
+        ],
         if (_system == 'Outro') ...[
           const SizedBox(height: 10),
           TextField(
@@ -1552,34 +1887,36 @@ class _StandaloneCharacterCreatorScreenState
             decoration: const InputDecoration(labelText: 'Nome do sistema'),
           ),
         ],
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _levelController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Nível / ND'),
+        if (_system == 'Outro') ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _levelController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Nível / ND'),
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _hpController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'PV atual'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _hpController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'PV atual'),
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _maxHpController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'PV máximo'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _maxHpController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'PV máximo'),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     ),
   );
@@ -1644,6 +1981,8 @@ class _StandaloneCharacterCreatorScreenState
   );
 
   Widget _attributesCard(double maxWidth) {
+    if (_system == 'Ordem Paranormal') return _ordemBuildCard();
+    if (_system == 'D&D 5e') return _dndBuildCard();
     final attributes = _attributes;
     final importedKeys = _importedExtraFields.keys
         .where(
@@ -1652,7 +1991,13 @@ class _StandaloneCharacterCreatorScreenState
               !_isStructuredImportedField(key),
         )
         .toList();
+    final systemName = _system == 'Outro'
+        ? (_customSystemController.text.trim().isEmpty
+              ? 'sistema autoral'
+              : _customSystemController.text.trim())
+        : _system;
     return Container(
+      key: const ValueKey('generic-character-build-summary'),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: _pagePanel,
@@ -1663,9 +2008,24 @@ class _StandaloneCharacterCreatorScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _sectionTitle(
-            'Atributos e ficha',
-            'Preencha o que quiser; campos vazios não serão exportados.',
+            'Ficha de $systemName',
+            'Preencha os campos do seu sistema; o que ficar vazio não será exportado.',
             Icons.auto_awesome_outlined,
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 7,
+            runSpacing: 4,
+            children: [
+              _summaryChip(
+                'Nível ${_levelController.text.trim().isEmpty ? '1' : _levelController.text.trim()}',
+              ),
+              _summaryChip(
+                'PV ${_hpController.text.trim()}/${_maxHpController.text.trim()}',
+              ),
+              if (_classController.text.trim().isNotEmpty)
+                _summaryChip(_classController.text.trim()),
+            ],
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -1786,6 +2146,370 @@ class _StandaloneCharacterCreatorScreenState
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _ordemBuildCard() {
+    final build = _ordemBuild.isEmpty
+        ? null
+        : OrdemCharacterBuild.fromJson(_ordemBuild);
+    final heading = build == null
+        ? 'Sua ficha guiada ainda está vazia.'
+        : [
+            build.className,
+            if (build.trailName.isNotEmpty) build.trailName,
+            if (build.origin.isNotEmpty) build.origin,
+          ].join(' · ');
+    final rituals = build?.selectedRituals ?? const <String>[];
+    final powers = build?.selectedPowers ?? const <String>[];
+    final weapons = build?.selectedWeapons ?? const <String>[];
+    return Container(
+      key: const ValueKey('ordem-character-build-summary'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _pagePanel,
+        border: Border.all(color: _pageLine),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle(
+            'Ficha de Ordem Paranormal',
+            'A progressão libera opções e preenche os valores calculados.',
+            Icons.auto_awesome_outlined,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            heading,
+            style: const TextStyle(
+              color: _pageAccent,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if (build != null) ...[
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 7,
+              runSpacing: 4,
+              children: [
+                _summaryChip(
+                  build.className == 'Sobrevivente'
+                      ? 'Estágio ${build.level}'
+                      : build.progressionMode == OrdemProgressionMode.level
+                      ? 'Nível ${build.level}'
+                      : 'NEX ${build.effectiveNex}%',
+                ),
+                if (build.className != 'Sobrevivente')
+                  _summaryChip(
+                    '${build.patent.name} · ${build.prestigePoints} PP',
+                  ),
+                _summaryChip(
+                  'PV ${build.currentPv ?? build.maxPv}/${build.maxPv}',
+                ),
+                _summaryChip(
+                  'PE ${build.currentPe ?? build.maxPe}/${build.maxPe}',
+                ),
+                _summaryChip(
+                  'SAN ${build.currentSan ?? build.maxSan}/${build.maxSan}',
+                ),
+                if (build.className == 'Ocultista')
+                  _summaryChip(
+                    'Rituais ${rituals.length}/${build.ritualCapacity}',
+                  ),
+                _summaryChip(
+                  'Carga ${build.inventorySlotsUsed}/${build.maxLoad}',
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _ordemSummaryRows('Rituais', rituals),
+            _ordemSummaryRows('Poderes', powers),
+            _ordemSummaryRows('Paranormais', build.selectedParanormalPowers),
+            _ordemSummaryRows('Defesa', build.selectedProtections),
+            _ordemSummaryRows('Armas', weapons),
+            _ordemSummaryRows('Itens', [
+              ...build.selectedCoreItems,
+              ...build.customItems.map(
+                (item) =>
+                    '${item['name']} ×${item['quantity']} · Cat. ${item['category']}',
+              ),
+            ]),
+          ] else ...[
+            const SizedBox(height: 7),
+            const Text(
+              'Selecione “Montar ficha guiada” para iniciar. As escolhas anteriores são preservadas ao editar.',
+              style: TextStyle(
+                color: Colors.white60,
+                fontSize: 11,
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('edit-ordem-character-build'),
+              onPressed: _openOrdemBuilder,
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(
+                build == null
+                    ? 'Montar ficha guiada'
+                    : 'Editar ficha e escolhas',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _pageAccent,
+                foregroundColor: const Color(0xFF061018),
+              ),
+            ),
+          ),
+          if (build != null) ...[
+            const SizedBox(height: 9),
+            const Text(
+              'Catálogo desta etapa: livro-base v1.3. As opções de suplementos serão incorporadas separadamente e identificadas por fonte.',
+              style: TextStyle(
+                color: Colors.white38,
+                fontSize: 10,
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('standalone-character-save'),
+              onPressed: _saving ? null : _saveCharacter,
+              icon: _saving
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: Text(
+                _saving
+                    ? 'Salvando…'
+                    : _editingClientId == null
+                    ? 'Salvar personagem'
+                    : 'Atualizar ficha',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _pageAccent,
+                foregroundColor: const Color(0xFF061018),
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+            ),
+          ),
+          if (_editingClientId != null) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: _saving ? null : _clearForm,
+                child: const Text('Cancelar edição'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _dndBuildCard() {
+    final build = _dndBuild.isEmpty
+        ? null
+        : Dnd5eCharacterBuild.fromJson(_dndBuild);
+    final heading = build == null
+        ? 'Sua ficha guiada de D&D 5e ainda está vazia.'
+        : [
+            build.className,
+            if (build.subclass.isNotEmpty) build.subclass,
+            if (build.species.isNotEmpty) build.species,
+          ].where((value) => value.isNotEmpty).join(' · ');
+    final proficientSkills = build == null
+        ? const <String>[]
+        : Dnd5eCharacterBuild.skills
+              .where((skill) => build.skillProficiencies[skill.name] == true)
+              .map(
+                (skill) =>
+                    '${skill.name} ${build.skillBonus(skill) >= 0 ? '+' : ''}${build.skillBonus(skill)}',
+              )
+              .toList();
+    return Container(
+      key: const ValueKey('dnd-character-build-summary'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _pagePanel,
+        border: Border.all(color: _pageLine),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle(
+            'Ficha de D&D 5e',
+            'Atributos, proficiência, perícias, magias e equipamento em um só lugar.',
+            Icons.auto_awesome_outlined,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            heading,
+            style: const TextStyle(
+              color: _pageAccent,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if (build != null) ...[
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 7,
+              runSpacing: 4,
+              children: [
+                _summaryChip('Nível ${build.level}'),
+                _summaryChip('PV ${build.currentHp}/${build.maxHp}'),
+                _summaryChip('CA ${build.armorClass}'),
+                _summaryChip('Prof. +${build.proficiencyBonus}'),
+                _summaryChip('Deslocamento ${build.speed}'),
+                if (build.spellcastingAbility.isNotEmpty)
+                  _summaryChip(
+                    'CD ${build.spellSaveDc} · ataque +${build.spellAttackBonus}',
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _ordemSummaryRows('Perícias', proficientSkills),
+            _ordemSummaryRows(
+              'Traços',
+              (build.notes['features'] ?? '')
+                  .split('\n')
+                  .map((value) => value.trim())
+                  .where((value) => value.isNotEmpty)
+                  .toList(),
+            ),
+            _ordemSummaryRows(
+              'Magias',
+              (build.notes['spells'] ?? '')
+                  .split('\n')
+                  .map((value) => value.trim())
+                  .where((value) => value.isNotEmpty)
+                  .toList(),
+            ),
+            _ordemSummaryRows(
+              'Equipamento',
+              (build.notes['equipment'] ?? '')
+                  .split('\n')
+                  .map((value) => value.trim())
+                  .where((value) => value.isNotEmpty)
+                  .toList(),
+            ),
+          ] else ...[
+            const SizedBox(height: 7),
+            const Text(
+              'Selecione “Montar ficha guiada” para iniciar. O nível define proficiência, PV, CA e bônus das perícias automaticamente.',
+              style: TextStyle(
+                color: Colors.white60,
+                fontSize: 11,
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('edit-dnd-character-build'),
+              onPressed: _openDndBuilder,
+              icon: const Icon(Icons.edit_outlined),
+              label: Text(
+                build == null
+                    ? 'Montar ficha guiada de D&D 5e'
+                    : 'Editar ficha e escolhas',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _pageAccent,
+                foregroundColor: const Color(0xFF061018),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('standalone-character-save'),
+              onPressed: _saving ? null : _saveCharacter,
+              icon: _saving
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: Text(
+                _saving
+                    ? 'Salvando…'
+                    : _editingClientId == null
+                    ? 'Salvar personagem'
+                    : 'Atualizar ficha',
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: _pageAccent,
+                foregroundColor: const Color(0xFF061018),
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+            ),
+          ),
+          if (_editingClientId != null) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: _saving ? null : _clearForm,
+                child: const Text('Cancelar edição'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryChip(String text) => Chip(
+    label: Text(text, style: const TextStyle(fontSize: 10)),
+    visualDensity: VisualDensity.compact,
+    backgroundColor: _pageAccent.withValues(alpha: .08),
+    side: BorderSide(color: _pageAccent.withValues(alpha: .25)),
+  );
+
+  Widget _ordemSummaryRows(String title, List<String> values) {
+    if (values.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 58,
+            child: Text(
+              '$title:',
+              style: const TextStyle(
+                color: Colors.white54,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              values.join(' · '),
+              style: const TextStyle(fontSize: 10, height: 1.4),
+            ),
+          ),
         ],
       ),
     );
