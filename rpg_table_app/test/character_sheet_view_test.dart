@@ -70,6 +70,10 @@ void main() {
     expect(find.text('Rituais'), findsOneWidget);
     expect(find.text('RECURSOS'), findsWidgets);
 
+    await tester.tap(find.text('Combate'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CustomPaint), findsWidgets);
+
     await tester.tap(find.text('Perícias'));
     await tester.pumpAndSettle();
     expect(find.text('PERÍCIAS TREINADAS'), findsOneWidget);

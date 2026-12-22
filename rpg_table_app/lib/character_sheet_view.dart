@@ -1941,38 +1941,50 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
         children: [
           for (final entry in attributes.entries)
             if (style == 'orb')
-              Container(
-                width: 76,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: accent.withValues(alpha: .06),
-                  border: Border.all(color: accent.withValues(alpha: .45)),
-                ),
-                child: Column(
+              SizedBox(
+                width: 82,
+                height: 82,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    Text(
-                      entry.key.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 7,
-                        letterSpacing: .5,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white54,
+                    _SpinningPentagram(color: accent, size: 80),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 2,
                       ),
-                    ),
-                    Text(
-                      entry.value,
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _sheetBg.withValues(alpha: .92),
                       ),
-                    ),
-                    Text(
-                      format(entry.value),
-                      style: TextStyle(fontSize: 9, color: accent),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            entry.key.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 7,
+                              letterSpacing: .5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white54,
+                            ),
+                          ),
+                          Text(
+                            entry.value,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            format(entry.value),
+                            style: TextStyle(fontSize: 9, color: accent),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
