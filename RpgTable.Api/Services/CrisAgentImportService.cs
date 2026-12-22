@@ -66,6 +66,7 @@ public sealed class CrisAgentImportService(HttpClient client)
                 extraFields[key] = ToText(value);
             if (extraFields.Count >= MaxSheetFields) break;
         }
+        var tokenImage = await ReadAgentImageAsync(fields, cancellationToken);
         return new CharacterImportRequest(
             name,
             ReadString(fields, "player"),
@@ -75,7 +76,60 @@ public sealed class CrisAgentImportService(HttpClient client)
             ReadNumber(fields, "maxPv", fallback: 10),
             extraFields,
             "Ordem Paranormal",
-            "character");
+            "character",
+            TokenImage: tokenImage);
+    }
+
+    private async Task<string?> ReadAgentImageAsync(
+        Dictionary<string, object?> fields,
+        CancellationToken cancellationToken)
+    {
+        var imageKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "image", "imageUrl", "avatar", "avatarUrl", "photo", "photoUrl",
+            "picture", "pictureUrl", "portrait", "portraitUrl", "characterImage",
+        };
+        var imageUrl = fields
+            .Where(entry => imageKeys.Contains(entry.Key))
+            .Select(entry => entry.Value as string)
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+        if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !IsCrisImageHost(uri.Host))
+            return null;
+
+        using var response = await client.GetAsync(
+            uri,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+        if (!response.IsSuccessStatusCode) return null;
+        if (response.Content.Headers.ContentType?.MediaType?.StartsWith(
+                "image/",
+                StringComparison.OrdinalIgnoreCase) != true)
+            return null;
+        if (response.Content.Headers.ContentLength is > 12 * 1024 * 1024) return null;
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var image = new MemoryStream();
+        var buffer = new byte[81920];
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer, cancellationToken);
+            if (read == 0) break;
+            if (image.Length + read > 12 * 1024 * 1024) return null;
+            await image.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        return image.Length == 0 ? null : Convert.ToBase64String(image.ToArray());
+    }
+
+    private static bool IsCrisImageHost(string host)
+    {
+        host = host.TrimEnd('.').ToLowerInvariant();
+        return host == SiteHost ||
+               host.EndsWith($".{SiteHost}", StringComparison.Ordinal) ||
+               host == "firebasestorage.googleapis.com" ||
+               host == "storage.googleapis.com";
     }
 
     private async Task<string> GetTextAsync(Uri uri, long maxBytes, CancellationToken cancellationToken)

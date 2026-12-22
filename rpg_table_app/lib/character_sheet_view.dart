@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -39,6 +40,59 @@ class CharacterSheetData {
 }
 
 enum _SheetSystem { ordem, dnd, generic, creature }
+
+class _PentagramPainter extends CustomPainter {
+  const _PentagramPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) * .45;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15;
+    canvas.drawCircle(center, radius, paint);
+    final points = List.generate(5, (index) {
+      final angle = -math.pi / 2 + index * math.pi * 2 / 5;
+      return Offset(
+        center.dx + math.cos(angle) * radius * .76,
+        center.dy + math.sin(angle) * radius * .76,
+      );
+    });
+    final path = Path()..moveTo(points[0].dx, points[0].dy);
+    for (final index in const [2, 4, 1, 3, 0]) {
+      path.lineTo(points[index].dx, points[index].dy);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PentagramPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _SpinningPentagram extends StatelessWidget {
+  const _SpinningPentagram({required this.color, this.size = 62});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: const Duration(milliseconds: 1400),
+    curve: Curves.linear,
+    child: CustomPaint(
+      size: Size.square(size),
+      painter: _PentagramPainter(color.withValues(alpha: .8)),
+    ),
+    builder: (context, turns, child) =>
+        Transform.rotate(angle: turns * math.pi * 2, child: child),
+  );
+}
 
 class CharacterSheetView extends StatefulWidget {
   const CharacterSheetView({
@@ -197,7 +251,9 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
     );
     if (parsed == null) return null;
     final build = OrdemCharacterBuild.fromJson(parsed);
-    if (build.className.isEmpty) return null;
+    if (build.className.isEmpty && _fields['cris.source'] != 'C.R.I.S.') {
+      return null;
+    }
     return build;
   }
 
@@ -1102,6 +1158,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
     String subtitle = '',
     String detail = '',
     String trailing = '',
+    Widget? trailingWidget,
     Color? accent,
     VoidCallback? onTap,
   }) {
@@ -1154,16 +1211,19 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
               ],
             ),
           ),
-          if (trailing.isNotEmpty) ...[
+          if (trailingWidget != null || trailing.isNotEmpty) ...[
             const SizedBox(width: 8),
-            Text(
-              trailing,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: accent ?? widget.accent,
+            if (trailingWidget != null)
+              trailingWidget
+            else
+              Text(
+                trailing,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: accent ?? widget.accent,
+                ),
               ),
-            ),
           ],
         ],
       ),
@@ -1194,7 +1254,385 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
     return _genericSheetTab(accent);
   }
 
-  Widget _ordemSheetTab(Color accent) {
+  Widget _ordemSheetTab(Color accent) => LayoutBuilder(
+    builder: (context, constraints) => constraints.maxWidth >= 780
+        ? _ordemWideSheet(accent)
+        : _ordemCompactSheet(accent),
+  );
+
+  Widget _attributeSigil(OrdemCharacterBuild build, Color accent) {
+    Widget node(String key, String label, String abbreviation) {
+      final value = build.attributes[key] ?? 1;
+      return SizedBox(
+        width: 74,
+        height: 74,
+        child: Semantics(
+          label: '$label $value',
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              _SpinningPentagram(color: accent, size: 70),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _sheetBg.withValues(alpha: .84),
+                  shape: BoxShape.circle,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$value',
+                      style: TextStyle(
+                        color: accent,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                      ),
+                    ),
+                    Text(
+                      abbreviation,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 8,
+                        letterSpacing: .4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 250,
+      height: 224,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _sheetPanelSoft,
+              border: Border.all(color: accent.withValues(alpha: .7)),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: .12),
+                  blurRadius: 18,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              'ATRIBUTOS',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w900,
+                fontSize: 9,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+          Positioned(top: 0, child: node('agilidade', 'Agilidade', 'AGI')),
+          Positioned(left: 0, top: 52, child: node('forca', 'Força', 'FOR')),
+          Positioned(
+            right: 0,
+            top: 52,
+            child: node('intelecto', 'Intelecto', 'INT'),
+          ),
+          Positioned(
+            left: 35,
+            bottom: 0,
+            child: node('presenca', 'Presença', 'PRE'),
+          ),
+          Positioned(
+            right: 35,
+            bottom: 0,
+            child: node('vigor', 'Vigor', 'VIG'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ritualSigil(int circle, Color color) => SizedBox(
+    width: 42,
+    height: 42,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        _SpinningPentagram(color: color, size: 42),
+        Text(
+          '$circle',
+          style: TextStyle(
+            color: color,
+            fontSize: 12,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _selectedRitualsPreview(
+    OrdemCharacterBuild build,
+    Color accent,
+  ) => FutureBuilder<List<OrdemRitualDefinition>>(
+    future: _ritualCatalog,
+    builder: (context, snapshot) {
+      final catalog = snapshot.data ?? const <OrdemRitualDefinition>[];
+      final custom = {
+        for (final ritual in build.customRituals)
+          ritual['name']?.toString() ?? '': ritual,
+      };
+      return _panel(
+        'Rituais',
+        Icons.auto_fix_high_outlined,
+        accent,
+        build.selectedRituals.isEmpty
+            ? _empty('Nenhum ritual selecionado.')
+            : Column(
+                children: [
+                  for (final name in build.selectedRituals)
+                    Builder(
+                      builder: (context) {
+                        final definition = catalog
+                            .where((ritual) => ritual.name == name)
+                            .firstOrNull;
+                        final customDefinition = custom[name];
+                        final circle =
+                            definition?.circle ??
+                            int.tryParse(
+                              customDefinition?['circle']?.toString() ?? '1',
+                            ) ??
+                            1;
+                        return _card(
+                          title: name,
+                          subtitle:
+                              definition?.detailedSummary ??
+                              customDefinition?['description']?.toString() ??
+                              '',
+                          detail: definition == null
+                              ? '${customDefinition?['element'] ?? ''} · $circleº círculo'
+                              : '${definition.element} · $circleº círculo · ${definition.basePeCost} PE',
+                          trailingWidget: _ritualSigil(circle, accent),
+                          accent: accent,
+                        );
+                      },
+                    ),
+                ],
+              ),
+      );
+    },
+  );
+
+  Widget _ordemWideSheet(Color accent) {
+    final build = _ordem!;
+    final originPower =
+        OrdemParanormalRules.originPowers[build.origin] ??
+        build.description['originPower']?.trim();
+    final classPowers = [
+      ...build.selectedPowers,
+      ...build.selectedParanormalPowers,
+    ];
+    final skillRows = OrdemParanormalRules.skills.where((skill) {
+      return (build.skillTraining[skill.name] ?? 0) > 0 ||
+          (build.skillBonus[skill.name] ?? '0') != '0' ||
+          (build.skillOther[skill.name] ?? '0') != '0';
+    });
+    final selectedTrail = build.selectedClassDefinition?.trails
+        .where((trail) => trail.name == build.trailName)
+        .firstOrNull;
+    final resourcePanel = _panel(
+      'Recursos',
+      Icons.favorite_border,
+      accent,
+      _statWrap([
+        _stat('PV', '${build.currentPv ?? build.maxPv}/${build.maxPv}', accent),
+        _stat('PE', '${build.currentPe ?? build.maxPe}/${build.maxPe}', accent),
+        _stat(
+          'SAN',
+          '${build.currentSan ?? build.maxSan}/${build.maxSan}',
+          accent,
+        ),
+        _stat('Defesa', '${build.baseDefense}', accent),
+        _stat(
+          build.className == 'Sobrevivente' ? 'Estágio' : 'NEX',
+          build.className == 'Sobrevivente'
+              ? '${build.level}'
+              : '${build.effectiveNex}%',
+          accent,
+        ),
+      ]),
+    );
+    final identityPanel = _panel(
+      'Identidade',
+      Icons.badge_outlined,
+      accent,
+      Column(
+        children: [
+          _infoRow('Classe', build.className),
+          _infoRow('Trilha', build.trailName),
+          _infoRow('Versatilidade', build.versatilitySummary),
+          _infoRow('Origem', build.origin),
+          _infoRow(
+            'Patente',
+            build.className == 'Sobrevivente'
+                ? 'Sem patente'
+                : build.patent.name,
+          ),
+          _infoRow('Deslocamento', build.movement),
+          _infoRow('Resistências', build.resistances),
+          _infoRow(
+            'Carga',
+            '${build.inventorySlotsUsed}/${build.maxLoad} espaços',
+          ),
+          _infoRow('DT de rituais', '${build.ritualDifficulty}'),
+        ],
+      ),
+    );
+    final skillsPanel = _panel(
+      'Perícias',
+      Icons.fact_check_outlined,
+      accent,
+      skillRows.isEmpty
+          ? _empty('Nenhuma perícia treinada.')
+          : Column(
+              children: [
+                for (final skill in skillRows)
+                  _ordemSkillRow(build, skill, accent),
+              ],
+            ),
+    );
+    final rightPanels = <Widget>[
+      _panel(
+        'Poder de origem',
+        Icons.history_edu_outlined,
+        accent,
+        originPower == null
+            ? _empty('Origem não selecionada.')
+            : _card(
+                title: originPower,
+                subtitle:
+                    OrdemParanormalRules.originPowerDescriptions[build
+                        .origin] ??
+                    build.description['originPowerDescription'] ??
+                    '',
+                accent: accent,
+              ),
+      ),
+      _panel(
+        'Poderes e habilidades',
+        Icons.auto_awesome_outlined,
+        accent,
+        classPowers.isEmpty
+            ? _empty('Nenhum poder escolhido.')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final power in classPowers)
+                    _card(title: power, accent: accent),
+                ],
+              ),
+      ),
+      if (build.unlockedClassFeatures.isNotEmpty)
+        _panel(
+          'Características de classe',
+          Icons.workspace_premium_outlined,
+          accent,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final feature in build.unlockedClassFeatures)
+                _card(title: feature.value, accent: accent),
+            ],
+          ),
+        ),
+      if (build.description['classPowers']?.trim().isNotEmpty == true ||
+          build.description['classAbilities']?.trim().isNotEmpty == true)
+        _panel(
+          'Detalhes manuais',
+          Icons.menu_book_outlined,
+          accent,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final key in const ['classPowers', 'classAbilities'])
+                for (final line in (build.description[key] ?? '').split('\n'))
+                  if (line.trim().isNotEmpty)
+                    _card(
+                      title: line.contains('::')
+                          ? line.split('::').first.trim()
+                          : line.trim(),
+                      subtitle: line.contains('::')
+                          ? line.substring(line.indexOf('::') + 2).trim()
+                          : '',
+                      accent: accent,
+                    ),
+            ],
+          ),
+        ),
+      if (selectedTrail != null)
+        _panel(
+          'Trilha · ${selectedTrail.name}',
+          Icons.route_outlined,
+          accent,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final entry
+                  in selectedTrail.abilities.entries.toList()
+                    ..sort((a, b) => a.key.compareTo(b.key)))
+                _card(
+                  title: entry.value,
+                  detail:
+                      '${build.className == 'Sobrevivente' ? 'Estágio' : 'NEX'} ${entry.key}${build.className == 'Sobrevivente' ? '' : '%'}',
+                  accent: accent,
+                ),
+            ],
+          ),
+        ),
+      _selectedRitualsPreview(build, accent),
+    ];
+    return _tabBody([
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 12,
+            child: Column(
+              children: [
+                _panel(
+                  'Atributos',
+                  Icons.hub_outlined,
+                  accent,
+                  Center(child: _attributeSigil(build, accent)),
+                ),
+                resourcePanel,
+                identityPanel,
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(flex: 9, child: Column(children: [skillsPanel])),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 11,
+            child: Column(children: [for (final panel in rightPanels) panel]),
+          ),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _ordemCompactSheet(Color accent) {
     final build = _ordem!;
     final classDef = build.selectedClassDefinition;
     final originPower =
@@ -2399,6 +2837,11 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                                 .isNotEmpty)
                               'Resistência: ${ritual['resistance']}',
                           ].where((value) => value.trim().isNotEmpty).join(' · '),
+                          trailingWidget: _ritualSigil(
+                            int.tryParse(ritual['circle']?.toString() ?? '1') ??
+                                1,
+                            accent,
+                          ),
                           accent: accent,
                         ),
                       for (final ritual in definitions)
@@ -2430,6 +2873,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                                   ]
                                   .where((value) => value.trim().isNotEmpty)
                                   .join(' · '),
+                          trailingWidget: _ritualSigil(ritual.circle, accent),
                           accent: accent,
                         ),
                     ],

@@ -2420,6 +2420,7 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
         maxHp: (result['maxHp'] as num?)?.toInt() ?? 10,
         fields: fields,
         system: result['system'] as String? ?? 'Ordem Paranormal',
+        tokenImage: result['tokenImage'] as String?,
       );
       if (!mounted) return;
       setState(() {

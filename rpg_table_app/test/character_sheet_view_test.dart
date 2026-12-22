@@ -424,7 +424,7 @@ void main() {
       await tester.pumpWidget(_wrap(legacyData));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('NEX 10%'), findsOneWidget);
+      expect(find.textContaining('NEX 10%'), findsWidgets);
       await tester.tap(find.text('Perícias'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Ocultismo'), findsWidgets);
@@ -437,4 +437,31 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('ficha C.R.I.S. sem classe ainda usa a ficha rica de Ordem', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const imported = CharacterSheetData(
+      name: 'Agente sem classe',
+      player: 'Kaio',
+      system: 'Ordem Paranormal',
+      kindLabel: 'Personagem',
+      className: '',
+      level: 1,
+      hp: 10,
+      maxHp: 10,
+      fields: {'cris.source': 'C.R.I.S.', 'cris.agentId': 'public-agent'},
+    );
+    await tester.pumpWidget(_wrap(imported));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ATRIBUTOS'), findsWidgets);
+    expect(find.text('Rituais'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 }
