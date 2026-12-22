@@ -177,6 +177,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('ficha de Ordem mostra poderes manuais de origem e classe', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final build = {
+      'className': 'Ocultista',
+      'trailName': 'Conduíte',
+      'origin': 'Origem da mesa',
+      'nex': 25,
+      'selectedPowers': ['Poder de classe da mesa'],
+      'description': {
+        'originPower': 'Poder de origem da mesa',
+        'classAbilities': 'Habilidade manual da classe',
+        'trailAbilities': 'Habilidade manual da trilha',
+      },
+    };
+    final data = CharacterSheetData(
+      name: 'Lina',
+      player: '',
+      system: 'Ordem Paranormal',
+      kindLabel: 'Personagem',
+      className: 'Ocultista · Conduíte',
+      level: 5,
+      hp: 20,
+      maxHp: 20,
+      fields: {'homedice.ordem.character.v1': jsonEncode(build)},
+    );
+
+    await tester.pumpWidget(_wrap(data, initialTab: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('Poder de origem da mesa'), findsOneWidget);
+    await tester.pumpWidget(_wrap(data, initialTab: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('Poder de classe da mesa'), findsOneWidget);
+    await tester.pumpWidget(_wrap(data, initialTab: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('Habilidade manual da classe'), findsOneWidget);
+    await tester.pumpWidget(_wrap(data, initialTab: 8));
+    await tester.pumpAndSettle();
+    expect(find.text('Habilidade manual da trilha'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('ficha de criatura separa perfil, defesas e ações', (
     tester,
   ) async {

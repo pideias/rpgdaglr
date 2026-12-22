@@ -257,4 +257,36 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('classe pesquisada sugere a trilha correspondente', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(home: OrdemCharacterBuilderScreen()));
+    await tester.pumpAndSettle();
+
+    final classField = find.byKey(const ValueKey('ordem-class-name'));
+    await tester.tap(classField);
+    await tester.enterText(classField, 'Ocu');
+    await tester.pumpAndSettle();
+    final occultistOption = find.byKey(
+      const ValueKey('suggestion-Classe-Ocultista'),
+    );
+    expect(occultistOption, findsOneWidget);
+    await tester.tap(occultistOption);
+    await tester.pumpAndSettle();
+
+    final trailField = find.byKey(const ValueKey('ordem-trail-name'));
+    await tester.tap(trailField);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('suggestion-Trilha-Conduíte')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

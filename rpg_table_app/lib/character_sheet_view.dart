@@ -641,10 +641,30 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
 
   Widget _ordemAbilityCategoryTab(String category, Color accent) {
     final build = _ordem!;
-    final originPower = OrdemParanormalRules.originPowers[build.origin];
+    final originPower =
+        OrdemParanormalRules.originPowers[build.origin] ??
+        build.description['originPower']?.trim();
     final trail = build.selectedClassDefinition?.trails
         .where((entry) => entry.name == build.trailName)
         .firstOrNull;
+    List<({String name, String description})> manualEntries(String key) =>
+        (build.description[key] ?? '')
+            .split('\n')
+            .map((line) => line.trim())
+            .where((line) => line.isNotEmpty)
+            .map((line) {
+              final separator = line.indexOf('::');
+              return (
+                name: separator < 0
+                    ? line
+                    : line.substring(0, separator).trim(),
+                description: separator < 0
+                    ? ''
+                    : line.substring(separator + 2).trim(),
+              );
+            })
+            .where((entry) => entry.name.isNotEmpty)
+            .toList();
     final cards = <Widget>[];
     if (category == 'Poder de Origem' && originPower != null) {
       cards.add(
@@ -652,7 +672,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
           title: originPower,
           subtitle:
               OrdemParanormalRules.originPowerDescriptions[build.origin] ??
-              build.description['originPower'] ??
+              build.description['originPowerDescription'] ??
               '',
           accent: accent,
         ),
@@ -695,6 +715,15 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
               ),
             ),
       );
+      cards.addAll(
+        manualEntries('classPowers').map(
+          (entry) => _card(
+            title: entry.name,
+            subtitle: entry.description,
+            accent: accent,
+          ),
+        ),
+      );
     } else if (category == 'Habilidades de Classe') {
       cards.addAll(
         build.unlockedClassFeatures.map(
@@ -706,6 +735,15 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             subtitle:
                 OrdemParanormalRules.classFeatureDescriptions[entry.value] ??
                 '',
+            accent: accent,
+          ),
+        ),
+      );
+      cards.addAll(
+        manualEntries('classAbilities').map(
+          (entry) => _card(
+            title: entry.name,
+            subtitle: entry.description,
             accent: accent,
           ),
         ),
@@ -724,6 +762,25 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                     .map((ability) => ability['description']?.toString() ?? '')
                     .firstOrNull ??
                 '',
+            accent: accent,
+          ),
+        ),
+      );
+      cards.addAll(
+        manualEntries('trailAbilities').map(
+          (entry) => _card(
+            title: entry.name,
+            subtitle: entry.description,
+            accent: accent,
+          ),
+        ),
+      );
+    } else if (category == 'Habilidades de Trilha') {
+      cards.addAll(
+        manualEntries('trailAbilities').map(
+          (entry) => _card(
+            title: entry.name,
+            subtitle: entry.description,
             accent: accent,
           ),
         ),
@@ -1140,7 +1197,9 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
   Widget _ordemSheetTab(Color accent) {
     final build = _ordem!;
     final classDef = build.selectedClassDefinition;
-    final originPower = OrdemParanormalRules.originPowers[build.origin];
+    final originPower =
+        OrdemParanormalRules.originPowers[build.origin] ??
+        build.description['originPower']?.trim();
     final chosenPowers = [
       ...build.selectedPowers,
       ...build.selectedParanormalPowers,
@@ -1223,6 +1282,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                 subtitle:
                     OrdemParanormalRules.originPowerDescriptions[build
                         .origin] ??
+                    build.description['originPowerDescription'] ??
                     'Concedido pela origem ${build.origin}. Registre os '
                         'detalhes do suplemento ou da mesa em habilidades manuais.',
                 accent: accent,
@@ -2066,9 +2126,12 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
       classPowers.add(build.versatilitySummary);
     }
     final powersStructured = _structuredList('powers');
-    final originPower = OrdemParanormalRules.originPowers[build.origin];
+    final originPower =
+        OrdemParanormalRules.originPowers[build.origin] ??
+        build.description['originPower']?.trim();
     final originDescription =
-        OrdemParanormalRules.originPowerDescriptions[build.origin];
+        OrdemParanormalRules.originPowerDescriptions[build.origin] ??
+        build.description['originPowerDescription'];
     return _tabBody([
       if (originPower != null)
         _panel(
@@ -2170,6 +2233,23 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                       '',
                   accent: accent,
                 ),
+            ],
+          ),
+        ),
+      if ((build.description['classAbilities'] ?? '').trim().isNotEmpty)
+        _panel(
+          'Habilidades de classe registradas',
+          Icons.shield_outlined,
+          accent,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final entry
+                  in build.description['classAbilities']!
+                      .split('\n')
+                      .map((line) => line.trim())
+                      .where((line) => line.isNotEmpty))
+                _card(title: entry, accent: accent),
             ],
           ),
         ),

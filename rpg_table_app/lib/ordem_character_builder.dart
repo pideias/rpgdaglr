@@ -42,6 +42,9 @@ class _OrdemCharacterBuilderScreenState
   late final TextEditingController _classController;
   late final TextEditingController _trailController;
   late final TextEditingController _originController;
+  late final FocusNode _classFocusNode;
+  late final FocusNode _trailFocusNode;
+  late final FocusNode _originFocusNode;
   late final Map<String, TextEditingController> _skillBonusControllers;
   late final Map<String, TextEditingController> _skillOtherControllers;
   Uint8List? _tokenImage;
@@ -75,6 +78,9 @@ class _OrdemCharacterBuilderScreenState
     _classController = TextEditingController(text: _build.className);
     _trailController = TextEditingController(text: _build.trailName);
     _originController = TextEditingController(text: _build.origin);
+    _classFocusNode = FocusNode();
+    _trailFocusNode = FocusNode();
+    _originFocusNode = FocusNode();
     _skillBonusControllers = {
       for (final skill in OrdemParanormalRules.skills)
         skill.name: TextEditingController(
@@ -124,6 +130,9 @@ class _OrdemCharacterBuilderScreenState
     _classController.dispose();
     _trailController.dispose();
     _originController.dispose();
+    _classFocusNode.dispose();
+    _trailFocusNode.dispose();
+    _originFocusNode.dispose();
     for (final controller in _skillBonusControllers.values) {
       controller.dispose();
     }
@@ -445,6 +454,68 @@ class _OrdemCharacterBuilderScreenState
     );
   }
 
+  Widget _ruleSearchField({
+    required Key key,
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required String label,
+    required String helperText,
+    required Iterable<String> Function(String query) candidates,
+    required ValueChanged<String> onChanged,
+    required ValueChanged<String> onSelected,
+  }) {
+    return RawAutocomplete<String>(
+      textEditingController: controller,
+      focusNode: focusNode,
+      displayStringForOption: (option) => option,
+      optionsBuilder: (value) {
+        final query = value.text.trim().toLowerCase();
+        return candidates(query).where(
+          (option) => query.isEmpty || option.toLowerCase().contains(query),
+        );
+      },
+      onSelected: onSelected,
+      fieldViewBuilder:
+          (context, textController, fieldFocusNode, onFieldSubmitted) =>
+              TextField(
+                key: key,
+                controller: textController,
+                focusNode: fieldFocusNode,
+                onChanged: onChanged,
+                onSubmitted: (_) => onFieldSubmitted(),
+                decoration: InputDecoration(
+                  labelText: label,
+                  helperText: helperText,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+      optionsViewBuilder: (context, onSelect, options) => Align(
+        alignment: Alignment.topLeft,
+        child: Material(
+          elevation: 8,
+          color: _panelColor,
+          borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: ListView(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              children: [
+                for (final option in options)
+                  ListTile(
+                    key: ValueKey('suggestion-$label-$option'),
+                    dense: true,
+                    title: Text(option),
+                    onTap: () => onSelect(option),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _classPanel() {
     return _panel(
       title: 'Classe, trilha e origem',
@@ -454,45 +525,79 @@ class _OrdemCharacterBuilderScreenState
       icon: Icons.badge_outlined,
       child: Column(
         children: [
-          TextField(
+          _ruleSearchField(
             key: const ValueKey('ordem-class-name'),
             controller: _classController,
+            focusNode: _classFocusNode,
+            label: 'Classe',
+            helperText:
+                'Digite para ver sugestões ou mantenha uma classe livre.',
+            candidates: (_) =>
+                OrdemParanormalRules.classes.map((role) => role.name),
             onChanged: (value) => _update(() {
               _build.className = value;
               _build.versatilityTrailKey = '';
+              final selected = _build.selectedClassDefinition;
+              if (selected != null &&
+                  !selected.trails.any(
+                    (trail) => trail.name == _build.trailName,
+                  )) {
+                _build.trailName = '';
+                _trailController.clear();
+              }
             }),
-            decoration: const InputDecoration(
-              labelText: 'Classe (digite ou escolha na pesquisa)',
-              helperText: 'Ex.: Combatente, Ocultista, Especialista ou outra',
-              border: OutlineInputBorder(),
-            ),
+            onSelected: (value) => _update(() {
+              _build.className = value;
+              _build.versatilityTrailKey = '';
+              final selected = _build.selectedClassDefinition;
+              if (selected != null &&
+                  !selected.trails.any(
+                    (trail) => trail.name == _build.trailName,
+                  )) {
+                _build.trailName = '';
+                _trailController.clear();
+              }
+            }),
           ),
           const SizedBox(height: 10),
-          TextField(
+          _ruleSearchField(
             key: const ValueKey('ordem-trail-name'),
             controller: _trailController,
+            focusNode: _trailFocusNode,
+            label: 'Trilha',
+            helperText: _selectedClass == null
+                ? 'Escolha uma classe para sugerir suas trilhas.'
+                : 'Sugestões da classe ${_selectedClass!.name}.',
+            candidates: (_) =>
+                _selectedClass?.trails.map((trail) => trail.name).toSet() ??
+                const <String>{},
             onChanged: (value) => _update(() => _build.trailName = value),
-            decoration: InputDecoration(
-              labelText: 'Trilha (digite ou escolha na pesquisa)',
-              border: const OutlineInputBorder(),
-            ),
+            onSelected: (value) => _update(() => _build.trailName = value),
           ),
           const SizedBox(height: 10),
-          TextField(
+          _ruleSearchField(
             key: const ValueKey('ordem-origin-name'),
             controller: _originController,
+            focusNode: _originFocusNode,
+            label: 'Origem',
+            helperText:
+                'Digite para pesquisar ou use uma origem personalizada.',
+            candidates: (_) => OrdemParanormalRules.origins,
             onChanged: (value) => _update(() {
-              if (OrdemParanormalRules.origins.contains(value)) {
-                _build.selectOrigin(value);
+              final exact = OrdemParanormalRules.origins
+                  .where(
+                    (origin) =>
+                        origin.toLowerCase() == value.trim().toLowerCase(),
+                  )
+                  .firstOrNull;
+              if (exact != null) {
+                _build.selectOrigin(exact);
               } else {
                 _build.origin = value;
                 _build.originGrantedSkills.clear();
               }
             }),
-            decoration: const InputDecoration(
-              labelText: 'Origem (digite livremente)',
-              border: OutlineInputBorder(),
-            ),
+            onSelected: (value) => _update(() => _build.selectOrigin(value)),
           ),
           if (_selectedClass != null) ...[
             const SizedBox(height: 6),
@@ -1708,7 +1813,9 @@ class _OrdemCharacterBuilderScreenState
   );
 
   Widget _originPowerPanel() {
-    final power = OrdemParanormalRules.originPowers[_build.origin];
+    final power =
+        OrdemParanormalRules.originPowers[_build.origin] ??
+        _build.description['originPower']?.trim();
     if (power == null) {
       return _panel(
         title: 'Poder de origem',
@@ -1718,7 +1825,8 @@ class _OrdemCharacterBuilderScreenState
       );
     }
     final description =
-        OrdemParanormalRules.originPowerDescriptions[_build.origin];
+        OrdemParanormalRules.originPowerDescriptions[_build.origin] ??
+        _build.description['originPowerDescription'];
     return _panel(
       title: 'Poder de origem · ${_build.origin}',
       subtitle: 'Concedido automaticamente pela origem escolhida.',
@@ -1729,8 +1837,7 @@ class _OrdemCharacterBuilderScreenState
           Text(power, style: const TextStyle(fontWeight: FontWeight.w800)),
           const SizedBox(height: 5),
           Text(
-            description ??
-                'Poder de origem. Consulte a descrição completa no livro-base.',
+            description?.isNotEmpty == true ? description! : 'Poder de origem. Consulte a descrição completa no livro-base.',
             style: const TextStyle(
               color: Colors.white70,
               fontSize: 11,
