@@ -38,7 +38,7 @@ class CharacterSheetData {
   final ImageProvider? tokenImage;
 }
 
-enum _SheetSystem { ordem, dnd, generic }
+enum _SheetSystem { ordem, dnd, generic, creature }
 
 class CharacterSheetView extends StatefulWidget {
   const CharacterSheetView({
@@ -62,13 +62,22 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
   late final _SheetSystem _kind;
   OrdemCharacterBuild? _ordem;
   Dnd5eCharacterBuild? _dnd;
+  late final Future<List<OrdemRitualDefinition>>? _ritualCatalog;
 
   List<String> get _tabLabels => switch (_kind) {
+    _SheetSystem.creature => const ['Perfil', 'Defesas', 'Ações', 'Descrição'],
     _SheetSystem.ordem => const [
       'Ficha',
       'Combate',
       'Perícias',
       'Habilidades',
+      'Poder de Origem',
+      'Poderes Gerais',
+      'Habilidades de Classe',
+      'Poderes de Classe',
+      'Habilidades de Trilha',
+      'Poderes Paranormais',
+      'Rituais',
       'Inventário',
       'Descrição',
     ],
@@ -91,11 +100,24 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
   };
 
   List<IconData> get _tabIcons => switch (_kind) {
+    _SheetSystem.creature => const [
+      Icons.pest_control_outlined,
+      Icons.shield_outlined,
+      Icons.gavel_outlined,
+      Icons.menu_book_outlined,
+    ],
     _SheetSystem.ordem => const [
       Icons.badge_outlined,
       Icons.gavel_outlined,
       Icons.fact_check_outlined,
       Icons.auto_awesome_outlined,
+      Icons.history_edu_outlined,
+      Icons.auto_awesome_outlined,
+      Icons.shield_outlined,
+      Icons.bolt_outlined,
+      Icons.route_outlined,
+      Icons.blur_on_outlined,
+      Icons.auto_fix_high_outlined,
       Icons.backpack_outlined,
       Icons.menu_book_outlined,
     ],
@@ -122,18 +144,29 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(
-      length: 6,
-      vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 5),
-    );
-    _ordem = _readOrdemBuild();
+    final kindLabel = widget.data.kindLabel.toLowerCase();
+    final isCreature = kindLabel.contains('criatura');
+    final isNpc =
+        kindLabel == 'npc' || kindLabel.contains('personagem não jogador');
+    _ordem = isCreature || isNpc ? null : _readOrdemBuild();
     _dnd = _readDndBuild();
-    _kind = _ordem != null
+    _kind = isCreature
+        ? _SheetSystem.creature
+        : isNpc
+        ? _SheetSystem.generic
+        : _ordem != null
         ? _SheetSystem.ordem
         : _dnd != null
         ? _SheetSystem.dnd
         : _SheetSystem.generic;
+    _ritualCatalog = _kind == _SheetSystem.ordem
+        ? OrdemParanormalRules.loadCoreRituals()
+        : null;
+    _tabs = TabController(
+      length: _tabLabels.length,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, _tabLabels.length - 1),
+    );
   }
 
   @override
@@ -472,21 +505,258 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
               200.0,
               520.0,
             ),
-            child: TabBarView(
-              controller: _tabs,
-              children: [
-                _sheetTab(accent),
-                _combatTab(accent),
-                _skillsTab(accent),
-                _abilitiesTab(accent),
-                _inventoryTab(accent),
-                _descriptionTab(accent),
-              ],
-            ),
+            child: TabBarView(controller: _tabs, children: _tabContent(accent)),
           ),
         ],
       ),
     );
+  }
+
+  List<Widget> _tabContent(Color accent) {
+    if (_kind == _SheetSystem.creature) {
+      return [
+        _creatureProfileTab(accent),
+        _creatureDefensesTab(accent),
+        _creatureActionsTab(accent),
+        _creatureDescriptionTab(accent),
+      ];
+    }
+    final common = <Widget>[
+      _sheetTab(accent),
+      _combatTab(accent),
+      _skillsTab(accent),
+      _abilitiesTab(accent),
+    ];
+    if (_kind == _SheetSystem.ordem) {
+      return [
+        ...common,
+        for (final category in const [
+          'Poder de Origem',
+          'Poderes Gerais',
+          'Habilidades de Classe',
+          'Poderes de Classe',
+          'Habilidades de Trilha',
+          'Poderes Paranormais',
+        ])
+          _ordemAbilityCategoryTab(category, accent),
+        _rituaisTab(accent),
+        _inventoryTab(accent),
+        _descriptionTab(accent),
+      ];
+    }
+    return [...common, _inventoryTab(accent), _descriptionTab(accent)];
+  }
+
+  String _creatureValue(List<String> keys) => _fieldAny(keys);
+
+  Widget _creatureProfileTab(Color accent) => _tabBody([
+    _panel(
+      'Identificação e presença',
+      Icons.pest_control_outlined,
+      accent,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _infoRow('Tipo', _creatureValue(['Tipo de ameaça', 'Tipo'])),
+          _infoRow(
+            'Elemento principal',
+            _creatureValue(['Elemento principal', 'Elemento']),
+          ),
+          _infoRow(
+            'Elementos secundários',
+            _creatureValue(['Elementos secundários']),
+          ),
+          _infoRow('Tamanho', _creatureValue(['Tamanho'])),
+          _infoRow('VD', _creatureValue(['VD', 'Nível de ameaça'])),
+          _infoRow('NEX', _creatureValue(['NEX'])),
+          _infoRow(
+            'Presença perturbadora',
+            _creatureValue(['Presença perturbadora']),
+          ),
+          _infoRow('Sentidos', _creatureValue(['Sentidos'])),
+          _infoRow('Percepção', _creatureValue(['Percepção'])),
+          _infoRow('Iniciativa', _creatureValue(['Iniciativa'])),
+          _infoRow('Deslocamento', _creatureValue(['Deslocamento'])),
+          _infoRow('Atributos', _creatureValue(['Atributos'])),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _creatureDefensesTab(Color accent) => _tabBody([
+    _panel(
+      'Combate e resistências',
+      Icons.shield_outlined,
+      accent,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _infoRow('Defesa', _creatureValue(['Defesa'])),
+          _infoRow('PV', _creatureValue(['PV', 'Pontos de vida'])),
+          _infoRow('Machucado', _creatureValue(['Machucado'])),
+          _infoRow('Fortitude', _creatureValue(['Fortitude'])),
+          _infoRow('Reflexos', _creatureValue(['Reflexos'])),
+          _infoRow('Vontade', _creatureValue(['Vontade'])),
+          _infoRow('Imunidades', _creatureValue(['Imunidades'])),
+          _infoRow('Resistências', _creatureValue(['Resistências'])),
+          _infoRow('Vulnerabilidades', _creatureValue(['Vulnerabilidades'])),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _creatureActionsTab(Color accent) => _tabBody([
+    _panel(
+      'Características e ações',
+      Icons.gavel_outlined,
+      accent,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _infoRow('Perícias', _creatureValue(['Perícias'])),
+          _infoRow(
+            'Características',
+            _creatureValue(['Características e ações', 'Habilidades']),
+          ),
+          _infoRow('Ataques', _creatureValue(['Ataques'])),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _creatureDescriptionTab(Color accent) => _tabBody([
+    _panel(
+      'Descrição e enigma',
+      Icons.menu_book_outlined,
+      accent,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _infoRow('Descrição', _creatureValue(['Descrição'])),
+          _infoRow('Enigma do medo', _creatureValue(['Enigma do medo'])),
+        ],
+      ),
+    ),
+  ]);
+
+  Widget _ordemAbilityCategoryTab(String category, Color accent) {
+    final build = _ordem!;
+    final originPower = OrdemParanormalRules.originPowers[build.origin];
+    final trail = build.selectedClassDefinition?.trails
+        .where((entry) => entry.name == build.trailName)
+        .firstOrNull;
+    final cards = <Widget>[];
+    if (category == 'Poder de Origem' && originPower != null) {
+      cards.add(
+        _card(
+          title: originPower,
+          subtitle:
+              OrdemParanormalRules.originPowerDescriptions[build.origin] ??
+              build.description['originPower'] ??
+              '',
+          accent: accent,
+        ),
+      );
+    } else if (category == 'Poderes Gerais') {
+      cards.addAll(
+        build.selectedPowers
+            .where(OrdemParanormalRules.generalPowers.contains)
+            .map(
+              (name) => _card(
+                title: name,
+                subtitle:
+                    build.customAbilities
+                        .where((ability) => ability['name'] == name)
+                        .map(
+                          (ability) => ability['description']?.toString() ?? '',
+                        )
+                        .firstOrNull ??
+                    '',
+                accent: accent,
+              ),
+            ),
+      );
+    } else if (category == 'Poderes de Classe') {
+      cards.addAll(
+        build.selectedPowers
+            .where((name) => !OrdemParanormalRules.generalPowers.contains(name))
+            .map(
+              (name) => _card(
+                title: name,
+                subtitle:
+                    build.customAbilities
+                        .where((ability) => ability['name'] == name)
+                        .map(
+                          (ability) => ability['description']?.toString() ?? '',
+                        )
+                        .firstOrNull ??
+                    '',
+                accent: accent,
+              ),
+            ),
+      );
+    } else if (category == 'Habilidades de Classe') {
+      cards.addAll(
+        build.unlockedClassFeatures.map(
+          (entry) => _card(
+            title: entry.value,
+            detail: build.className == 'Sobrevivente'
+                ? 'Estágio ${entry.key}'
+                : 'NEX ${entry.key}%',
+            subtitle:
+                OrdemParanormalRules.classFeatureDescriptions[entry.value] ??
+                '',
+            accent: accent,
+          ),
+        ),
+      );
+    } else if (category == 'Habilidades de Trilha' && trail != null) {
+      cards.addAll(
+        trail.abilities.entries.map(
+          (entry) => _card(
+            title: entry.value,
+            detail: build.className == 'Sobrevivente'
+                ? 'Estágio ${entry.key}'
+                : 'NEX ${entry.key}%',
+            subtitle:
+                build.customAbilities
+                    .where((ability) => ability['name'] == entry.value)
+                    .map((ability) => ability['description']?.toString() ?? '')
+                    .firstOrNull ??
+                '',
+            accent: accent,
+          ),
+        ),
+      );
+    } else if (category == 'Poderes Paranormais') {
+      cards.addAll(
+        build.selectedParanormalPowers.map(
+          (name) => _card(
+            title: name,
+            subtitle:
+                OrdemParanormalRules.paranormalPowers
+                    .where((power) => power.name == name)
+                    .map((power) => power.summary)
+                    .firstOrNull ??
+                '',
+            accent: accent,
+          ),
+        ),
+      );
+    }
+    return _tabBody([
+      _panel(
+        category,
+        Icons.auto_awesome_outlined,
+        accent,
+        cards.isEmpty
+            ? _empty('Nenhuma opção registrada nesta seção.')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: cards,
+              ),
+      ),
+    ]);
   }
 
   Widget _header(Color accent) {
@@ -572,6 +842,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
           : 'NEX ${build.effectiveNex}%';
       chips
         ..add(_chip(progression, accent))
+        ..add(_chip('NÍVEL ${build.level}', accent))
         ..add(
           _chip('PV ${build.currentPv ?? build.maxPv}/${build.maxPv}', accent),
         )
@@ -583,8 +854,11 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             'SAN ${build.currentSan ?? build.maxSan}/${build.maxSan}',
             accent,
           ),
-        )
-        ..add(_chip('DEFESA ${build.baseDefense}', accent));
+        );
+      if (build.maxPd > 0 || build.currentPd > 0) {
+        chips.add(_chip('PD ${build.currentPd}/${build.maxPd}', accent));
+      }
+      chips..add(_chip('DEFESA ${build.baseDefense}', accent));
     } else if (_kind == _SheetSystem.dnd) {
       final build = _dnd!;
       chips
@@ -866,6 +1140,11 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
   Widget _ordemSheetTab(Color accent) {
     final build = _ordem!;
     final classDef = build.selectedClassDefinition;
+    final originPower = OrdemParanormalRules.originPowers[build.origin];
+    final chosenPowers = [
+      ...build.selectedPowers,
+      ...build.selectedParanormalPowers,
+    ];
     final features = build.unlockedClassFeatures
         .map((entry) => entry.value)
         .where((value) => value.trim().isNotEmpty)
@@ -932,6 +1211,36 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             if (classDef != null) _infoRow('Dica', classDef.beginnerTip),
           ],
         ),
+      ),
+      _panel(
+        'Poder de origem',
+        Icons.history_edu_outlined,
+        accent,
+        originPower == null
+            ? _empty('Origem não selecionada.')
+            : _card(
+                title: originPower,
+                subtitle:
+                    OrdemParanormalRules.originPowerDescriptions[build
+                        .origin] ??
+                    'Concedido pela origem ${build.origin}. Registre os '
+                        'detalhes do suplemento ou da mesa em habilidades manuais.',
+                accent: accent,
+              ),
+      ),
+      _panel(
+        'Poderes de classe e paranormais',
+        Icons.auto_awesome_outlined,
+        accent,
+        chosenPowers.isEmpty
+            ? _empty('Nenhum poder registrado.')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final power in chosenPowers)
+                    _card(title: power, accent: accent),
+                ],
+              ),
       ),
       if (features.isNotEmpty)
         _panel(
@@ -1122,6 +1431,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
       _SheetSystem.ordem => 'orb',
       _SheetSystem.dnd => 'ability',
       _SheetSystem.generic => 'compact',
+      _SheetSystem.creature => 'compact',
     };
     return _panel(
       'Atributos',
@@ -1739,27 +2049,53 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
 
   Widget _ordemAbilitiesTab(Color accent) {
     final build = _ordem!;
-    final trailAbilities = build.unlockedTrailAbilities
+    final selectedTrail = build.selectedClassDefinition?.trails
+        .where((trail) => trail.name == build.trailName)
+        .firstOrNull;
+    final classFeatures = build.unlockedClassFeatures
         .map((entry) => entry.value)
         .where((value) => value.trim().isNotEmpty)
         .toList();
-    final powers = <String>[
-      ...build.selectedPowers,
-      if (build.versatilitySummary.isNotEmpty) build.versatilitySummary,
-    ];
+    final classPowers = build.selectedPowers
+        .where((power) => !OrdemParanormalRules.generalPowers.contains(power))
+        .toList();
+    final generalPowers = build.selectedPowers
+        .where(OrdemParanormalRules.generalPowers.contains)
+        .toList();
+    if (build.versatilitySummary.isNotEmpty) {
+      classPowers.add(build.versatilitySummary);
+    }
     final powersStructured = _structuredList('powers');
+    final originPower = OrdemParanormalRules.originPowers[build.origin];
+    final originDescription =
+        OrdemParanormalRules.originPowerDescriptions[build.origin];
     return _tabBody([
+      if (originPower != null)
+        _panel(
+          'Poder de origem · ${build.origin}',
+          Icons.history_edu_outlined,
+          accent,
+          _card(
+            title: originPower,
+            subtitle:
+                originDescription ??
+                'Poder concedido pela origem ${build.origin}. Registre os '
+                    'detalhes do suplemento ou da mesa em habilidades manuais.',
+            accent: accent,
+          ),
+        ),
       _panel(
-        'Poderes',
+        'Poderes de classe',
         Icons.auto_awesome_outlined,
         accent,
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (powers.isEmpty && powersStructured.isEmpty)
+            if (classPowers.isEmpty && powersStructured.isEmpty)
               _empty('Nenhum poder escolhido.')
             else ...[
-              for (final power in powers) _card(title: power, accent: accent),
+              for (final power in classPowers)
+                _card(title: power, accent: accent),
               for (final power in powersStructured)
                 _card(
                   title: _itemName(power),
@@ -1774,6 +2110,20 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
           ],
         ),
       ),
+      _panel(
+        'Poderes gerais',
+        Icons.auto_awesome_outlined,
+        accent,
+        generalPowers.isEmpty
+            ? _empty('Nenhum poder geral escolhido.')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final power in generalPowers)
+                    _card(title: power, accent: accent),
+                ],
+              ),
+      ),
       if (build.selectedParanormalPowers.isNotEmpty)
         _panel(
           'Poderes paranormais',
@@ -1787,16 +2137,67 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             ],
           ),
         ),
-      if (trailAbilities.isNotEmpty)
+      if (build.customAbilities.isNotEmpty)
         _panel(
-          'Habilidades da trilha',
+          'Habilidades manuais / suplementos',
+          Icons.edit_note_outlined,
+          accent,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final ability in build.customAbilities)
+                _card(
+                  title: ability['name']?.toString() ?? 'Habilidade',
+                  subtitle: ability['description']?.toString() ?? '',
+                  accent: accent,
+                ),
+            ],
+          ),
+        ),
+      if (classFeatures.isNotEmpty)
+        _panel(
+          'Habilidades de classe',
+          Icons.shield_outlined,
+          accent,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final feature in classFeatures)
+                _card(
+                  title: feature,
+                  subtitle:
+                      OrdemParanormalRules.classFeatureDescriptions[feature] ??
+                      '',
+                  accent: accent,
+                ),
+            ],
+          ),
+        ),
+      if (selectedTrail != null)
+        _panel(
+          'Trilha · ${selectedTrail.name}',
           Icons.route_outlined,
           accent,
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final ability in trailAbilities)
-                _card(title: ability, accent: accent),
+              for (final entry
+                  in selectedTrail.abilities.entries.toList()
+                    ..sort((left, right) => left.key.compareTo(right.key)))
+                _card(
+                  title: entry.value,
+                  detail: build.className == 'Sobrevivente'
+                      ? 'Estágio ${entry.key}'
+                      : 'NEX ${entry.key}%',
+                  subtitle: build.className == 'Sobrevivente'
+                      ? build.level >= entry.key
+                            ? 'Desbloqueada'
+                            : 'Ainda não desbloqueada'
+                      : build.effectiveNex >= entry.key
+                      ? 'Desbloqueada'
+                      : 'Ainda não desbloqueada',
+                  accent: accent,
+                ),
             ],
           ),
         ),
@@ -1813,7 +2214,150 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             ],
           ),
         ),
+      if (build.isOverloaded)
+        _panel(
+          'Sobrecarga',
+          Icons.warning_amber_rounded,
+          accent,
+          Text(
+            build.exceedsMaximumLoad
+                ? 'Carga ${build.inventorySlotsUsed}/${build.maxLoad} espaços '
+                      'ultrapassa o máximo carregável de '
+                      '${build.maximumLoadWithOverload} espaços.'
+                : 'Carga ${build.inventorySlotsUsed}/${build.maxLoad} espaços: '
+                      '–5 em Defesa e em testes afetados pela carga, e '
+                      'deslocamento –3 m. O máximo carregável é '
+                      '${build.maximumLoadWithOverload} espaços.',
+            style: const TextStyle(height: 1.4),
+          ),
+        ),
     ]);
+  }
+
+  Widget _rituaisTab(Color accent) {
+    final build = _ordem!;
+    return FutureBuilder<List<OrdemRitualDefinition>>(
+      future: _ritualCatalog,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return _tabBody([
+            _panel(
+              'Rituais',
+              Icons.auto_fix_high_outlined,
+              accent,
+              const Center(child: CircularProgressIndicator()),
+            ),
+          ]);
+        }
+        if (snapshot.hasError || snapshot.data == null) {
+          return _tabBody([
+            _panel(
+              'Rituais',
+              Icons.auto_fix_high_outlined,
+              accent,
+              _empty('Não foi possível carregar as descrições dos rituais.'),
+            ),
+          ]);
+        }
+        final definitions = snapshot.data!
+            .where((ritual) => build.selectedRituals.contains(ritual.name))
+            .toList();
+        final catalogNames = snapshot.data!
+            .map((ritual) => ritual.name.toLowerCase())
+            .toSet();
+        final customDefinitions = build.customRituals
+            .where(
+              (ritual) =>
+                  build.selectedRituals.contains(
+                    ritual['name']?.toString() ?? '',
+                  ) &&
+                  !catalogNames.contains(
+                    (ritual['name']?.toString() ?? '').toLowerCase(),
+                  ),
+            )
+            .toList();
+        return _tabBody([
+          _panel(
+            'Rituais conhecidos',
+            Icons.auto_fix_high_outlined,
+            accent,
+            definitions.isEmpty && customDefinitions.isEmpty
+                ? _empty('Nenhum ritual registrado na ficha.')
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final ritual in customDefinitions)
+                        _card(
+                          title: ritual['name']?.toString() ?? 'Ritual',
+                          subtitle:
+                              [
+                                    ritual['description']?.toString() ?? '',
+                                    if ((ritual['discente']?.toString() ?? '')
+                                        .isNotEmpty)
+                                      'Discente: ${ritual['discente']}',
+                                    if ((ritual['verdadeiro']?.toString() ?? '')
+                                        .isNotEmpty)
+                                      'Verdadeiro: ${ritual['verdadeiro']}',
+                                  ]
+                                  .where((value) => value.trim().isNotEmpty)
+                                  .join('\n\n'),
+                          detail: [
+                            ritual['element']?.toString() ?? '',
+                            '${ritual['circle'] ?? 1}º círculo',
+                            '${switch (int.tryParse(ritual['circle']?.toString() ?? '1') ?? 1) {
+                              1 => 1,
+                              2 => 3,
+                              3 => 6,
+                              4 => 10,
+                              _ => 0,
+                            }} PE',
+                            ritual['execution']?.toString() ?? '',
+                            ritual['range']?.toString() ?? '',
+                            ritual['target']?.toString() ?? '',
+                            ritual['duration']?.toString() ?? '',
+                            if ((ritual['resistance']?.toString() ?? '')
+                                .isNotEmpty)
+                              'Resistência: ${ritual['resistance']}',
+                          ].where((value) => value.trim().isNotEmpty).join(' · '),
+                          accent: accent,
+                        ),
+                      for (final ritual in definitions)
+                        _card(
+                          title: ritual.name,
+                          subtitle: [
+                            ritual.detailedSummary.isNotEmpty
+                                ? ritual.detailedSummary
+                                : ritual.summary,
+                            if (ritual.discenteSummary.trim().isNotEmpty)
+                              'Discente${ritual.discentePeCost == null ? '' : ' (+${ritual.discentePeCost} PE)'}: ${ritual.discenteSummary.trim()}',
+                            if (ritual.verdadeiroSummary.trim().isNotEmpty)
+                              'Verdadeiro${ritual.verdadeiroPeCost == null ? '' : ' (+${ritual.verdadeiroPeCost} PE)'}: ${ritual.verdadeiroSummary.trim()}',
+                            if (ritual.name == 'Amaldiçoar Arma' &&
+                                build.ritualChoices[ritual.name] != null)
+                              'Elemento escolhido: ${build.ritualChoices[ritual.name]}',
+                          ].where((value) => value.trim().isNotEmpty).join('\n'),
+                          detail:
+                              [
+                                    ritual.element,
+                                    '${ritual.circle}º círculo',
+                                    '${ritual.basePeCost} PE',
+                                    ritual.execution,
+                                    ritual.range,
+                                    ritual.target,
+                                    ritual.duration,
+                                    if (ritual.resistance.isNotEmpty)
+                                      'Resistência: ${ritual.resistance}',
+                                  ]
+                                  .where((value) => value.trim().isNotEmpty)
+                                  .join(' · '),
+                          accent: accent,
+                        ),
+                    ],
+                  ),
+          ),
+        ]);
+      },
+    );
   }
 
   Widget _dndAbilitiesTab(Color accent) {
@@ -2002,6 +2546,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                     'Categoria ${item['category'] ?? '0'}',
                     item['kind']?.toString() ?? '',
                     item['description']?.toString() ?? '',
+                    'Bônus de carga +${item['loadBonus'] ?? 0}',
                   ].where((value) => value.isNotEmpty).join(' · '),
                   trailing: '×${item['quantity'] ?? 1}',
                   accent: accent,
@@ -2130,6 +2675,29 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
           ],
         ),
       ),
+      if (build.missionReports.isNotEmpty)
+        for (var index = 0; index < build.missionReports.length; index++)
+          _panel(
+            build.missionReports[index]['name']?.trim().isNotEmpty == true
+                ? build.missionReports[index]['name']!
+                : 'Relatório da missão ${index + 1}',
+            Icons.assignment_outlined,
+            accent,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final entry in const [
+                  ('objective', 'Objetivo'),
+                  ('initialSummary', 'Resumo inicial'),
+                  ('clues', 'Pistas encontradas'),
+                ])
+                  if ((build.missionReports[index][entry.$1] ?? '')
+                      .trim()
+                      .isNotEmpty)
+                    _infoRow(entry.$2, build.missionReports[index][entry.$1]!),
+              ],
+            ),
+          ),
     ]);
   }
 

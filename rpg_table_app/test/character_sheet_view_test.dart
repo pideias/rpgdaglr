@@ -4,11 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rpg_table_app/character_sheet_view.dart';
 
-Widget _wrap(CharacterSheetData data) => MaterialApp(
+Widget _wrap(CharacterSheetData data, {int initialTab = 0}) => MaterialApp(
   home: Scaffold(
     backgroundColor: const Color(0xFF090B12),
     body: Center(
-      child: SizedBox(width: 860, child: CharacterSheetView(data: data)),
+      child: SizedBox(
+        width: 860,
+        child: CharacterSheetView(
+          key: ValueKey(initialTab),
+          data: data,
+          initialTab: initialTab,
+        ),
+      ),
     ),
   ),
 );
@@ -28,6 +35,9 @@ void main() {
       'className': 'Ocultista',
       'trailName': 'Conduíte',
       'origin': 'Acadêmico',
+      'selectedPowers': ['Transcender'],
+      'selectedParanormalPowers': ['Aprender Ritual'],
+      'selectedRituals': ['Eletrocussão'],
       'attributes': {
         'forca': 1,
         'agilidade': 2,
@@ -38,21 +48,18 @@ void main() {
       'skillTraining': {'Ocultismo': 10, 'Investigação': 5},
       'skillBonus': {'Ocultismo': '2'},
     };
-    await tester.pumpWidget(
-      _wrap(
-        CharacterSheetData(
-          name: 'Helena',
-          player: 'Kaio',
-          system: 'Ordem Paranormal',
-          kindLabel: 'Personagem',
-          className: 'Ocultista · Conduíte',
-          level: 5,
-          hp: 30,
-          maxHp: 30,
-          fields: {'homedice.ordem.character.v1': jsonEncode(build)},
-        ),
-      ),
+    final sheetData = CharacterSheetData(
+      name: 'Helena',
+      player: 'Kaio',
+      system: 'Ordem Paranormal',
+      kindLabel: 'Personagem',
+      className: 'Ocultista · Conduíte',
+      level: 5,
+      hp: 30,
+      maxHp: 30,
+      fields: {'homedice.ordem.character.v1': jsonEncode(build)},
     );
+    await tester.pumpWidget(_wrap(sheetData));
     await tester.pumpAndSettle();
 
     expect(find.text('Helena'), findsOneWidget);
@@ -60,6 +67,7 @@ void main() {
     expect(find.text('Ficha'), findsOneWidget);
     expect(find.text('Combate'), findsOneWidget);
     expect(find.text('Perícias'), findsOneWidget);
+    expect(find.text('Rituais'), findsOneWidget);
     expect(find.text('RECURSOS'), findsWidgets);
 
     await tester.tap(find.text('Perícias'));
@@ -72,6 +80,23 @@ void main() {
     expect(find.textContaining('Treino: +10'), findsWidgets);
     await tester.tap(find.text('Fechar'));
     await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Habilidades'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saber é Poder'), findsOneWidget);
+    expect(find.text('Transcender'), findsWidgets);
+
+    await tester.pumpWidget(_wrap(sheetData, initialTab: 8));
+    await tester.pumpAndSettle();
+    expect(find.text('Ampliar Ritual'), findsOneWidget);
+
+    await tester.pumpWidget(_wrap(sheetData, initialTab: 10));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rituais').first);
+    await tester.pumpAndSettle();
+    expect(find.text('RITUAIS CONHECIDOS'), findsOneWidget);
+    expect(find.text('Eletrocussão'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -149,6 +174,58 @@ void main() {
     expect(find.textContaining('Espada longa'), findsOneWidget);
     expect(find.text('Ficha'), findsNothing);
     expect(find.text('Rituais'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ficha de criatura separa perfil, defesas e ações', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _wrap(
+        const CharacterSheetData(
+          name: 'Hikikomori',
+          player: '',
+          system: 'Ordem Paranormal',
+          kindLabel: 'Criatura',
+          className: 'Energia · Médio',
+          level: 20,
+          hp: 35,
+          maxHp: 35,
+          fields: {
+            'Tipo de ameaça': 'Criatura',
+            'Elemento principal': 'Energia',
+            'Tamanho': 'Médio',
+            'VD': '20',
+            'Defesa': '16',
+            'Fortitude': '2d20+5',
+            'PV': '35',
+            'Resistências': 'Energia 5',
+            'Vulnerabilidades': 'Conhecimento',
+            'Características e ações': 'Casulo voltaico',
+            'Ataques': 'Disparo infectado · 2d12 eletricidade',
+            'Enigma do medo': 'Desativar os aparelhos que o cobrem.',
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Perfil'), findsOneWidget);
+    expect(find.textContaining('Energia'), findsWidgets);
+    await tester.tap(find.text('Defesas'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fortitude'), findsOneWidget);
+    await tester.tap(find.text('Ações'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Disparo infectado'), findsOneWidget);
+    await tester.tap(find.text('Descrição'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Desativar os aparelhos'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -272,36 +349,32 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        _wrap(
-          const CharacterSheetData(
-            name: 'Lina',
-            player: 'Kaio',
-            system: 'Ordem Paranormal',
-            kindLabel: 'Personagem',
-            className: 'Ocultista · Conduíte',
-            level: 4,
-            hp: 22,
-            maxHp: 30,
-            fields: {
-              'attributes.str.value': '1',
-              'nexString': '10%',
-              'currentSan': '18',
-              'maxSan': '24',
-              'skills[0].name': 'Ocultismo',
-              'skills[0].attribute': 'INT',
-              'skills[0].bonus': '5',
-              'powers[0].name': 'Motor de Busca',
-              'powers[0].description':
-                  '<p>Substitui um teste por Tecnologia.</p>',
-              'inventory[0].name': 'Poção de cura',
-              'attacks[0].name': 'Faca Tática',
-              'attacks[0].damage': '1d6',
-              'description.history': 'Estudou o oculto.',
-            },
-          ),
-        ),
+      const legacyData = CharacterSheetData(
+        name: 'Lina',
+        player: 'Kaio',
+        system: 'Ordem Paranormal',
+        kindLabel: 'Personagem',
+        className: 'Ocultista · Conduíte',
+        level: 4,
+        hp: 22,
+        maxHp: 30,
+        fields: {
+          'attributes.str.value': '1',
+          'nexString': '10%',
+          'currentSan': '18',
+          'maxSan': '24',
+          'skills[0].name': 'Ocultismo',
+          'skills[0].attribute': 'INT',
+          'skills[0].bonus': '5',
+          'powers[0].name': 'Motor de Busca',
+          'powers[0].description': '<p>Substitui um teste por Tecnologia.</p>',
+          'inventory[0].name': 'Poção de cura',
+          'attacks[0].name': 'Faca Tática',
+          'attacks[0].damage': '1d6',
+          'description.history': 'Estudou o oculto.',
+        },
       );
+      await tester.pumpWidget(_wrap(legacyData));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('NEX 10%'), findsOneWidget);
@@ -311,7 +384,7 @@ void main() {
       await tester.tap(find.text('Habilidades'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Motor de Busca'), findsOneWidget);
-      await tester.tap(find.text('Inventário'));
+      await tester.pumpWidget(_wrap(legacyData, initialTab: 11));
       await tester.pumpAndSettle();
       expect(find.textContaining('Poção de cura'), findsOneWidget);
       expect(tester.takeException(), isNull);

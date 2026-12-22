@@ -95,6 +95,11 @@ class OrdemRitualDefinition {
     required this.duration,
     required this.resistance,
     required this.summary,
+    this.detailedSummary = '',
+    this.discenteSummary = '',
+    this.verdadeiroSummary = '',
+    this.discentePeCost,
+    this.verdadeiroPeCost,
   });
 
   final String name;
@@ -106,6 +111,11 @@ class OrdemRitualDefinition {
   final String duration;
   final String resistance;
   final String summary;
+  final String detailedSummary;
+  final String discenteSummary;
+  final String verdadeiroSummary;
+  final int? discentePeCost;
+  final int? verdadeiroPeCost;
 
   factory OrdemRitualDefinition.fromJson(Map<String, dynamic> json) =>
       OrdemRitualDefinition(
@@ -118,6 +128,11 @@ class OrdemRitualDefinition {
         duration: json['d']?.toString() ?? '',
         resistance: json['s']?.toString() ?? '',
         summary: json['p']?.toString() ?? '',
+        detailedSummary: json['dp']?.toString() ?? '',
+        discenteSummary: json['ad']?.toString() ?? '',
+        verdadeiroSummary: json['av']?.toString() ?? '',
+        discentePeCost: (json['adPe'] as num?)?.toInt(),
+        verdadeiroPeCost: (json['avPe'] as num?)?.toInt(),
       );
 
   String get id => name.toLowerCase();
@@ -230,7 +245,20 @@ class OrdemCharacterBuild {
     List<String>? originGrantedSkills,
     Map<String, String>? description,
     List<Map<String, dynamic>>? customItems,
+    List<Map<String, dynamic>>? customAbilities,
+    List<Map<String, dynamic>>? customRituals,
+    Map<String, String>? ritualChoices,
+    List<Map<String, String>>? missionReports,
     this.prestigePoints = 0,
+    this.manualProgression = false,
+    this.manualMaxLoad,
+    this.manualMaxPv,
+    this.manualMaxPe,
+    this.manualMaxSan,
+    this.manualMaxPd,
+    this.manualPePerTurnLimit,
+    Map<String, int>? manualItemCategoryLimits,
+    this.currentPd = 0,
     this.currentPv,
     this.currentPe,
     this.currentSan,
@@ -246,7 +274,12 @@ class OrdemCharacterBuild {
        skillOther = skillOther ?? _defaultSkillValues(),
        originGrantedSkills = originGrantedSkills ?? <String>[],
        description = description ?? <String, String>{},
-       customItems = customItems ?? <Map<String, dynamic>>[];
+       customItems = customItems ?? <Map<String, dynamic>>[],
+       customAbilities = customAbilities ?? <Map<String, dynamic>>[],
+       customRituals = customRituals ?? <Map<String, dynamic>>[],
+       ritualChoices = ritualChoices ?? <String, String>{},
+       missionReports = missionReports ?? <Map<String, String>>[],
+       manualItemCategoryLimits = manualItemCategoryLimits ?? <String, int>{};
 
   OrdemProgressionMode progressionMode;
   int level;
@@ -270,7 +303,20 @@ class OrdemCharacterBuild {
   List<String> originGrantedSkills;
   Map<String, String> description;
   List<Map<String, dynamic>> customItems;
+  List<Map<String, dynamic>> customAbilities;
+  List<Map<String, dynamic>> customRituals;
+  Map<String, String> ritualChoices;
+  List<Map<String, String>> missionReports;
   int prestigePoints;
+  bool manualProgression;
+  int? manualMaxLoad;
+  int? manualMaxPv;
+  int? manualMaxPe;
+  int? manualMaxSan;
+  int? manualMaxPd;
+  int? manualPePerTurnLimit;
+  Map<String, int> manualItemCategoryLimits;
+  int currentPd;
   int? currentPv;
   int? currentPe;
   int? currentSan;
@@ -341,7 +387,9 @@ class OrdemCharacterBuild {
     if (rawAttributes is Map) {
       for (final key in attributes.keys) {
         final value = rawAttributes[key];
-        if (value is num) attributes[key] = value.toInt().clamp(0, 5);
+        if (value is num) {
+          attributes[key] = value.toInt().clamp(0, 5).toInt();
+        }
       }
     }
     final rawSkills = json['skillTraining'];
@@ -349,7 +397,9 @@ class OrdemCharacterBuild {
     if (rawSkills is Map) {
       for (final skill in skillTraining.keys) {
         final value = rawSkills[skill];
-        if (value is num) skillTraining[skill] = value.toInt().clamp(0, 15);
+        if (value is num) {
+          skillTraining[skill] = value.toInt().clamp(0, 15).toInt();
+        }
       }
     }
     Map<String, String> skillValuesFromJson(Object? raw) {
@@ -370,6 +420,19 @@ class OrdemCharacterBuild {
         description[entry.key.toString()] = entry.value?.toString() ?? '';
       }
     }
+    final manualItemCategoryLimits = <String, int>{};
+    final rawManualItemCategoryLimits = json['manualItemCategoryLimits'];
+    if (rawManualItemCategoryLimits is Map) {
+      for (final entry in rawManualItemCategoryLimits.entries) {
+        final limit = entry.value;
+        if (limit is num) {
+          manualItemCategoryLimits[entry.key.toString()] = limit
+              .toInt()
+              .clamp(0, 1000)
+              .toInt();
+        }
+      }
+    }
     final rawCustomItems = json['customItems'];
     final customItems = rawCustomItems is List
         ? rawCustomItems
@@ -377,6 +440,35 @@ class OrdemCharacterBuild {
               .map((item) => Map<String, dynamic>.from(item))
               .toList()
         : <Map<String, dynamic>>[];
+    final rawCustomAbilities = json['customAbilities'];
+    final customAbilities = rawCustomAbilities is List
+        ? rawCustomAbilities
+              .whereType<Map>()
+              .map((ability) => Map<String, dynamic>.from(ability))
+              .toList()
+        : <Map<String, dynamic>>[];
+    final rawCustomRituals = json['customRituals'];
+    final customRituals = rawCustomRituals is List
+        ? rawCustomRituals
+              .whereType<Map>()
+              .map((ritual) => Map<String, dynamic>.from(ritual))
+              .toList()
+        : <Map<String, dynamic>>[];
+    final ritualChoices = <String, String>{};
+    if (json['ritualChoices'] is Map) {
+      (json['ritualChoices'] as Map).forEach((key, value) {
+        ritualChoices[key.toString()] = value?.toString() ?? '';
+      });
+    }
+    final rawMissionReports = json['missionReports'];
+    final missionReports = rawMissionReports is List
+        ? rawMissionReports.whereType<Map>().map((report) {
+            return <String, String>{
+              for (final entry in report.entries)
+                entry.key.toString(): entry.value?.toString() ?? '',
+            };
+          }).toList()
+        : <Map<String, String>>[];
 
     List<String> stringList(Object? value) => value is List
         ? value
@@ -392,12 +484,11 @@ class OrdemCharacterBuild {
     final isSurvivor = className == 'Sobrevivente';
     final normalizedNex = isSurvivor
         ? 0
-        : _normalizeNex((json['nex'] as num?)?.toInt() ?? 5);
-    final normalizedLevel = isSurvivor
-        ? ((json['level'] as num?)?.toInt() ?? 1).clamp(1, 5)
-        : mode == OrdemProgressionMode.level
-        ? ((json['level'] as num?)?.toInt() ?? 1).clamp(1, 20)
-        : levelForNex(normalizedNex);
+        : ((json['nex'] as num?)?.toInt() ?? 5).clamp(0, 100).toInt();
+    final normalizedLevel =
+        ((json['level'] as num?)?.toInt() ?? levelForNex(normalizedNex))
+            .clamp(1, isSurvivor ? 5 : 20)
+            .toInt();
     final build = OrdemCharacterBuild(
       progressionMode: isSurvivor ? OrdemProgressionMode.level : mode,
       level: normalizedLevel,
@@ -421,8 +512,40 @@ class OrdemCharacterBuild {
       originGrantedSkills: stringList(json['originGrantedSkills']),
       description: description,
       customItems: customItems,
+      customAbilities: customAbilities,
+      customRituals: customRituals,
+      ritualChoices: ritualChoices,
+      missionReports: missionReports,
       prestigePoints:
-          (json['prestigePoints'] as num?)?.toInt().clamp(0, 1000) ?? 0,
+          (json['prestigePoints'] as num?)?.toInt().clamp(0, 1000).toInt() ?? 0,
+      manualProgression: json['manualProgression'] as bool? ?? false,
+      manualMaxLoad: (json['manualMaxLoad'] as num?)
+          ?.toInt()
+          .clamp(0, 1000)
+          .toInt(),
+      manualMaxPv: (json['manualMaxPv'] as num?)
+          ?.toInt()
+          .clamp(0, 100000)
+          .toInt(),
+      manualMaxPe: (json['manualMaxPe'] as num?)
+          ?.toInt()
+          .clamp(0, 100000)
+          .toInt(),
+      manualMaxSan: (json['manualMaxSan'] as num?)
+          ?.toInt()
+          .clamp(0, 100000)
+          .toInt(),
+      manualMaxPd: (json['manualMaxPd'] as num?)
+          ?.toInt()
+          .clamp(0, 100000)
+          .toInt(),
+      manualPePerTurnLimit: (json['manualPePerTurnLimit'] as num?)
+          ?.toInt()
+          .clamp(0, 100000)
+          .toInt(),
+      manualItemCategoryLimits: manualItemCategoryLimits,
+      currentPd:
+          (json['currentPd'] as num?)?.toInt().clamp(0, 100000).toInt() ?? 0,
       currentPv: (json['currentPv'] as num?)?.toInt(),
       currentPe: (json['currentPe'] as num?)?.toInt(),
       currentSan: (json['currentSan'] as num?)?.toInt(),
@@ -435,10 +558,8 @@ class OrdemCharacterBuild {
     'schemaVersion': 1,
     'rulesSource': 'Ordem Paranormal RPG v1.3',
     'progressionMode': progressionMode.name,
-    'level': progressionMode == OrdemProgressionMode.level
-        ? level
-        : levelForNex(effectiveNex),
-    'nex': effectiveNex,
+    'level': level,
+    'nex': nex,
     'className': className,
     'trailName': trailName,
     'versatilityTrailKey': versatilityTrailKey,
@@ -458,7 +579,22 @@ class OrdemCharacterBuild {
     'originGrantedSkills': List<String>.from(originGrantedSkills),
     'description': Map<String, String>.from(description),
     'customItems': customItems.map(Map<String, dynamic>.from).toList(),
+    'customAbilities': customAbilities.map(Map<String, dynamic>.from).toList(),
+    'customRituals': customRituals.map(Map<String, dynamic>.from).toList(),
+    'ritualChoices': Map<String, String>.from(ritualChoices),
+    'missionReports': missionReports
+        .map((report) => Map<String, String>.from(report))
+        .toList(),
     'prestigePoints': prestigePoints,
+    'manualProgression': manualProgression,
+    'manualMaxLoad': manualMaxLoad,
+    'manualMaxPv': manualMaxPv,
+    'manualMaxPe': manualMaxPe,
+    'manualMaxSan': manualMaxSan,
+    'manualMaxPd': manualMaxPd,
+    'manualPePerTurnLimit': manualPePerTurnLimit,
+    'manualItemCategoryLimits': Map<String, int>.from(manualItemCategoryLimits),
+    'currentPd': currentPd,
     'currentPv': currentPv ?? maxPv,
     'currentPe': currentPe ?? maxPe,
     'currentSan': currentSan ?? maxSan,
@@ -466,28 +602,48 @@ class OrdemCharacterBuild {
 
   String encode() => jsonEncode(toJson());
 
-  int get effectiveNex => className == 'Sobrevivente'
-      ? 0
-      : progressionMode == OrdemProgressionMode.level
-      ? levelToNex(level)
-      : nex;
+  int get effectiveNex {
+    if (className == 'Sobrevivente') return 0;
+    if (!manualProgression && progressionMode == OrdemProgressionMode.level) {
+      return levelToNex(level);
+    }
+    return nex;
+  }
 
   int get advancementCount {
-    if (className == 'Sobrevivente') return (level - 1).clamp(0, 4);
+    if (className == 'Sobrevivente') {
+      return (level - 1).clamp(0, 4).toInt();
+    }
+    if (manualProgression) {
+      if (nex >= 99) return 19;
+      return ((nex - 5) / 5).floor().clamp(0, 19).toInt();
+    }
     if (progressionMode == OrdemProgressionMode.level) return level - 1;
     if (nex >= 99) return 19;
-    return ((nex - 5) / 5).floor().clamp(0, 19);
+    return ((nex - 5) / 5).floor().clamp(0, 19).toInt();
   }
 
   int get maximumRitualCircle => className == 'Sobrevivente'
-      ? trailName == 'Esotérico' && level >= 4
+      ? manualProgression
+            ? 4
+            : trailName == 'Esotérico' && level >= 4
             ? 1
             : 0
+      : manualProgression
+      ? 4
+      : className != 'Ocultista' && ritualCapacity > 0
+      ? effectiveNex >= 45
+            ? 2
+            : 1
       : OrdemParanormalRules.circleAt(effectiveNex);
 
   List<MapEntry<int, String>> get unlockedClassFeatures {
     final features = selectedClassDefinition?.fixedFeatures;
     if (features == null) return const [];
+    if (manualProgression) {
+      return features.entries.toList()
+        ..sort((left, right) => left.key.compareTo(right.key));
+    }
     return features.entries.where((entry) {
       return className == 'Sobrevivente'
           ? entry.key <= level
@@ -496,8 +652,15 @@ class OrdemCharacterBuild {
   }
 
   int get ritualCapacity {
+    if (manualProgression) return 1000;
     if (className == 'Sobrevivente') {
       return trailName == 'Esotérico' && level >= 4 ? 1 : 0;
+    }
+    if (className != 'Ocultista') {
+      final learnRitualChoices = selectedParanormalPowers
+          .where((power) => power == 'Aprender Ritual')
+          .length;
+      return learnRitualChoices.clamp(0, attributes['intelecto'] ?? 1).toInt();
     }
     final graduateBonus =
         className == 'Ocultista' &&
@@ -514,6 +677,7 @@ class OrdemCharacterBuild {
       .firstOrNull;
 
   int get maxPv {
+    if (manualMaxPv != null) return manualMaxPv!;
     final role = selectedClassDefinition;
     if (role == null) return 0;
     final vigor = attributes['vigor'] ?? 1;
@@ -529,6 +693,7 @@ class OrdemCharacterBuild {
   }
 
   int get maxPe {
+    if (manualMaxPe != null) return manualMaxPe!;
     final role = selectedClassDefinition;
     if (role == null) return 0;
     final presence = attributes['presenca'] ?? 1;
@@ -539,19 +704,23 @@ class OrdemCharacterBuild {
   }
 
   int get maxSan {
+    if (manualMaxSan != null) return manualMaxSan!;
     final role = selectedClassDefinition;
     if (role == null) return 0;
     return role.initialSan + advancementCount * role.sanPerAdvance;
   }
 
+  int get maxPd => manualMaxPd ?? 0;
+
   int get perTurnPeLimit =>
-      className == 'Sobrevivente' ? 1 : advancementCount + 1;
+      manualPePerTurnLimit ??
+      (className == 'Sobrevivente' ? 1 : advancementCount + 1);
 
   int get transcenderChoices =>
       selectedPowers.where((power) => power == 'Transcender').length;
 
   bool get versatilityUnlocked =>
-      className != 'Sobrevivente' && effectiveNex >= 50;
+      className != 'Sobrevivente' && (manualProgression || effectiveNex >= 50);
 
   String get versatilitySummary {
     if (!versatilityUnlocked || versatilityTrailKey.isEmpty) return '';
@@ -591,21 +760,47 @@ class OrdemCharacterBuild {
 
   int get maxLoad {
     final strength = attributes['forca'] ?? 1;
-    return strength == 0 ? 2 : 5 * strength;
+    final intellect = attributes['intelecto'] ?? 1;
+    final specialistTrailBonus =
+        className == 'Especialista' &&
+            trailName == 'Técnico' &&
+            effectiveNex >= 10
+        ? intellect
+        : 0;
+    final organizedInventoryBonus =
+        selectedPowers.contains('Inventário Organizado') ? intellect : 0;
+    final hikerBonus = selectedPowers.contains('Mochileiro') ? 5 : 0;
+    final effectiveStrength = strength + specialistTrailBonus;
+    final calculatedLoad =
+        (effectiveStrength == 0 ? 2 : 5 * effectiveStrength) +
+        organizedInventoryBonus +
+        hikerBonus;
+    final itemLoadBonus =
+        (selectedCoreItems.contains('Mochila militar') ? 2 : 0) +
+        customItems.fold<int>(
+          0,
+          (total, item) =>
+              total +
+              ((item['loadBonus'] as num?)?.toInt() ?? 0) *
+                  ((item['quantity'] as num?)?.toInt() ?? 1),
+        );
+    return manualMaxLoad ?? calculatedLoad + itemLoadBonus;
   }
+
+  int get maximumLoadWithOverload => maxLoad * 2;
+
+  bool get isOverloaded => inventorySlotsUsed > maxLoad;
+
+  bool get exceedsMaximumLoad => inventorySlotsUsed > maximumLoadWithOverload;
 
   OrdemPatentDefinition get patent =>
       OrdemParanormalRules.patentAt(prestigePoints);
 
   int itemLimit(String category) {
-    if (className == 'Sobrevivente') {
-      return switch (category) {
-        '0' => 1000,
-        'I' => 1,
-        _ => 0,
-      };
-    }
-    return patent.itemLimits[category] ?? (category == '0' ? 1000 : 0);
+    final manualLimit = manualItemCategoryLimits[category];
+    if (manualLimit != null) return manualLimit;
+    if (category == '0') return 1000;
+    return 10 + perTurnPeLimit + (attributes['presenca'] ?? 1);
   }
 
   int categoryUsage(String category) {
@@ -662,6 +857,7 @@ class OrdemCharacterBuild {
   bool ritualCircleUnlocked(int circle) => circle <= maximumRitualCircle;
 
   bool paranormalPowerIsUnlocked(OrdemParanormalPowerDefinition power) {
+    if (manualProgression) return true;
     if (transcenderChoices == 0 || effectiveNex < power.minimumNex) {
       return false;
     }
@@ -679,8 +875,13 @@ class OrdemCharacterBuild {
   }
 
   bool ritualIsUnlocked(OrdemRitualDefinition ritual) {
+    if (manualProgression) return true;
     if (className == 'Sobrevivente' && ritualCapacity == 0) return false;
-    if (className != 'Sobrevivente' && className != 'Ocultista') return false;
+    if (className != 'Sobrevivente' &&
+        className != 'Ocultista' &&
+        ritualCapacity == 0) {
+      return false;
+    }
     if (!ritualCircleUnlocked(ritual.circle)) return false;
     if (ritual.element != 'Medo') return true;
     const trailByRitual = <String, String>{
@@ -813,6 +1014,49 @@ class OrdemParanormalRules {
     _ => 101,
   };
 
+  /// Poderes gerais do suplemento *Sobrevivendo ao Horror*.
+  /// O livro permite escolhê-los no lugar de poderes de classe.
+  static const generalPowers = <String>[
+    'Artista Marcial',
+    'Combater com Duas Armas',
+    'Saque Rápido',
+    'Tiro Certeiro',
+    'Acrobático',
+    'Ás do Volante',
+    'Atlético',
+    'Atraente',
+    'Dedos Ágeis',
+    'Detector de Mentiras',
+    'Especialista em Emergências',
+    'Estigmado',
+    'Foco em Perícia',
+    'Inventário Organizado',
+    'Informado',
+    'Interrogador',
+    'Mentiroso Nato',
+    'Observador',
+    'Pai de Pet',
+    'Palavras de Devoção',
+    'Parceiro',
+    'Pensamento Tático',
+    'Personalidade Esotérica',
+    'Persuasivo',
+    'Pesquisador Científico',
+    'Proativo',
+    'Provisões de Emergência',
+    'Racionalidade Inflexível',
+    'Rato de Computador',
+    'Resposta Rápida',
+    'Talentoso',
+    'Teimosia Obstinada',
+    'Tenacidade',
+    'Sentidos Aguçados',
+    'Sobrevivencialista',
+    'Sorrateiro',
+    'Vitalidade Reforçada',
+    'Vontade Inabalável',
+  ];
+
   static const classes = <OrdemClassDefinition>[
     OrdemClassDefinition(
       name: 'Combatente',
@@ -825,6 +1069,7 @@ class OrdemParanormalRules {
       beginnerTip: 'Comece com Vigor e Agilidade ou Força. Escolha uma função clara: proteger o grupo ou causar dano.',
       skillRule: 'Escolha Luta ou Pontaria, Fortitude ou Reflexos e mais 1 + Intelecto perícias.',
       classPowers: [
+        ...generalPowers,
         'Armamento Pesado',
         'Artista Marcial',
         'Ataque de Oportunidade',
@@ -844,6 +1089,17 @@ class OrdemParanormalRules {
         'Tiro de Cobertura',
         'Transcender',
         'Treinamento em Perícia',
+        'Apego Angustiado',
+        'Caminho para Força',
+        'Ciente das Cicatrizes',
+        'Correria Desesperada',
+        'Engolir o Choro',
+        'Instinto de Fuga',
+        'Mochileiro',
+        'Paranoia Defensiva',
+        'Sacrificar os Joelhos',
+        'Sem Tempo, Irmão',
+        'Valentão',
       ],
       trails: [
         OrdemTrailDefinition(
@@ -896,6 +1152,27 @@ class OrdemParanormalRules {
           },
           beginnerTip: 'Aumenta resistência e presença na linha de frente.',
         ),
+        OrdemTrailDefinition(
+          name: 'Agente Secreto',
+          abilities: {
+            10: 'Carteirada',
+            40: 'O Sorriso',
+            65: 'Método Investigativo',
+            99: 'Multifacetado',
+          },
+          beginnerTip:
+              'Sobrevivendo ao Horror: contatos, disfarces e investigação.',
+        ),
+        OrdemTrailDefinition(
+          name: 'Caçador',
+          abilities: {
+            10: 'Rastrear o Paranormal',
+            40: 'Estudar Fraquezas',
+            65: 'Atacar das Sombras',
+            99: 'Estudar a Presa',
+          },
+          beginnerTip: 'Sobrevivendo ao Horror: rastrear e estudar criaturas.',
+        ),
       ],
     ),
     OrdemClassDefinition(
@@ -909,6 +1186,7 @@ class OrdemParanormalRules {
       beginnerTip: 'Escolha uma função fora do combate e invista em Intelecto ou Agilidade, conforme suas perícias.',
       skillRule: 'Escolha 7 + Intelecto perícias treinadas; prefira as que apoiam sua função e a investigação.',
       classPowers: [
+        ...generalPowers,
         'Artista Marcial',
         'Balística Avançada',
         'Conhecimento Aplicado',
@@ -925,6 +1203,17 @@ class OrdemParanormalRules {
         'Primeira Impressão',
         'Transcender',
         'Treinamento em Perícia',
+        'Acolher o Terror',
+        'Contatos Oportunos',
+        'Disfarce Sutil',
+        'Esconderijo Desesperado',
+        'Especialista Diletante',
+        'Flashback',
+        'Leitura Fria',
+        'Mãos Firmes',
+        'Plano de Fuga',
+        'Remoer Memórias',
+        'Resistir à Pressão',
       ],
       trails: [
         OrdemTrailDefinition(
@@ -978,6 +1267,37 @@ class OrdemParanormalRules {
           },
           beginnerTip: 'Aproveita equipamento, improvisação e manutenção.',
         ),
+        OrdemTrailDefinition(
+          name: 'Bibliotecário',
+          abilities: {
+            10: 'Conhecimento Prático',
+            40: 'Leitor Contumaz',
+            65: 'Rato de Biblioteca',
+            99: 'A Força do Saber',
+          },
+          beginnerTip: 'Sobrevivendo ao Horror: transforma leitura e conhecimento em recursos.',
+        ),
+        OrdemTrailDefinition(
+          name: 'Perseverante',
+          abilities: {
+            10: 'Soluções Improvisadas',
+            40: 'Fuga Obstinada',
+            65: 'Determinação Inquestionável',
+            99: 'Só Mais um Passo...',
+          },
+          beginnerTip: 'Sobrevivendo ao Horror: persistência e fuga de situações extremas.',
+        ),
+        OrdemTrailDefinition(
+          name: 'Muambeiro',
+          abilities: {
+            10: 'Mascate',
+            40: 'Fabricação Própria',
+            65: 'Laboratório de Campo',
+            99: 'Achado Conveniente',
+          },
+          beginnerTip:
+              'Sobrevivendo ao Horror: fabricação e acesso a equipamento.',
+        ),
       ],
     ),
     OrdemClassDefinition(
@@ -991,6 +1311,7 @@ class OrdemParanormalRules {
       beginnerTip: 'Presença aumenta seus recursos e a DT dos rituais; Intelecto ajuda perícias e escolhas de personagem.',
       skillRule: 'Ocultismo e Vontade são treinadas; escolha mais 3 perícias para completar a formação.',
       classPowers: [
+        ...generalPowers,
         'Camuflar Ocultismo',
         'Criar Selo',
         'Envolto em Mistério',
@@ -1007,6 +1328,15 @@ class OrdemParanormalRules {
         'Tatuagem Ritualística',
         'Transcender',
         'Treinamento em Perícia',
+        'Deixe os Sussurros Guiarem',
+        'Domínio Esotérico',
+        'Estalos Macabros',
+        'Minha Dor me Impulsiona',
+        'Nos Olhos do Monstro',
+        'Olhar Sinistro',
+        'Sentido Premonitório',
+        'Sincronia Paranormal',
+        'Traçado Conjuratório',
       ],
       trails: [
         OrdemTrailDefinition(
@@ -1058,6 +1388,26 @@ class OrdemParanormalRules {
             99: 'Lâmina do Medo',
           },
           beginnerTip: 'Combina conjuração de rituais com ataques de arma.',
+        ),
+        OrdemTrailDefinition(
+          name: 'Exorcista',
+          abilities: {
+            10: 'Revelação do Mal',
+            40: 'Poder da Fé',
+            65: 'Parareligiosidade',
+            99: 'Chagas da Resistência',
+          },
+          beginnerTip: 'Sobrevivendo ao Horror: fé e doutrina aplicadas contra o paranormal.',
+        ),
+        OrdemTrailDefinition(
+          name: 'Possuído',
+          abilities: {
+            10: 'Poder Não Desejado',
+            40: 'As Sombras Dentro de Mim',
+            65: 'Ele Me Ensina',
+            99: 'Tornamo-nos Um',
+          },
+          beginnerTip: 'Sobrevivendo ao Horror: poderes de uma entidade que habita o agente.',
         ),
       ],
     ),
@@ -1526,6 +1876,39 @@ class OrdemParanormalRules {
     'Repórter Investigativo': 'Encontrar a Verdade',
   };
 
+  static const originPowerDescriptions = <String, String>{
+    'Acadêmico': 'Quando faz um teste usando Intelecto, pode gastar 2 PE para receber +5 nesse teste.',
+    'Agente de Saúde': 'Sempre que cura um personagem, adiciona seu Intelecto ao total de PV curados.',
+    'Amnésico': 'Uma vez por sessão, pode fazer um teste de Intelecto (DT 10) para reconhecer pessoas ou lugares familiares. Se passar, recebe 1d4 PE temporários e, a critério do mestre, uma informação útil.',
+    'Artista': 'Uma vez por missão, pode determinar que uma pessoa envolvida em uma cena de interação reconheça sua obra. Recebe +5 em testes de Presença e perícias baseadas em Presença contra essa pessoa.',
+    'Atleta': 'Quando faz um teste de perícia usando Força ou Agilidade (exceto Luta e Pontaria), pode gastar 2 PE para receber +5 no teste.',
+    'Amigo dos Animais': 'Entende intenções de animais e pode usar Adestramento para mudar sua atitude. Seu animal aliado melhora os benefícios em NEX 35% e 70%; perdê-lo tem consequências graves.',
+    'Astronauta': 'Ao sofrer dano de fogo, frio ou mental, pode gastar PE para reduzir o dano em 5; o custo aumenta em 1 PE a cada uso adicional na mesma cena.',
+    'Chef do Outro Lado': 'Obtém ingredientes de criaturas paranormais e pode preparar pratos com efeitos de resistência ou vulnerabilidade. Comer esses pratos causa perda permanente de Sanidade.',
+    'Colegial': 'Escolhe um personagem como melhor amigo; enquanto estiverem próximos e puderem se ver, recebe +2 em todos os testes de perícia.',
+    'Cosplayer': 'Pode fazer testes de disfarce com Artes e recebe +2 em testes de perícia quando usa um cosplay relacionado à tarefa.',
+    'Diplomata': 'Recebe +2 em Diplomacia e pode usar contatos para substituir por Diplomacia um teste de perícia ligado ao conhecimento deles.',
+    'Explorador': 'Pode gastar 2 PE para receber +5 em testes de resistência contra perigos ambientais e condições adversas; descanso ruim conta como normal nos interlúdios.',
+    'Experimento': 'Recebe resistência a dano 2 e +2 em uma perícia originalmente baseada em Força, Agilidade ou Vigor, mas sofre penalidade em Diplomacia.',
+    'Fanático por Criaturas': 'Pode identificar criaturas paranormais com Ocultismo usando imagens, rastros ou outros indícios; ao passar, recebe +2 em testes contra a criatura até o fim da missão.',
+    'Fotógrafo': 'Ao investigar ou procurar pistas através de uma câmera ou fotografias, pode gastar 2 PE para receber +5 no teste.',
+    'Inventor Paranormal': 'Cria um invento de categoria 0 ligado a um ritual de 1º círculo. Ativa-o com Profissão (engenheiro), sem pagar PE; pode trocar o ritual no início de cada missão.',
+    'Jovem Místico': 'Escolhe um número da sorte e pode gastar 1 PE por cena para tentar recebê-lo no d6; ao acertar, ganha +2 em testes de perícia até o fim da cena.',
+    'Legista do Turno da Noite': 'Sofre metade do dano mental de cenas ligadas à rotina de legista e pode gastar 2 PE para receber +5 em Medicina para primeiros socorros ou necropsia.',
+    'Mateiro': 'Desde que veja o céu, sabe os pontos cardeais e não se perde em locais já visitados. Também pode gastar 2 PE para repetir um teste de Sobrevivência e ficar com o melhor resultado.',
+    'Mergulhador': 'Recebe +5 PV, prende a respiração por rodadas iguais ao dobro do Vigor e nada com deslocamento normal quando passa em Atletismo.',
+    'Motorista': 'Não sofre penalidade de ataque em veículo em movimento e pode gastar 2 PE para receber +5 em Pilotagem ou em um teste de resistência enquanto pilota.',
+    'Nerd Entusiasta':
+        'Aumenta em um dado o bônus recebido pela ação de interlúdio ler.',
+    'Profetizado': 'Recebe +2 em Vontade e, quando surge uma referência à própria premonição de morte, recebe +2 PE temporários até o fim da cena.',
+    'Psicólogo': 'Pode usar Profissão (psicólogo) como Diplomacia e, uma vez por rodada, substituir um teste de resistência falho contra dano mental por um teste de Profissão.',
+    'Repórter Investigativo': 'Pode usar Investigação no lugar de Diplomacia para persuadir ou mudar atitudes e gastar 2 PE para receber +5 em Investigação.',
+  };
+
+  static const classFeatureDescriptions = <String, String>{
+    'Empenho': 'Quando faz um teste de perícia, pode gastar 1 PE para receber +2 nesse teste.',
+  };
+
   static const originTrainedSkills = <String, String>{
     'Acadêmico': 'Ciências e Investigação',
     'Agente de Saúde': 'Intuição e Medicina',
@@ -1781,8 +2164,7 @@ class OrdemParanormalRules {
       category: 'I',
       slots: 0,
       kind: 'Operacional',
-      description:
-          'Mochila especial; consulte o mestre para o ajuste de carga.',
+      description: 'Não ocupa espaço e aumenta a capacidade de carga em 2.',
     ),
     OrdemCoreItemDefinition(
       name: 'Óculos de visão térmica',

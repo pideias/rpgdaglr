@@ -51,6 +51,7 @@ class _StandaloneCharacterCreatorScreenState
   final _pageScrollController = ScrollController();
   Map<String, String> _importedExtraFields = {};
   bool _showImportedFields = false;
+  bool _manualOrdemMode = false;
 
   List<Map<String, dynamic>> _characters = [];
   Map<String, dynamic> _dndBuild = <String, dynamic>{};
@@ -276,6 +277,7 @@ class _StandaloneCharacterCreatorScreenState
       return 'Dê um nome ao personagem.';
     }
     if (_system == 'Ordem Paranormal' && _ordemBuild.isEmpty) {
+      if (_manualOrdemMode) return null;
       return 'Monte a ficha guiada de Ordem Paranormal antes de salvar.';
     }
     if (_system == 'D&D 5e' && _dndBuild.isEmpty) {
@@ -378,7 +380,10 @@ class _StandaloneCharacterCreatorScreenState
         characterMaxHp = build.maxHp.clamp(1, 100000);
         hp = build.currentHp.clamp(0, characterMaxHp);
       }
-      if (_system == 'Ordem Paranormal' && _ordemBuild.isNotEmpty) {
+      if (_system == 'Ordem Paranormal' &&
+          _ordemBuild.isNotEmpty &&
+          !_manualOrdemMode) {
+        fields.remove('homedice.ordem.manualMode');
         final build = OrdemCharacterBuild.fromJson(_ordemBuild);
         final savedBuild = build.toJson();
         fields['homedice.ordem.character.v1'] = jsonEncode(savedBuild);
@@ -450,6 +455,116 @@ class _StandaloneCharacterCreatorScreenState
         level = build.level;
         characterMaxHp = build.maxPv < 1 ? maxHp : build.maxPv;
         hp = (build.currentPv ?? characterMaxHp)
+            .clamp(0, characterMaxHp)
+            .toInt();
+      } else if (_system == 'Ordem Paranormal' && _manualOrdemMode) {
+        String text(String key) => _attributeController(key).text.trim();
+        List<String> lines(String key) => text(key)
+            .split('\n')
+            .map((value) => value.trim())
+            .where((value) => value.isNotEmpty)
+            .toList();
+        final attributes = <String, int>{
+          'forca': int.tryParse(text('Força')) ?? 1,
+          'agilidade': int.tryParse(text('Agilidade')) ?? 1,
+          'intelecto': int.tryParse(text('Intelecto')) ?? 1,
+          'presenca': int.tryParse(text('Presença')) ?? 1,
+          'vigor': int.tryParse(text('Vigor')) ?? 1,
+        };
+        final manualClass = text('Classe');
+        final manualTrail = text('Trilha');
+        final manualOrigin = text('Origem');
+        final manualLevel = int.tryParse(_levelController.text) ?? 1;
+        final manualNex = int.tryParse(text('NEX')) ?? 5;
+        final manualMaxPv = int.tryParse(_maxHpController.text) ?? maxHp;
+        final manualMaxPe = int.tryParse(text('PE máximo')) ?? 0;
+        final manualMaxSan = int.tryParse(text('SAN máxima')) ?? 0;
+        final manualBuild = OrdemCharacterBuild(
+          className: manualClass,
+          trailName: manualTrail,
+          origin: manualOrigin,
+          level: manualLevel,
+          nex: manualNex,
+          manualProgression: true,
+          attributes: attributes,
+          selectedPowers: [
+            ...lines('Poderes gerais'),
+            ...lines('Poderes de classe'),
+          ],
+          customAbilities: lines('Descrições de habilidades e poderes')
+              .map((line) {
+                final parts = line.split('::');
+                return <String, dynamic>{
+                  'name': parts.first.trim(),
+                  'description': parts.skip(1).join('::').trim(),
+                };
+              })
+              .where((ability) => (ability['name'] as String).isNotEmpty)
+              .toList(),
+          selectedParanormalPowers: lines('Poderes paranormais'),
+          selectedRituals: lines('Rituais'),
+          customRituals: lines('Rituais')
+              .map((name) => <String, dynamic>{
+                    'name': name,
+                    'element': '',
+                    'circle': 1,
+                    'description': '',
+                  })
+              .toList(),
+          manualMaxPv: manualMaxPv,
+          currentPv: int.tryParse(_hpController.text) ?? manualMaxPv,
+          manualMaxPe: manualMaxPe,
+          currentPe: int.tryParse(text('PE atual')) ?? manualMaxPe,
+          manualMaxSan: manualMaxSan,
+          currentSan: int.tryParse(text('SAN atual')) ?? manualMaxSan,
+          manualMaxPd: int.tryParse(text('PD máximo')),
+          currentPd: int.tryParse(text('PD atual')) ?? 0,
+          description: {
+            'originPower': text('Poderes de origem'),
+            'classAbilities': text('Habilidades de classe'),
+            'trailAbilities': text('Habilidades de trilha'),
+          },
+        );
+        for (final key in const [
+          'Classe',
+          'Trilha',
+          'Origem',
+          'NEX',
+          'PE atual',
+          'PE máximo',
+          'SAN atual',
+          'SAN máxima',
+          'PD atual',
+          'PD máximo',
+          'Poderes de origem',
+          'Poderes gerais',
+          'Habilidades de classe',
+          'Poderes de classe',
+          'Habilidades de trilha',
+          'Descrições de habilidades e poderes',
+          'Poderes paranormais',
+          'Rituais',
+          'Perícias',
+          'Itens',
+          'Força',
+          'Agilidade',
+          'Intelecto',
+          'Presença',
+          'Vigor',
+        ]) {
+          fields[key] = text(key);
+        }
+        fields['homedice.ordem.character.v1'] =
+            jsonEncode(manualBuild.toJson());
+        fields['homedice.ordem.manualMode'] = 'true';
+        className = [
+          manualClass,
+          if (manualTrail.isNotEmpty) manualTrail,
+          if (manualOrigin.isNotEmpty) manualOrigin,
+        ].where((value) => value.isNotEmpty).join(' · ');
+        level = manualLevel.clamp(1, 100).toInt();
+        characterMaxHp = manualMaxPv.clamp(1, 100000).toInt();
+        hp = (int.tryParse(_hpController.text) ?? characterMaxHp)
             .clamp(0, characterMaxHp)
             .toInt();
       }
@@ -537,7 +652,8 @@ class _StandaloneCharacterCreatorScreenState
     _importedExtraFields = {};
     _showImportedFields = false;
     _dndBuild = <String, dynamic>{};
-    _ordemBuild = <String, dynamic>{};
+      _ordemBuild = <String, dynamic>{};
+      _manualOrdemMode = false;
     for (final controller in _attributeControllers.values) {
       controller.clear();
     }
@@ -625,6 +741,7 @@ class _StandaloneCharacterCreatorScreenState
       _showImportedFields = extraFields.length <= 30 && extraFields.isNotEmpty;
       _dndBuild = dndBuild;
       _ordemBuild = ordemBuild;
+      _manualOrdemMode = fields['homedice.ordem.manualMode']?.toString() == 'true';
       _tokenImage = tokenImage;
       _editingClientId =
           character['clientId']?.toString() ?? character['id']?.toString();
@@ -2156,7 +2273,9 @@ class _StandaloneCharacterCreatorScreenState
         ? null
         : OrdemCharacterBuild.fromJson(_ordemBuild);
     final heading = build == null
-        ? 'Sua ficha guiada ainda está vazia.'
+        ? _manualOrdemMode
+              ? 'Ficha manual'
+              : 'Sua ficha guiada ainda está vazia.'
         : [
             build.className,
             if (build.trailName.isNotEmpty) build.trailName,
@@ -2179,10 +2298,78 @@ class _StandaloneCharacterCreatorScreenState
         children: [
           _sectionTitle(
             'Ficha de Ordem Paranormal',
-            'A progressão libera opções e preenche os valores calculados.',
+            'Escolha entre montagem guiada e preenchimento manual.',
             Icons.auto_awesome_outlined,
           ),
           const SizedBox(height: 12),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(
+                value: false,
+                label: Text('Montagem guiada'),
+                icon: Icon(Icons.auto_awesome_outlined),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                label: Text('Preenchimento manual'),
+                icon: Icon(Icons.edit_note_outlined),
+              ),
+            ],
+            selected: {_manualOrdemMode},
+            onSelectionChanged: (selection) {
+              final manual = selection.first;
+              setState(() {
+                _manualOrdemMode = manual;
+                if (manual && build != null) {
+                  _attributeController('Classe').text = build.className;
+                  _attributeController('Trilha').text = build.trailName;
+                  _attributeController('Origem').text = build.origin;
+                  _attributeController('NEX').text = '${build.effectiveNex}';
+                  _attributeController('PE atual').text =
+                      '${build.currentPe ?? build.maxPe}';
+                  _attributeController('PE máximo').text = '${build.maxPe}';
+                  _attributeController('SAN atual').text =
+                      '${build.currentSan ?? build.maxSan}';
+                  _attributeController('SAN máxima').text = '${build.maxSan}';
+                  _attributeController('PD atual').text = '${build.currentPd}';
+                  _attributeController('PD máximo').text = '${build.maxPd}';
+                  _attributeController('Poderes gerais').text = build.selectedPowers
+                      .where(OrdemParanormalRules.generalPowers.contains)
+                      .join('\n');
+                  _attributeController('Poderes de classe').text = build.selectedPowers
+                      .where((power) => !OrdemParanormalRules.generalPowers.contains(power))
+                      .join('\n');
+                  _attributeController('Poderes paranormais').text =
+                      build.selectedParanormalPowers.join('\n');
+                  _attributeController(
+                    'Descrições de habilidades e poderes',
+                  ).text = build.customAbilities
+                      .map(
+                        (ability) =>
+                            '${ability['name'] ?? ''} :: ${ability['description'] ?? ''}',
+                      )
+                      .join('\n');
+                  _attributeController('Rituais').text =
+                      build.selectedRituals.join('\n');
+                  _attributeController('Força').text =
+                      '${build.attributes['forca'] ?? 1}';
+                  _attributeController('Agilidade').text =
+                      '${build.attributes['agilidade'] ?? 1}';
+                  _attributeController('Intelecto').text =
+                      '${build.attributes['intelecto'] ?? 1}';
+                  _attributeController('Presença').text =
+                      '${build.attributes['presenca'] ?? 1}';
+                  _attributeController('Vigor').text =
+                      '${build.attributes['vigor'] ?? 1}';
+                  _levelController.text = '${build.level}';
+                  _hpController.text = '${build.currentPv ?? build.maxPv}';
+                  _maxHpController.text = '${build.maxPv}';
+                }
+              });
+            },
+          ),
+          const SizedBox(height: 10),
+          if (_manualOrdemMode) _manualOrdemFields(),
           Text(
             heading,
             style: const TextStyle(
@@ -2251,27 +2438,28 @@ class _StandaloneCharacterCreatorScreenState
             ),
           ],
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const ValueKey('edit-ordem-character-build'),
-              onPressed: _openOrdemBuilder,
-              icon: const Icon(Icons.edit_outlined),
-              label: Text(
-                build == null
-                    ? 'Montar ficha guiada'
-                    : 'Editar ficha e escolhas',
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: _pageAccent,
-                foregroundColor: const Color(0xFF061018),
+          if (!_manualOrdemMode)
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const ValueKey('edit-ordem-character-build'),
+                onPressed: _openOrdemBuilder,
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(
+                  build == null
+                      ? 'Montar ficha guiada'
+                      : 'Editar ficha e escolhas',
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _pageAccent,
+                  foregroundColor: const Color(0xFF061018),
+                ),
               ),
             ),
-          ),
           if (build != null) ...[
             const SizedBox(height: 9),
             const Text(
-              'Catálogo desta etapa: livro-base v1.3. As opções de suplementos serão incorporadas separadamente e identificadas por fonte.',
+              'Modo guiado e modo manual podem ser usados conforme a preferência do jogador.',
               style: TextStyle(
                 color: Colors.white38,
                 fontSize: 10,
@@ -2317,6 +2505,124 @@ class _StandaloneCharacterCreatorScreenState
           ],
         ],
       ),
+    );
+  }
+
+  Widget _manualOrdemFields() {
+    Widget field(String key, {int lines = 1, String? hint}) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        controller: _attributeController(key),
+        minLines: lines,
+        maxLines: lines == 1 ? 1 : 5,
+        keyboardType: lines == 1 ? null : TextInputType.multiline,
+        decoration: InputDecoration(
+          labelText: key,
+          hintText: hint,
+          border: const OutlineInputBorder(),
+          alignLabelWithHint: lines > 1,
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Preencha sem cálculos obrigatórios. As listas aceitam um item por linha.',
+          style: TextStyle(color: Colors.white60, fontSize: 10),
+        ),
+        const SizedBox(height: 8),
+        field('Classe'),
+        field('Trilha'),
+        field('Origem'),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _levelController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Nível',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: field('NEX')),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _hpController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'PV atual',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _maxHpController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'PV máximo',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: field('PE atual')),
+            const SizedBox(width: 8),
+            Expanded(child: field('PE máximo')),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(child: field('SAN atual')),
+            const SizedBox(width: 8),
+            Expanded(child: field('SAN máxima')),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(child: field('PD atual')),
+            const SizedBox(width: 8),
+            Expanded(child: field('PD máximo')),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final attribute in const [
+          'Força',
+          'Agilidade',
+          'Intelecto',
+          'Presença',
+          'Vigor',
+        ])
+          field(attribute),
+        field('Perícias', lines: 3, hint: 'Perícia e bônus, uma por linha'),
+        field('Poderes de origem', lines: 3),
+        field('Poderes gerais', lines: 3),
+        field('Habilidades de classe', lines: 3),
+        field('Poderes de classe', lines: 3),
+        field('Habilidades de trilha', lines: 3),
+        field(
+          'Descrições de habilidades e poderes',
+          lines: 3,
+          hint: 'Uma por linha: Nome :: descrição',
+        ),
+        field('Poderes paranormais', lines: 3),
+        field('Rituais', lines: 3),
+        field('Itens', lines: 3),
+      ],
     );
   }
 

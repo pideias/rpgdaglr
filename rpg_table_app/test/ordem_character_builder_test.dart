@@ -241,7 +241,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('versatility-choice-')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('versatility-choice-')));
+    final versatilityChoice = find.byKey(const ValueKey('versatility-choice-'));
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await tester.dragFrom(const Offset(1400, 1050), const Offset(0, -650));
+      await tester.pumpAndSettle();
+      if (tester.getTopLeft(versatilityChoice).dy < 1150) break;
+    }
+    await tester.tap(versatilityChoice);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ocultista · Conduíte — Ampliar Ritual'));
     await tester.pumpAndSettle();
