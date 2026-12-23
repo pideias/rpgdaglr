@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rpg_table_app/legacy_character_builds.dart';
 import 'package:rpg_table_app/sheet_import.dart';
 
 void main() {
@@ -66,6 +69,171 @@ void main() {
       expect(result.system, 'D&D 5e');
       expect(result.tokenImage, 'iVBORw0KGgo=');
       expect(result.fields, isEmpty);
+    });
+
+    test('importa wrapper de conta HomeDice e mantém o build estruturado do Marcos', () {
+      final buildJson = '''
+          {
+            "className": "Combatente/conjurador",
+            "nex": 10,
+            "level": 1,
+            "currentPv": 26,
+            "currentPe": 12,
+            "currentSan": 18,
+            "attributes": {
+              "forca": 1,
+              "agilidade": 2,
+              "intelecto": 3,
+              "presenca": 2,
+              "vigor": 1
+            },
+            "selectedPowers": ["Empenho", "Rato de Computador"],
+            "customAbilities": [
+              {
+                "name": "Atraído pelo Outro Lado",
+                "description": "Habilidade personalizada do Marcos."
+              }
+            ]
+          }
+        ''';
+      final imported = SheetImporter.parse('''
+          {
+            "name": "marcos (25)",
+            "player": "kaio",
+            "className": "Combatente/conjurador",
+            "level": 1,
+            "hp": 26,
+            "maxHp": 26,
+            "system": "Ordem Paranormal",
+            "sheetFields": {
+              "homedice.ordem.character.v1": ${jsonEncode(buildJson)},
+              "Sanidade": "18/18",
+              "PE": "12/12"
+            }
+          }
+        ''');
+
+      expect(imported.name, 'marcos (25)');
+      expect(imported.system, 'Ordem Paranormal');
+      final build = readOrdemBuildMap(
+        Map<String, dynamic>.from(imported.fields),
+        force: true,
+        fallbackClassName: imported.className,
+        fallbackLevel: imported.level,
+        fallbackHp: imported.hp,
+      );
+
+      expect(build, isNotNull);
+      expect(build!['currentPv'], 26);
+      expect(build['currentPe'], 12);
+      expect(build['currentSan'], 18);
+      expect(build['selectedPowers'], contains('Empenho'));
+      expect(build['selectedPowers'], contains('Rato de Computador'));
+      expect(
+        (build['customAbilities'] as List).single['name'],
+        'Atraído pelo Outro Lado',
+      );
+    });
+
+    test('importa poderes em lista JSON no formato legado do Marcos', () {
+      final imported = SheetImporter.parse('''
+        {
+          "name": "marcos (25)",
+          "system": "Ordem Paranormal",
+          "className": "Combatente/conjurador",
+          "nex": "10%",
+          "powers": [
+            {
+              "name": "0% Poder de Origem: Motor de Busca",
+              "description": "Descrição do poder de origem."
+            },
+            {
+              "name": "Estágio 1: Empenho",
+              "description": "Descrição do poder."
+            },
+            {
+              "name": "Poder Paranormal: Encarar a Morte",
+              "description": "Descrição paranormal."
+            }
+          ]
+        }
+      ''');
+      final build = readOrdemBuildMap(
+        Map<String, dynamic>.from(imported.fields),
+        force: true,
+        fallbackClassName: imported.className,
+        fallbackLevel: imported.level,
+        fallbackHp: imported.hp,
+      );
+
+      expect(build, isNotNull);
+      expect(build!['description']['originPower'], 'Motor de Busca');
+      expect(build['selectedPowers'], contains('Empenho'));
+      expect(build['selectedParanormalPowers'], contains('Encarar a Morte'));
+    });
+
+    test('converte a forma plana do export real do Marcos para ficha rica', () {
+      final imported = SheetImporter.parse('''
+        {
+          "name": "marcos (25)",
+          "player": "kaio",
+          "className": "Combatente/conjurador",
+          "statsClass": "Especialista",
+          "level": 1,
+          "hp": 26,
+          "maxHp": 26,
+          "cris.source": "C.R.I.S.",
+          "cris.agentId": "fixture-marcos",
+          "nex": "10%",
+          "currentPv": "26",
+          "currentPe": "12",
+          "maxPe": "12",
+          "currentSan": "18",
+          "maxSan": "18",
+          "attributes.str": "1",
+          "attributes.dex": "2",
+          "attributes.int": "3",
+          "attributes.pre": "2",
+          "attributes.con": "1",
+          "powers[0].name": "0% Poder de Origem: Motor de Busca",
+          "powers[0].description": "Descrição da origem.",
+          "powers[1].name": "Estágio 1: Empenho",
+          "powers[1].description": "Descrição do poder.",
+          "powers[2].name": "Estágio 5: Rato de Computador",
+          "powers[2].description": "Descrição de Tecnologia.",
+          "powers[3].name": "Poder Paranormal: Encarar a Morte",
+          "powers[3].description": "Descrição paranormal.",
+          "powers[4].name": "NEX 10% ATRAIDO PELO OUTRO LADO",
+          "powers[4].description": "Descrição personalizada."
+        }
+      ''');
+      final build = readOrdemBuildMap(
+        Map<String, dynamic>.from(imported.fields),
+        force: true,
+        fallbackClassName: imported.className,
+        fallbackLevel: imported.level,
+        fallbackHp: imported.hp,
+      );
+
+      expect(imported.system, 'Ordem Paranormal');
+      expect(
+        imported.fields['powers[0].name'],
+        '0% Poder de Origem: Motor de Busca',
+      );
+      expect(build, isNotNull);
+      expect(build!['className'], 'Especialista');
+      expect(build['nex'], 10);
+      expect(build['currentPv'], 26);
+      expect(build['currentPe'], 12);
+      expect(build['currentSan'], 18);
+      expect(build['description']['originPower'], 'Motor de Busca');
+      expect(build['selectedPowers'], contains('Empenho'));
+      expect(build['selectedPowers'], contains('Rato de Computador'));
+      expect(build['selectedParanormalPowers'], contains('Encarar a Morte'));
+      expect(
+        build['description']['classAbilities'],
+        contains('ATRAIDO PELO OUTRO LADO'),
+      );
     });
 
     test('importa XML genérico e conserva atributos desconhecidos', () {

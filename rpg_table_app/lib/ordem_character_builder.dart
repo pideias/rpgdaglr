@@ -1928,6 +1928,56 @@ class _OrdemCharacterBuilderScreenState
     });
   }
 
+  Future<void> _editRitualPeCost(String name, int baseCost) async {
+    final controller = TextEditingController(
+      text: '${_build.ritualPeCost(name, baseCost)}',
+    );
+    final value = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _panelColor,
+        title: Text('Custo de PE · $name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Custo total ao conjurar (PE)',
+            helperText: 'Valor manual nesta ficha; não altera o catálogo.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, baseCost),
+            child: const Text('Restaurar padrão'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = int.tryParse(controller.text.trim());
+              if (parsed != null && parsed >= 0) {
+                Navigator.pop(dialogContext, parsed);
+              }
+            },
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+    _update(() {
+      if (value == baseCost) {
+        _build.ritualPeCostOverrides.remove(name);
+      } else {
+        _build.ritualPeCostOverrides[name] = value;
+      }
+    });
+  }
+
   Widget _originPowerPanel() {
     final power =
         OrdemParanormalRules.originPowers[_build.origin] ??
@@ -2032,14 +2082,22 @@ class _OrdemCharacterBuilderScreenState
     if (mounted) setState(() => _savedAbilityLibrary = next);
   }
 
-  Future<void> _addCustomAbility() async {
-    final name = TextEditingController();
-    final description = TextEditingController();
+  Future<void> _editCustomAbility([Map<String, dynamic>? existing]) async {
+    final name = TextEditingController(
+      text: existing?['name']?.toString() ?? '',
+    );
+    final description = TextEditingController(
+      text: existing?['description']?.toString() ?? '',
+    );
     final ability = await showDialog<Map<String, String>>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: _panelColor,
-        title: const Text('Adicionar habilidade manualmente'),
+        title: Text(
+          existing == null
+              ? 'Adicionar habilidade manualmente'
+              : 'Editar habilidade manual',
+        ),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -2084,7 +2142,26 @@ class _OrdemCharacterBuilderScreenState
       ),
     );
     if (ability == null || !mounted) return;
-    _update(() => _build.customAbilities.add(ability));
+    _update(() {
+      if (existing == null) {
+        _build.customAbilities.add(ability);
+      } else {
+        final index = _build.customAbilities.indexOf(existing);
+        if (index >= 0) {
+          final oldName = existing['name']?.toString() ?? '';
+          _build.customAbilities[index] = {...existing, ...ability};
+          if (oldName != ability['name']) {
+            final oldOverride = _build.description.remove(
+              'userManualAbilityDescription:$oldName',
+            );
+            if (oldOverride != null) {
+              _build.description['userManualAbilityDescription:${ability['name']}'] =
+                  oldOverride;
+            }
+          }
+        }
+      }
+    });
     await _saveAbilityToLibrary(ability);
   }
 
@@ -2126,17 +2203,35 @@ class _OrdemCharacterBuilderScreenState
                 style: const TextStyle(color: Colors.white60, fontSize: 10),
               ),
               trailing: IconButton(
-                tooltip: 'Adicionar à ficha',
-                onPressed: () => _update(() {
-                  if (!_build.customAbilities.any(
-                    (item) => item['name'] == saved['name'],
-                  )) {
-                    _build.customAbilities.add(
-                      Map<String, dynamic>.from(saved),
-                    );
-                  }
-                }),
-                icon: const Icon(Icons.add_circle_outline),
+                tooltip:
+                    _build.customAbilities.any(
+                      (item) =>
+                          item['name']?.toString().toLowerCase() ==
+                          saved['name']!.toLowerCase(),
+                    )
+                    ? 'Já está nesta ficha'
+                    : 'Adicionar à ficha',
+                onPressed:
+                    _build.customAbilities.any(
+                      (item) =>
+                          item['name']?.toString().toLowerCase() ==
+                          saved['name']!.toLowerCase(),
+                    )
+                    ? null
+                    : () => _update(() {
+                        _build.customAbilities.add(
+                          Map<String, dynamic>.from(saved),
+                        );
+                      }),
+                icon: Icon(
+                  _build.customAbilities.any(
+                        (item) =>
+                            item['name']?.toString().toLowerCase() ==
+                            saved['name']!.toLowerCase(),
+                      )
+                      ? Icons.check_circle
+                      : Icons.add_circle_outline,
+                ),
               ),
             ),
           for (final ability in _build.customAbilities)
@@ -2160,6 +2255,11 @@ class _OrdemCharacterBuilderScreenState
                   trailing: Wrap(
                     spacing: 0,
                     children: [
+                      IconButton(
+                        tooltip: 'Editar habilidade',
+                        onPressed: () => _editCustomAbility(ability),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                      ),
                       IconButton(
                         tooltip: 'Editar texto da habilidade',
                         onPressed: () => _editDescriptionOverride(
@@ -2185,7 +2285,7 @@ class _OrdemCharacterBuilderScreenState
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
               key: const ValueKey('add-custom-ordem-ability'),
-              onPressed: _addCustomAbility,
+              onPressed: _editCustomAbility,
               icon: const Icon(Icons.add, size: 16),
               label: const Text('Adicionar habilidade'),
             ),
@@ -2219,7 +2319,7 @@ class _OrdemCharacterBuilderScreenState
           initialValue: currentKey,
           decoration: const InputDecoration(
             labelText: 'Versatilidade · NEX 50%',
-            helperText: 'Use como poder da classe ou escolha outra trilha.',
+            helperText: 'Use um poder da classe ou o primeiro poder de outra trilha (inclusive da sua classe).',
             isDense: true,
             border: OutlineInputBorder(),
           ),
@@ -2397,8 +2497,11 @@ class _OrdemCharacterBuilderScreenState
     final options =
         <({String key, String className, String trailName, String ability})>[];
     for (final role in OrdemParanormalRules.classes) {
-      if (role.name == _build.className || role.isSurvivor) continue;
+      if (role.isSurvivor) continue;
       for (final trail in role.trails) {
+        if (role.name == _build.className && trail.name == _build.trailName) {
+          continue;
+        }
         final abilities = trail.abilities.entries.toList()
           ..sort((a, b) => a.key.compareTo(b.key));
         if (abilities.isEmpty) continue;
@@ -3428,6 +3531,7 @@ class _OrdemCharacterBuilderScreenState
   );
 
   Widget _ritualTile(OrdemRitualDefinition ritual) {
+    final effectivePeCost = _build.ritualPeCost(ritual.name, ritual.basePeCost);
     final selected = _build.selectedRituals.contains(ritual.name);
     final unlocked = _build.ritualIsUnlocked(ritual);
     final selectedOverCapacity =
@@ -3479,8 +3583,8 @@ class _OrdemCharacterBuilderScreenState
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
           ),
           subtitle: Text(
-            '${selected ? 'SELECIONADO · toque no botão para remover · ' : ''}'
-            '${ritual.element} · ${ritual.circle}º círculo · ${ritual.basePeCost} PE · ${ritual.range.isEmpty ? 'área variável' : ritual.range}',
+            '${selected ? 'SELECIONADO · use o botão para remover · ' : ''}'
+            '${ritual.element} · ${ritual.circle}º círculo · $effectivePeCost PE · ${ritual.range.isEmpty ? 'área variável' : ritual.range}',
             style: const TextStyle(color: Colors.white60, fontSize: 10),
           ),
           trailing: IconButton(
@@ -3614,7 +3718,13 @@ class _OrdemCharacterBuilderScreenState
               spacing: 6,
               runSpacing: 5,
               children: [
-                _detailChip('Custo base', '${ritual.basePeCost} PE'),
+                _detailChip('Custo', '$effectivePeCost PE'),
+                ActionChip(
+                  avatar: const Icon(Icons.edit_outlined, size: 14),
+                  label: const Text('Editar custo'),
+                  onPressed: () =>
+                      _editRitualPeCost(ritual.name, ritual.basePeCost),
+                ),
                 _detailChip('Execução', ritual.execution),
                 _detailChip('Alcance', ritual.range),
                 _detailChip('Alvo', ritual.target),
@@ -3694,25 +3804,47 @@ class _OrdemCharacterBuilderScreenState
     );
   }
 
-  Future<void> _addCustomItem() async {
-    final name = TextEditingController();
-    final quantity = TextEditingController(text: '1');
-    final slots = TextEditingController(text: '1');
-    final loadBonus = TextEditingController(text: '0');
-    final description = TextEditingController();
-    final defenseBonus = TextEditingController(text: '0');
-    final damage = TextEditingController();
-    final critical = TextEditingController();
-    final range = TextEditingController();
-    final attackTest = TextEditingController();
-    String category = '0';
-    String kind = 'Equipamento';
+  Future<void> _editCustomItem([Map<String, dynamic>? existing]) async {
+    final name = TextEditingController(
+      text: existing?['name']?.toString() ?? '',
+    );
+    final quantity = TextEditingController(
+      text: '${existing?['quantity'] ?? 1}',
+    );
+    final slots = TextEditingController(text: '${existing?['slots'] ?? 1}');
+    final loadBonus = TextEditingController(
+      text: '${existing?['loadBonus'] ?? 0}',
+    );
+    final description = TextEditingController(
+      text: existing?['description']?.toString() ?? '',
+    );
+    final defenseBonus = TextEditingController(
+      text: '${existing?['defenseBonus'] ?? 0}',
+    );
+    final damage = TextEditingController(
+      text: existing?['damage']?.toString() ?? '',
+    );
+    final critical = TextEditingController(
+      text: existing?['critical']?.toString() ?? '',
+    );
+    final range = TextEditingController(
+      text: existing?['range']?.toString() ?? '',
+    );
+    final attackTest = TextEditingController(
+      text: existing?['attackTest']?.toString() ?? '',
+    );
+    String category = existing?['category']?.toString() ?? '0';
+    String kind = existing?['kind']?.toString() ?? 'Equipamento';
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: _panelColor,
-          title: const Text('Adicionar item personalizado'),
+          title: Text(
+            existing == null
+                ? 'Adicionar item personalizado'
+                : 'Editar item personalizado',
+          ),
           content: SizedBox(
             width: 440,
             child: SingleChildScrollView(
@@ -3888,7 +4020,9 @@ class _OrdemCharacterBuilderScreenState
                 final itemSlots = int.tryParse(slots.text) ?? -1;
                 if (itemName.isEmpty || amount < 1 || itemSlots < 0) return;
                 Navigator.pop(dialogContext, {
-                  'id': DateTime.now().microsecondsSinceEpoch.toString(),
+                  'id':
+                      existing?['id']?.toString() ??
+                      DateTime.now().microsecondsSinceEpoch.toString(),
                   'name': itemName,
                   'kind': kind,
                   'category': category,
@@ -3904,7 +4038,7 @@ class _OrdemCharacterBuilderScreenState
                 });
               },
               icon: const Icon(Icons.add),
-              label: const Text('Adicionar'),
+              label: Text(existing == null ? 'Adicionar' : 'Salvar alterações'),
             ),
           ],
         ),
@@ -3916,13 +4050,25 @@ class _OrdemCharacterBuilderScreenState
     final itemCategory = result['category'].toString();
     final amount = result['quantity'] as int;
     final allowed = _build.itemLimit(itemCategory);
-    if (_build.categoryUsage(itemCategory) + amount > allowed) {
+    final previousCategory = existing?['category']?.toString();
+    final wasCounted = previousCategory == itemCategory;
+    final adjustedUsage =
+        _build.categoryUsage(itemCategory) -
+        (wasCounted ? (existing?['quantity'] as num?)?.toInt() ?? 0 : 0);
+    if (adjustedUsage + amount > allowed) {
       _showMessage(
         '$_itemLimitLabel não libera essa quantidade da categoria $itemCategory.',
       );
       return;
     }
-    _update(() => _build.customItems.add(result));
+    _update(() {
+      if (existing == null) {
+        _build.customItems.add(result);
+      } else {
+        final index = _build.customItems.indexOf(existing);
+        if (index >= 0) _build.customItems[index] = result;
+      }
+    });
   }
 
   Widget _coreItemsPicker() {
@@ -4037,7 +4183,7 @@ class _OrdemCharacterBuilderScreenState
           : 'Patente e inventário',
       subtitle: _build.className == 'Sobrevivente'
           ? 'Categorias 0 são livres; demais limites seguem o valor manual ou 10 + limite de PE por turno + Presença.'
-          : 'Limite por categoria: 10 + limite de PE por turno + Presença. Patente e PP permanecem editáveis separadamente.',
+          : 'Limites por categoria seguem a patente calculada pelos PP. Você pode definir um override manual.',
       icon: Icons.gavel_outlined,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4099,9 +4245,9 @@ class _OrdemCharacterBuilderScreenState
               'Carga extra: ultrapassar a carga máxima causa sobrecarga; o '
               'limite absoluto é o dobro. Acima dele, a ficha marca excesso '
               'de carga. '
-              'Limite por categoria = 10 + limite de PE por turno + Presença. '
-              'Categoria 0 fica livre. O valor calculado aparece aqui e pode '
-              'ser substituído separadamente para cada categoria.',
+              'Agentes: limites vêm da patente/PP; categoria 0 é livre. '
+              'Sobreviventes usam o limite indicado pelo modo deles. O valor '
+              'calculado pode ser substituído separadamente por categoria.',
               style: TextStyle(
                 color: Colors.white60,
                 fontSize: 10,
@@ -4133,7 +4279,7 @@ class _OrdemCharacterBuilderScreenState
               ),
               OutlinedButton.icon(
                 key: const ValueKey('add-custom-ordem-item'),
-                onPressed: _addCustomItem,
+                onPressed: _editCustomItem,
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Adicionar item'),
               ),
@@ -4167,11 +4313,20 @@ class _OrdemCharacterBuilderScreenState
                         fontSize: 9,
                       ),
                     ),
-                    trailing: IconButton(
-                      tooltip: 'Remover item',
-                      onPressed: () =>
-                          _update(() => _build.customItems.remove(item)),
-                      icon: const Icon(Icons.delete_outline, size: 18),
+                    trailing: Wrap(
+                      children: [
+                        IconButton(
+                          tooltip: 'Editar item',
+                          onPressed: () => _editCustomItem(item),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                        ),
+                        IconButton(
+                          tooltip: 'Remover item',
+                          onPressed: () =>
+                              _update(() => _build.customItems.remove(item)),
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -4321,9 +4476,9 @@ class _OrdemCharacterBuilderScreenState
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
             labelText: 'Quantidade máxima',
-            helperText:
-                'Regra-base: 10 + limite de PE por turno + Presença = '
-                '${10 + _build.perTurnPeLimit + (_build.attributes['presenca'] ?? 1)}.',
+            helperText: _build.className == 'Sobrevivente'
+                ? 'Padrão atual: ${_build.itemLimit(category)}.'
+                : 'Padrão de ${_build.patent.name} (${_build.prestigePoints} PP): ${_build.itemLimit(category)}.',
           ),
         ),
         actions: [

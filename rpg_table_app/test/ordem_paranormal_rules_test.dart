@@ -32,6 +32,36 @@ void main() {
   });
 
   group('progressão Ordem Paranormal', () {
+    test(
+      'preserva override manual de custo de ritual e limite por patente',
+      () {
+        final build = OrdemCharacterBuild.fromJson({
+          'className': 'Combatente',
+          'nex': 10,
+          'prestigePoints': 0,
+          'ritualPeCostOverrides': {'Ritual teste': 2},
+        });
+
+        expect(build.ritualPeCost('Ritual teste', 1), 2);
+        expect(build.ritualPeCost('Outro ritual', 1), 1);
+        expect(build.itemLimit('I'), 2);
+        expect(build.itemLimit('II'), 0);
+
+        final restored = OrdemCharacterBuild.fromJson(build.toJson());
+        expect(restored.ritualPeCost('Ritual teste', 1), 2);
+      },
+    );
+
+    test('texto de ataque não sugere Agilidade automaticamente em armas corpo a corpo', () {
+      final knife = OrdemParanormalRules.weapons
+          .where((weapon) => weapon.name == 'Faca')
+          .first;
+      expect(
+        knife.attackTest,
+        'Luta + Força (salvo efeito que altere o atributo)',
+      );
+    });
+
     test('preserva classe e trilha livres e limites manuais', () {
       final build = OrdemCharacterBuild.fromJson({
         'className': 'Classe da campanha',
@@ -209,7 +239,7 @@ void main() {
         },
         manualPePerTurnLimit: 4,
       );
-      expect(build.itemLimit('I'), 17);
+      expect(build.itemLimit('I'), 2);
       build.manualItemCategoryLimits['I'] = 6;
       expect(build.itemLimit('I'), 6);
     });

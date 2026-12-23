@@ -178,7 +178,7 @@ class OrdemWeaponDefinition {
           group.contains('disparo') ||
           group.contains('pesada')
       ? 'Pontaria + Agilidade'
-      : 'Luta + Força (Agilidade se for ágil)';
+      : 'Luta + Força (salvo efeito que altere o atributo)';
 }
 
 class OrdemProtectionDefinition {
@@ -254,6 +254,7 @@ class OrdemCharacterBuild {
     List<Map<String, dynamic>>? customAbilities,
     List<Map<String, dynamic>>? customRituals,
     Map<String, String>? ritualChoices,
+    Map<String, int>? ritualPeCostOverrides,
     List<Map<String, String>>? missionReports,
     this.prestigePoints = 0,
     this.manualProgression = false,
@@ -284,6 +285,7 @@ class OrdemCharacterBuild {
        customAbilities = customAbilities ?? <Map<String, dynamic>>[],
        customRituals = customRituals ?? <Map<String, dynamic>>[],
        ritualChoices = ritualChoices ?? <String, String>{},
+       ritualPeCostOverrides = ritualPeCostOverrides ?? <String, int>{},
        missionReports = missionReports ?? <Map<String, String>>[],
        manualItemCategoryLimits = manualItemCategoryLimits ?? <String, int>{};
 
@@ -312,6 +314,7 @@ class OrdemCharacterBuild {
   List<Map<String, dynamic>> customAbilities;
   List<Map<String, dynamic>> customRituals;
   Map<String, String> ritualChoices;
+  Map<String, int> ritualPeCostOverrides;
   List<Map<String, String>> missionReports;
   int prestigePoints;
   bool manualProgression;
@@ -466,6 +469,17 @@ class OrdemCharacterBuild {
         ritualChoices[key.toString()] = value?.toString() ?? '';
       });
     }
+    final ritualPeCostOverrides = <String, int>{};
+    if (json['ritualPeCostOverrides'] is Map) {
+      (json['ritualPeCostOverrides'] as Map).forEach((key, value) {
+        if (value is num) {
+          ritualPeCostOverrides[key.toString()] = value
+              .toInt()
+              .clamp(0, 100000)
+              .toInt();
+        }
+      });
+    }
     final rawMissionReports = json['missionReports'];
     final missionReports = rawMissionReports is List
         ? rawMissionReports.whereType<Map>().map((report) {
@@ -521,6 +535,7 @@ class OrdemCharacterBuild {
       customAbilities: customAbilities,
       customRituals: customRituals,
       ritualChoices: ritualChoices,
+      ritualPeCostOverrides: ritualPeCostOverrides,
       missionReports: missionReports,
       prestigePoints:
           (json['prestigePoints'] as num?)?.toInt().clamp(0, 1000).toInt() ?? 0,
@@ -588,6 +603,7 @@ class OrdemCharacterBuild {
     'customAbilities': customAbilities.map(Map<String, dynamic>.from).toList(),
     'customRituals': customRituals.map(Map<String, dynamic>.from).toList(),
     'ritualChoices': Map<String, String>.from(ritualChoices),
+    'ritualPeCostOverrides': Map<String, int>.from(ritualPeCostOverrides),
     'missionReports': missionReports
         .map((report) => Map<String, String>.from(report))
         .toList(),
@@ -659,7 +675,7 @@ class OrdemCharacterBuild {
 
   int get ritualCapacity {
     if (manualProgression) return 1000;
-    if (className == 'Sobrevivente') {
+    if (className.isEmpty || className == 'Sobrevivente') {
       return trailName == 'Esotérico' && level >= 4 ? 1 : 0;
     }
     if (className != 'Ocultista') {
@@ -746,6 +762,9 @@ class OrdemCharacterBuild {
   int get ritualDifficulty =>
       10 + perTurnPeLimit + (attributes['presenca'] ?? 1);
 
+  int ritualPeCost(String name, int catalogCost) =>
+      ritualPeCostOverrides[name] ?? catalogCost;
+
   int get protectionDefense =>
       OrdemParanormalRules.protections
           .where((protection) => selectedProtections.contains(protection.name))
@@ -805,8 +824,11 @@ class OrdemCharacterBuild {
   int itemLimit(String category) {
     final manualLimit = manualItemCategoryLimits[category];
     if (manualLimit != null) return manualLimit;
-    if (category == '0') return 1000;
-    return 10 + perTurnPeLimit + (attributes['presenca'] ?? 1);
+    if (className.isEmpty || className == 'Sobrevivente') {
+      if (category == '0') return 1000;
+      return 10 + perTurnPeLimit + (attributes['presenca'] ?? 1);
+    }
+    return patent.itemLimits[category] ?? 0;
   }
 
   int categoryUsage(String category) {

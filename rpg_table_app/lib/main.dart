@@ -1084,6 +1084,18 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
     ) {
       final importedSystem = imported.system.trim();
       final system = importedSystem.isEmpty ? selectedSystem : importedSystem;
+      final importedOrdemBuild =
+          system == 'Ordem Paranormal' && imported.kind == 'character'
+          ? readOrdemBuildMap(
+              Map<String, dynamic>.from(imported.fields),
+              force: true,
+              fallbackClassName: imported.className,
+              fallbackLevel: imported.level,
+              fallbackHp: imported.hp,
+            )
+          : null;
+      final importedManualOrdem =
+          imported.fields['homedice.ordem.manualMode']?.toLowerCase() == 'true';
       if (!systems.contains(system)) systems.add(system);
       ensureAttributeControllers(system);
       for (final entry in imported.fields.entries) {
@@ -1104,6 +1116,10 @@ class _CharacterManagerScreenState extends State<_CharacterManagerScreen> {
       setDialogState(() {
         selectedSystem = system;
         selectedKind = imported.kind;
+        if (system == 'Ordem Paranormal' && imported.kind == 'character') {
+          ordemBuild = importedOrdemBuild;
+          manualOrdem = importedManualOrdem;
+        }
         name.text = imported.name;
         if (imported.player.isNotEmpty) player.text = imported.player;
         className.text = imported.className;
@@ -3197,6 +3213,63 @@ class _GameRoomPageState extends State<GameRoomPage>
     });
   }
 
+  Future<void> _deleteCharacterFromBoard(GameCharacter character) async {
+    if (!_isMaster) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text('Apagar ficha da campanha?'),
+        content: Text(
+          '“${character.name}” será removida da campanha e de todos os cenários. '
+          'Esta ação não apaga a ficha original da conta HomeDice.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB83232),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.delete_forever_outlined),
+            label: const Text('Apagar ficha'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final response = await _client.delete(
+        Uri.parse('$_campaignApi/characters/${character.id}'),
+        headers: _authHeaders,
+      );
+      if (response.statusCode >= 400) {
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(body['error'] ?? 'Não foi possível apagar a ficha.');
+      }
+      await _loadSession(quiet: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'A ficha de ${character.name} foi apagada da campanha.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -3879,6 +3952,8 @@ class _GameRoomPageState extends State<GameRoomPage>
                                           _updateCharacterAppearance,
                                       onUpdateHitPoints: _updateCharacterHp,
                                       onEditCharacter: _editCharacterFromBoard,
+                                      onDeleteCharacter:
+                                          _deleteCharacterFromBoard,
                                       nowUtc: _serverNowUtc,
                                       pings: _pings,
                                       onPing: _createMapPing,
@@ -3926,6 +4001,8 @@ class _GameRoomPageState extends State<GameRoomPage>
                                                 _updateCharacterHp,
                                             onEditCharacter:
                                                 _editCharacterFromBoard,
+                                            onDeleteCharacter:
+                                                _deleteCharacterFromBoard,
                                             nowUtc: _serverNowUtc,
                                             pings: _pings,
                                             onPing: _createMapPing,
@@ -5772,6 +5849,7 @@ class _Board extends StatefulWidget {
     required this.onAppearanceChanged,
     required this.onUpdateHitPoints,
     required this.onEditCharacter,
+    required this.onDeleteCharacter,
     required this.nowUtc,
     required this.pings,
     required this.onPing,
@@ -5806,6 +5884,7 @@ class _Board extends StatefulWidget {
   onAppearanceChanged;
   final Future<void> Function(GameCharacter, int) onUpdateHitPoints;
   final Future<void> Function(GameCharacter) onEditCharacter;
+  final Future<void> Function(GameCharacter) onDeleteCharacter;
   final DateTime Function() nowUtc;
   final List<_MapPingInfo> pings;
   final Future<void> Function(double, double, bool) onPing;
@@ -6296,6 +6375,21 @@ class _BoardState extends State<_Board> {
                         },
                         icon: const Icon(Icons.edit_outlined, size: 16),
                         label: const Text('Editar e evoluir'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    if (widget.isMaster) ...[
+                      OutlinedButton.icon(
+                        key: const ValueKey('board-delete-character'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFFF7777),
+                        ),
+                        onPressed: () async {
+                          Navigator.pop(dialogContext);
+                          await widget.onDeleteCharacter(character);
+                        },
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                        label: const Text('Apagar ficha'),
                       ),
                       const SizedBox(width: 8),
                     ],

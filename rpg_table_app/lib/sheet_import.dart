@@ -129,6 +129,31 @@ class SheetImporter {
       if (nested is Map || nested is List) return _fromJson(nested);
     }
 
+    // Exports from the HomeDice account API wrap the actual custom fields in
+    // `sheetFields`, while keeping name/class/system at the top level. Flatten
+    // those fields at the root so the Ordem converter can see keys such as
+    // `homedice.ordem.character.v1` and `powers[0].name`.
+    final rawSheetFields = root['sheetFields'];
+    Object? decodedSheetFields = rawSheetFields;
+    if (rawSheetFields is String) {
+      try {
+        decodedSheetFields = jsonDecode(rawSheetFields);
+      } on FormatException {
+        decodedSheetFields = rawSheetFields;
+      }
+    }
+    final fieldsRoot = <String, dynamic>{};
+    if (decodedSheetFields is Map) {
+      fieldsRoot.addAll(Map<String, dynamic>.from(decodedSheetFields));
+      for (final entry in root.entries) {
+        if (entry.key != 'sheetFields') {
+          fieldsRoot[entry.key] = entry.value;
+        }
+      }
+    } else {
+      fieldsRoot.addAll(root);
+    }
+
     final flat = <String, String>{};
     void flatten(Map map, [String prefix = '']) {
       for (final entry in map.entries) {
@@ -145,7 +170,7 @@ class SheetImporter {
       }
     }
 
-    flatten(root);
+    flatten(fieldsRoot);
     return _build(flat);
   }
 
@@ -287,10 +312,15 @@ class SheetImporter {
     for (final entry in rawFields.entries) {
       final normalized = _normalize(entry.key.split('.').last);
       final path = _normalize(entry.key);
+      // A leaf called `name` inside an indexed collection (for example
+      // `powers[0].name` or `inventory[2].name`) is the item's name, not the
+      // character's name. Do not discard indexed data merely because its leaf
+      // happens to match a top-level metadata alias.
+      final isIndexedCollectionField = RegExp(r'\[\d+\]').hasMatch(entry.key);
       final isHitPointField =
           currentHpPaths.any(path.endsWith) ||
           maximumHpPaths.any(path.endsWith);
-      if (!recognized.contains(normalized) &&
+      if ((isIndexedCollectionField || !recognized.contains(normalized)) &&
           !isHitPointField &&
           entry.value.trim().isNotEmpty) {
         extras[entry.key] = entry.value.trim();

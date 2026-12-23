@@ -2924,6 +2924,11 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      _infoRow('DT de rituais', '${build.ritualDifficulty}'),
+                      _infoRow(
+                        'PE base por conjuração',
+                        '${definitions.fold<int>(0, (total, ritual) => total + build.ritualPeCost(ritual.name, ritual.basePeCost))} PE',
+                      ),
                       for (final circle in circles)
                         _ritualCircleGroup(
                           circle: circle,
@@ -2954,33 +2959,24 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                                         .isNotEmpty)
                                       'Verdadeiro: ${ritual['verdadeiro']}',
                                   ].where((value) => value.trim().isNotEmpty).join('\n\n'),
-                                  detail:
-                                      [
-                                            ritual['element']?.toString() ?? '',
-                                            '$circleº círculo',
-                                            '${switch (circle) {
-                                              1 => 1,
-                                              2 => 3,
-                                              3 => 6,
-                                              4 => 10,
-                                              _ => 0,
-                                            }} PE',
-                                            ritual['execution']?.toString() ??
-                                                '',
-                                            ritual['range']?.toString() ?? '',
-                                            ritual['target']?.toString() ?? '',
-                                            ritual['duration']?.toString() ??
-                                                '',
-                                            if ((ritual['resistance']
-                                                        ?.toString() ??
-                                                    '')
-                                                .isNotEmpty)
-                                              'Resistência: ${ritual['resistance']}',
-                                          ]
-                                          .where(
-                                            (value) => value.trim().isNotEmpty,
-                                          )
-                                          .join(' · '),
+                                  detail: [
+                                    ritual['element']?.toString() ?? '',
+                                    '$circleº círculo',
+                                    '${build.ritualPeCost(ritual['name']?.toString() ?? '', switch (circle) {
+                                      1 => 1,
+                                      2 => 3,
+                                      3 => 6,
+                                      4 => 10,
+                                      _ => 0,
+                                    })} PE',
+                                    ritual['execution']?.toString() ?? '',
+                                    ritual['range']?.toString() ?? '',
+                                    ritual['target']?.toString() ?? '',
+                                    ritual['duration']?.toString() ?? '',
+                                    if ((ritual['resistance']?.toString() ?? '')
+                                        .isNotEmpty)
+                                      'Resistência: ${ritual['resistance']}',
+                                  ].where((value) => value.trim().isNotEmpty).join(' · '),
                                   accent: accent,
                                 ),
                             for (final ritual in definitions)
@@ -2996,32 +2992,27 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                                     if (ritual.discenteSummary
                                         .trim()
                                         .isNotEmpty)
-                                      'Discente${ritual.discentePeCost == null ? '' : ' (+${ritual.discentePeCost} PE; total ${ritual.basePeCost + ritual.discentePeCost!} PE)'}${ritual.discenteIsSuggestion ? ' · SUGESTÃO DE MESA' : ''}: ${ritual.discenteSummary.trim()}',
+                                      'Discente${ritual.discentePeCost == null ? '' : ' (+${ritual.discentePeCost} PE; total ${build.ritualPeCost(ritual.name, ritual.basePeCost) + ritual.discentePeCost!} PE)'}${ritual.discenteIsSuggestion ? ' · SUGESTÃO DE MESA' : ''}: ${ritual.discenteSummary.trim()}',
                                     if (ritual.verdadeiroSummary
                                         .trim()
                                         .isNotEmpty)
-                                      'Verdadeiro${ritual.verdadeiroPeCost == null ? '' : ' (+${ritual.verdadeiroPeCost} PE; total ${ritual.basePeCost + ritual.verdadeiroPeCost!} PE)'}${ritual.verdadeiroIsSuggestion ? ' · SUGESTÃO DE MESA' : ''}: ${ritual.verdadeiroSummary.trim()}',
+                                      'Verdadeiro${ritual.verdadeiroPeCost == null ? '' : ' (+${ritual.verdadeiroPeCost} PE; total ${build.ritualPeCost(ritual.name, ritual.basePeCost) + ritual.verdadeiroPeCost!} PE)'}${ritual.verdadeiroIsSuggestion ? ' · SUGESTÃO DE MESA' : ''}: ${ritual.verdadeiroSummary.trim()}',
                                     if (ritual.name == 'Amaldiçoar Arma' &&
                                         build.ritualChoices[ritual.name] !=
                                             null)
                                       'Elemento escolhido: ${build.ritualChoices[ritual.name]}',
                                   ].where((value) => value.trim().isNotEmpty).join('\n'),
-                                  detail:
-                                      [
-                                            ritual.element,
-                                            '${ritual.circle}º círculo',
-                                            '${ritual.basePeCost} PE',
-                                            ritual.execution,
-                                            ritual.range,
-                                            ritual.target,
-                                            ritual.duration,
-                                            if (ritual.resistance.isNotEmpty)
-                                              'Resistência: ${ritual.resistance}',
-                                          ]
-                                          .where(
-                                            (value) => value.trim().isNotEmpty,
-                                          )
-                                          .join(' · '),
+                                  detail: [
+                                    ritual.element,
+                                    '${ritual.circle}º círculo',
+                                    '${build.ritualPeCost(ritual.name, ritual.basePeCost)} PE',
+                                    ritual.execution,
+                                    ritual.range,
+                                    ritual.target,
+                                    ritual.duration,
+                                    if (ritual.resistance.isNotEmpty)
+                                      'Resistência: ${ritual.resistance}',
+                                  ].where((value) => value.trim().isNotEmpty).join(' · '),
                                   accent: accent,
                                 ),
                           ],

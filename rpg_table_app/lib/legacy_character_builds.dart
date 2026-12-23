@@ -499,6 +499,28 @@ List<Map<String, String>> _importRows(
     indexed.putIfAbsent(int.parse(match.group(1)!), () => {})[match.group(2)!] =
         entry.value?.toString() ?? '';
   }
+  // Some JSON APIs export collections as an array under `powers`, `rituals`,
+  // etc., rather than as indexed flat keys. SheetImporter stores those arrays
+  // as JSON strings, so read both shapes here.
+  final rawRows = fields[group];
+  Object? decodedRows = rawRows;
+  if (rawRows is String) {
+    try {
+      decodedRows = jsonDecode(rawRows);
+    } on FormatException {
+      decodedRows = null;
+    }
+  }
+  if (decodedRows is List) {
+    for (var index = 0; index < decodedRows.length; index++) {
+      final value = decodedRows[index];
+      if (value is! Map) continue;
+      final row = indexed.putIfAbsent(index, () => {});
+      for (final entry in value.entries) {
+        row[entry.key.toString()] = entry.value?.toString() ?? '';
+      }
+    }
+  }
   final rows = indexed.entries.toList()
     ..sort((left, right) => left.key.compareTo(right.key));
   return rows.map((entry) => entry.value).toList();
