@@ -19,6 +19,7 @@ void main() {
             'nex': 5,
             'className': 'Ocultista',
             'trailName': 'Conduíte',
+            'selectedRituals': ['Eletrocussão'],
             'attributes': {
               'forca': 1,
               'agilidade': 1,
@@ -54,6 +55,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Rituais'), findsWidgets);
     expect(find.byKey(const ValueKey('ritual-Eletrocussão')), findsOneWidget);
+    await tester.tap(find.text('Selecionados (1)'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('selected-ritual-circle-1')),
+      findsOneWidget,
+    );
+    expect(find.text('Eletrocussão'), findsWidgets);
     expect(find.textContaining('PV · 13/13'), findsOneWidget);
     expect(find.textContaining('PE · 7/7'), findsOneWidget);
     expect(tester.takeException(), isNull);

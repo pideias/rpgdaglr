@@ -174,11 +174,84 @@ Map<String, dynamic>? readOrdemBuildMap(
     if (name.isNotEmpty && !build.selectedRituals.contains(name)) {
       build.selectedRituals.add(name);
     }
+    if (name.isNotEmpty &&
+        !build.customRituals.any((ritual) => ritual['name'] == name)) {
+      build.customRituals.add({
+        'name': name,
+        'circle': row['circle'] ?? '1',
+        'element': row['element'] ?? '',
+        'description': row['description'] ?? '',
+        'execution': row['execution'] ?? '',
+        'range': row['range'] ?? '',
+        'target': row['target'] ?? '',
+        'duration': row['duration'] ?? '',
+      });
+    }
   }
   for (final row in _importRows(fields, 'powers')) {
-    final name = (row['name'] ?? row['powerName'] ?? '').trim();
-    if (name.isNotEmpty && !build.selectedPowers.contains(name)) {
-      build.selectedPowers.add(name);
+    final sourceName = (row['name'] ?? row['powerName'] ?? '').trim();
+    if (sourceName.isEmpty) continue;
+    final description = row['description'] ?? '';
+    String addCustomAbility(String name) {
+      if (!build.customAbilities.any((ability) => ability['name'] == name)) {
+        build.customAbilities.add({'name': name, 'description': description});
+      }
+      return name;
+    }
+
+    if (sourceName.startsWith('0% Poder de Origem:')) {
+      build.description['originPower'] = sourceName
+          .substring('0% Poder de Origem:'.length)
+          .trim();
+      build.description['originPowerDescription'] = description;
+      continue;
+    }
+    if (sourceName.startsWith('Poder Paranormal:')) {
+      final name = addCustomAbility(
+        sourceName.substring('Poder Paranormal:'.length).trim(),
+      );
+      if (!build.selectedParanormalPowers.contains(name)) {
+        build.selectedParanormalPowers.add(name);
+      }
+      continue;
+    }
+    if (sourceName.startsWith('5% Habilidade de Combatente:')) {
+      final name = sourceName
+          .substring('5% Habilidade de Combatente:'.length)
+          .trim();
+      final entry = '$name (NEX 5%)::$description';
+      final existing = build.description['classAbilities'] ?? '';
+      if (!existing.split('\n').contains(entry)) {
+        build.description['classAbilities'] = [
+          if (existing.isNotEmpty) existing,
+          entry,
+        ].join('\n');
+      }
+      continue;
+    }
+    if (sourceName.startsWith(RegExp(r'NEX\s+\d+%'))) {
+      final name = sourceName
+          .replaceFirst(RegExp(r'^NEX\s+\d+%\s*'), '')
+          .trim();
+      if (name.isEmpty) continue;
+      final nexLabel = RegExp(r'^NEX\s+\d+%').firstMatch(sourceName)?.group(0);
+      final entry = '$name ($nexLabel)::$description';
+      final existing = build.description['classAbilities'] ?? '';
+      if (!existing.split('\n').contains(entry)) {
+        build.description['classAbilities'] = [
+          if (existing.isNotEmpty) existing,
+          entry,
+        ].join('\n');
+      }
+      continue;
+    }
+    final stageMatch = RegExp(r'^Estágio\s+\d+:\s*').firstMatch(sourceName);
+    final name = stageMatch == null
+        ? sourceName
+        : sourceName.substring(stageMatch.end).trim();
+    final selectedName = addCustomAbility(name);
+    if (!build.selectedPowers.contains(selectedName)) {
+      build.selectedPowers.add(selectedName);
     }
   }
 

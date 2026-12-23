@@ -100,6 +100,10 @@ void main() {
     await tester.tap(find.text('Rituais').first);
     await tester.pumpAndSettle();
     expect(find.text('RITUAIS CONHECIDOS'), findsOneWidget);
+    expect(find.text('1º círculo'), findsOneWidget);
+    expect(find.text('Eletrocussão'), findsNothing);
+    await tester.tap(find.text('1º círculo'));
+    await tester.pumpAndSettle();
     expect(find.text('Eletrocussão'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -225,6 +229,77 @@ void main() {
     await tester.pumpWidget(_wrap(data, initialTab: 8));
     await tester.pumpAndSettle();
     expect(find.text('Habilidade manual da trilha'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('importação C.R.I.S. separa poderes e mostra descrições', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final fields = <String, String>{
+      'cris.source': 'C.R.I.S.',
+      'className': 'Combatente/conjurador',
+      'nex': '10%',
+      'nexString': '10%',
+      'attributes.str': '1',
+      'attributes.dex': '2',
+      'attributes.int': '3',
+      'attributes.pre': '2',
+      'attributes.con': '1',
+      'powers[0].name': '0% Poder de Origem: Motor de Busca',
+      'powers[0].description': '<p>Descrição do poder de origem.</p>',
+      'powers[1].name': 'Estágio 1: Empenho',
+      'powers[1].description': '<p>Descrição do poder de classe.</p>',
+      'powers[2].name': '5% Habilidade de Combatente: Ataque Especial',
+      'powers[2].description': '<p>Descrição da habilidade de classe.</p>',
+      'powers[3].name': 'Poder Paranormal: Encarar a Morte',
+      'powers[3].description': '<p>Descrição do poder paranormal.</p>',
+      'powers[4].name': 'NEX 10% ATRAIDO PELO OUTRO LADO',
+      'powers[4].description': '<p>Descrição da habilidade de NEX.</p>',
+    };
+    final data = CharacterSheetData(
+      name: 'Marcos (25)',
+      player: 'Kaio',
+      system: 'Ordem Paranormal',
+      kindLabel: 'Personagem',
+      className: 'Combatente/conjurador',
+      level: 1,
+      hp: 26,
+      maxHp: 26,
+      fields: fields,
+    );
+
+    await tester.pumpWidget(_wrap(data));
+    await tester.pumpAndSettle();
+    expect(find.text('Descrição do poder de classe.'), findsOneWidget);
+    expect(find.text('Descrição do poder paranormal.'), findsOneWidget);
+
+    await tester.pumpWidget(_wrap(data, initialTab: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('Motor de Busca'), findsOneWidget);
+    expect(find.text('Descrição do poder de origem.'), findsOneWidget);
+
+    await tester.pumpWidget(_wrap(data, initialTab: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('Empenho'), findsOneWidget);
+    expect(find.text('Descrição do poder de classe.'), findsOneWidget);
+
+    await tester.pumpWidget(_wrap(data, initialTab: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('Ataque Especial (NEX 5%)'), findsOneWidget);
+    expect(find.text('Descrição da habilidade de classe.'), findsOneWidget);
+    expect(find.text('ATRAIDO PELO OUTRO LADO (NEX 10%)'), findsOneWidget);
+    expect(find.text('Descrição da habilidade de NEX.'), findsOneWidget);
+
+    await tester.pumpWidget(_wrap(data, initialTab: 9));
+    await tester.pumpAndSettle();
+    expect(find.text('Encarar a Morte'), findsOneWidget);
+    expect(find.text('Descrição do poder paranormal.'), findsOneWidget);
+
     expect(tester.takeException(), isNull);
   });
 
@@ -434,7 +509,7 @@ void main() {
       expect(find.textContaining('Ocultismo'), findsWidgets);
       await tester.tap(find.text('Habilidades'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Motor de Busca'), findsOneWidget);
+      expect(find.textContaining('Motor de Busca'), findsWidgets);
       await tester.pumpWidget(_wrap(legacyData, initialTab: 11));
       await tester.pumpAndSettle();
       expect(find.textContaining('Poção de cura'), findsOneWidget);

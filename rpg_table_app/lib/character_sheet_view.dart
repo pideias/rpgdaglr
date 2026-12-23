@@ -703,6 +703,12 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
     final trail = build.selectedClassDefinition?.trails
         .where((entry) => entry.name == build.trailName)
         .firstOrNull;
+    String customAbilityDescription(String name) =>
+        build.customAbilities
+            .where((ability) => ability['name'] == name)
+            .map((ability) => ability['description']?.toString() ?? '')
+            .firstOrNull ??
+        '';
     List<({String name, String description})> manualEntries(String key) =>
         (build.description[key] ?? '')
             .split('\n')
@@ -740,14 +746,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             .map(
               (name) => _card(
                 title: name,
-                subtitle:
-                    build.customAbilities
-                        .where((ability) => ability['name'] == name)
-                        .map(
-                          (ability) => ability['description']?.toString() ?? '',
-                        )
-                        .firstOrNull ??
-                    '',
+                subtitle: customAbilityDescription(name),
                 accent: accent,
               ),
             ),
@@ -759,14 +758,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             .map(
               (name) => _card(
                 title: name,
-                subtitle:
-                    build.customAbilities
-                        .where((ability) => ability['name'] == name)
-                        .map(
-                          (ability) => ability['description']?.toString() ?? '',
-                        )
-                        .firstOrNull ??
-                    '',
+                subtitle: customAbilityDescription(name),
                 accent: accent,
               ),
             ),
@@ -846,12 +838,13 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
         build.selectedParanormalPowers.map(
           (name) => _card(
             title: name,
-            subtitle:
-                OrdemParanormalRules.paranormalPowers
-                    .where((power) => power.name == name)
-                    .map((power) => power.summary)
-                    .firstOrNull ??
-                '',
+            subtitle: customAbilityDescription(name).isNotEmpty
+                ? customAbilityDescription(name)
+                : OrdemParanormalRules.paranormalPowers
+                          .where((power) => power.name == name)
+                          .map((power) => power.summary)
+                          .firstOrNull ??
+                      '',
             accent: accent,
           ),
         ),
@@ -1162,6 +1155,7 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
     Color? accent,
     VoidCallback? onTap,
   }) {
+    final visibleSubtitle = _plain(subtitle);
     final body = Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 6),
@@ -1186,10 +1180,10 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                     color: Colors.white,
                   ),
                 ),
-                if (subtitle.isNotEmpty) ...[
+                if (visibleSubtitle.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
-                    subtitle,
+                    visibleSubtitle,
                     style: const TextStyle(
                       fontSize: 9,
                       color: Colors.white54,
@@ -1381,6 +1375,39 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
     ),
   );
 
+  Widget _ritualCircleGroup({
+    required int circle,
+    required int count,
+    required Color accent,
+    required String keyPrefix,
+    required List<Widget> children,
+  }) => Container(
+    key: ValueKey('$keyPrefix-$circle'),
+    margin: const EdgeInsets.only(bottom: 7),
+    decoration: BoxDecoration(
+      color: _sheetPanelSoft,
+      border: Border.all(color: _sheetLine),
+      borderRadius: BorderRadius.circular(9),
+    ),
+    child: Material(
+      color: Colors.transparent,
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+        childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+        leading: _ritualSigil(circle, accent),
+        title: Text(
+          '$circleº círculo',
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+        ),
+        subtitle: Text(
+          '$count ${count == 1 ? 'ritual' : 'rituais'}',
+          style: const TextStyle(color: Colors.white54, fontSize: 10),
+        ),
+        children: children,
+      ),
+    ),
+  );
+
   Widget _selectedRitualsPreview(
     OrdemCharacterBuild build,
     Color accent,
@@ -1392,6 +1419,18 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
         for (final ritual in build.customRituals)
           ritual['name']?.toString() ?? '': ritual,
       };
+      int circleFor(String name) {
+        final definition = catalog
+            .where((ritual) => ritual.name == name)
+            .firstOrNull;
+        final customDefinition = custom[name];
+        return definition?.circle ??
+            int.tryParse(customDefinition?['circle']?.toString() ?? '1') ??
+            1;
+      }
+
+      final circles = build.selectedRituals.map(circleFor).toSet().toList()
+        ..sort();
       return _panel(
         'Rituais',
         Icons.auto_fix_high_outlined,
@@ -1400,32 +1439,38 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             ? _empty('Nenhum ritual selecionado.')
             : Column(
                 children: [
-                  for (final name in build.selectedRituals)
-                    Builder(
-                      builder: (context) {
-                        final definition = catalog
-                            .where((ritual) => ritual.name == name)
-                            .firstOrNull;
-                        final customDefinition = custom[name];
-                        final circle =
-                            definition?.circle ??
-                            int.tryParse(
-                              customDefinition?['circle']?.toString() ?? '1',
-                            ) ??
-                            1;
-                        return _card(
-                          title: name,
-                          subtitle:
-                              definition?.detailedSummary ??
-                              customDefinition?['description']?.toString() ??
-                              '',
-                          detail: definition == null
-                              ? '${customDefinition?['element'] ?? ''} · $circleº círculo'
-                              : '${definition.element} · $circleº círculo · ${definition.basePeCost} PE',
-                          trailingWidget: _ritualSigil(circle, accent),
-                          accent: accent,
-                        );
-                      },
+                  for (final circle in circles)
+                    _ritualCircleGroup(
+                      circle: circle,
+                      count: build.selectedRituals
+                          .where((name) => circleFor(name) == circle)
+                          .length,
+                      accent: accent,
+                      keyPrefix: 'summary-ritual-circle',
+                      children: [
+                        for (final name in build.selectedRituals)
+                          if (circleFor(name) == circle)
+                            Builder(
+                              builder: (context) {
+                                final definition = catalog
+                                    .where((ritual) => ritual.name == name)
+                                    .firstOrNull;
+                                final customDefinition = custom[name];
+                                return _card(
+                                  title: name,
+                                  subtitle:
+                                      definition?.detailedSummary ??
+                                      customDefinition?['description']
+                                          ?.toString() ??
+                                      '',
+                                  detail: definition == null
+                                      ? '${customDefinition?['element'] ?? ''} · $circleº círculo'
+                                      : '${definition.element} · $circleº círculo · ${definition.basePeCost} PE',
+                                  accent: accent,
+                                );
+                              },
+                            ),
+                      ],
                     ),
                 ],
               ),
@@ -1438,6 +1483,19 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
     final originPower =
         OrdemParanormalRules.originPowers[build.origin] ??
         build.description['originPower']?.trim();
+    String abilityDescription(String name) {
+      final imported = build.customAbilities
+          .where((ability) => ability['name'] == name)
+          .map((ability) => ability['description']?.toString() ?? '')
+          .firstOrNull;
+      if (imported?.isNotEmpty == true) return imported!;
+      return OrdemParanormalRules.paranormalPowers
+              .where((power) => power.name == name)
+              .map((power) => power.summary)
+              .firstOrNull ??
+          '';
+    }
+
     final classPowers = [
       ...build.selectedPowers,
       ...build.selectedParanormalPowers,
@@ -1538,7 +1596,11 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final power in classPowers)
-                    _card(title: power, accent: accent),
+                    _card(
+                      title: power,
+                      subtitle: abilityDescription(power),
+                      accent: accent,
+                    ),
                 ],
               ),
       ),
@@ -1642,6 +1704,19 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
       ...build.selectedPowers,
       ...build.selectedParanormalPowers,
     ];
+    String abilityDescription(String name) {
+      final imported = build.customAbilities
+          .where((ability) => ability['name'] == name)
+          .map((ability) => ability['description']?.toString() ?? '')
+          .firstOrNull;
+      if (imported?.isNotEmpty == true) return imported!;
+      return OrdemParanormalRules.paranormalPowers
+              .where((power) => power.name == name)
+              .map((power) => power.summary)
+              .firstOrNull ??
+          '';
+    }
+
     final features = build.unlockedClassFeatures
         .map((entry) => entry.value)
         .where((value) => value.trim().isNotEmpty)
@@ -1736,7 +1811,11 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final power in chosenPowers)
-                    _card(title: power, accent: accent),
+                    _card(
+                      title: power,
+                      subtitle: abilityDescription(power),
+                      accent: accent,
+                    ),
                 ],
               ),
       ),
@@ -2591,9 +2670,10 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
           _card(
             title: originPower,
             subtitle:
+                build
+                    .description['userOriginPowerDescription:${build.origin}'] ??
                 originDescription ??
-                'Poder concedido pela origem ${build.origin}. Registre os '
-                    'detalhes do suplemento ou da mesa em habilidades manuais.',
+                '',
             accent: accent,
           ),
         ),
@@ -2608,7 +2688,12 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
               _empty('Nenhum poder escolhido.')
             else ...[
               for (final power in classPowers)
-                _card(title: power, accent: accent),
+                _card(
+                  title: power,
+                  subtitle:
+                      build.description['userPowerDescription:$power'] ?? '',
+                  accent: accent,
+                ),
               for (final power in powersStructured)
                 _card(
                   title: _itemName(power),
@@ -2633,7 +2718,13 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final power in generalPowers)
-                    _card(title: power, accent: accent),
+                    _card(
+                      title: power,
+                      subtitle:
+                          build.description['userPowerDescription:$power'] ??
+                          '',
+                      accent: accent,
+                    ),
                 ],
               ),
       ),
@@ -2646,7 +2737,12 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (final power in build.selectedParanormalPowers)
-                _card(title: power, accent: accent),
+                _card(
+                  title: power,
+                  subtitle:
+                      build.description['userPowerDescription:$power'] ?? '',
+                  accent: accent,
+                ),
             ],
           ),
         ),
@@ -2661,7 +2757,11 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
               for (final ability in build.customAbilities)
                 _card(
                   title: ability['name']?.toString() ?? 'Habilidade',
-                  subtitle: ability['description']?.toString() ?? '',
+                  subtitle:
+                      build
+                          .description['userManualAbilityDescription:${ability['name']}'] ??
+                      ability['description']?.toString() ??
+                      '',
                   accent: accent,
                 ),
             ],
@@ -2679,6 +2779,8 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                 _card(
                   title: feature,
                   subtitle:
+                      build
+                          .description['userPowerDescription:${build.className}:${build.trailName}:${build.unlockedClassFeatures.where((entry) => entry.value == feature).firstOrNull?.key}:$feature'] ??
                       OrdemParanormalRules.classFeatureDescriptions[feature] ??
                       '',
                   accent: accent,
@@ -2806,6 +2908,12 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                   ),
             )
             .toList();
+        int customCircle(Map<String, dynamic> ritual) =>
+            int.tryParse(ritual['circle']?.toString() ?? '1') ?? 1;
+        final circles = <int>{
+          ...definitions.map((ritual) => ritual.circle),
+          ...customDefinitions.map(customCircle),
+        }.toList()..sort();
         return _tabBody([
           _panel(
             'Rituais conhecidos',
@@ -2816,77 +2924,107 @@ class _CharacterSheetViewState extends State<CharacterSheetView>
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final ritual in customDefinitions)
-                        _card(
-                          title: ritual['name']?.toString() ?? 'Ritual',
-                          subtitle:
-                              [
-                                    ritual['description']?.toString() ?? '',
+                      for (final circle in circles)
+                        _ritualCircleGroup(
+                          circle: circle,
+                          count:
+                              customDefinitions
+                                  .where(
+                                    (ritual) => customCircle(ritual) == circle,
+                                  )
+                                  .length +
+                              definitions
+                                  .where((ritual) => ritual.circle == circle)
+                                  .length,
+                          accent: accent,
+                          keyPrefix: 'ritual-sheet-circle',
+                          children: [
+                            for (final ritual in customDefinitions)
+                              if (customCircle(ritual) == circle)
+                                _card(
+                                  title: ritual['name']?.toString() ?? 'Ritual',
+                                  subtitle: [
+                                    build.description['userRitualDescription:${ritual['name']}'] ??
+                                        ritual['description']?.toString() ??
+                                        '',
                                     if ((ritual['discente']?.toString() ?? '')
                                         .isNotEmpty)
                                       'Discente: ${ritual['discente']}',
                                     if ((ritual['verdadeiro']?.toString() ?? '')
                                         .isNotEmpty)
                                       'Verdadeiro: ${ritual['verdadeiro']}',
-                                  ]
-                                  .where((value) => value.trim().isNotEmpty)
-                                  .join('\n\n'),
-                          detail: [
-                            ritual['element']?.toString() ?? '',
-                            '${ritual['circle'] ?? 1}º círculo',
-                            '${switch (int.tryParse(ritual['circle']?.toString() ?? '1') ?? 1) {
-                              1 => 1,
-                              2 => 3,
-                              3 => 6,
-                              4 => 10,
-                              _ => 0,
-                            }} PE',
-                            ritual['execution']?.toString() ?? '',
-                            ritual['range']?.toString() ?? '',
-                            ritual['target']?.toString() ?? '',
-                            ritual['duration']?.toString() ?? '',
-                            if ((ritual['resistance']?.toString() ?? '')
-                                .isNotEmpty)
-                              'Resistência: ${ritual['resistance']}',
-                          ].where((value) => value.trim().isNotEmpty).join(' · '),
-                          trailingWidget: _ritualSigil(
-                            int.tryParse(ritual['circle']?.toString() ?? '1') ??
-                                1,
-                            accent,
-                          ),
-                          accent: accent,
-                        ),
-                      for (final ritual in definitions)
-                        _card(
-                          title: ritual.name,
-                          subtitle: [
-                            ritual.detailedSummary.isNotEmpty
-                                ? ritual.detailedSummary
-                                : ritual.summary,
-                            if (ritual.discenteSummary.trim().isNotEmpty)
-                              'Discente${ritual.discentePeCost == null ? '' : ' (+${ritual.discentePeCost} PE)'}: ${ritual.discenteSummary.trim()}',
-                            if (ritual.verdadeiroSummary.trim().isNotEmpty)
-                              'Verdadeiro${ritual.verdadeiroPeCost == null ? '' : ' (+${ritual.verdadeiroPeCost} PE)'}: ${ritual.verdadeiroSummary.trim()}',
-                            if (ritual.name == 'Amaldiçoar Arma' &&
-                                build.ritualChoices[ritual.name] != null)
-                              'Elemento escolhido: ${build.ritualChoices[ritual.name]}',
-                          ].where((value) => value.trim().isNotEmpty).join('\n'),
-                          detail:
-                              [
-                                    ritual.element,
-                                    '${ritual.circle}º círculo',
-                                    '${ritual.basePeCost} PE',
-                                    ritual.execution,
-                                    ritual.range,
-                                    ritual.target,
-                                    ritual.duration,
-                                    if (ritual.resistance.isNotEmpty)
-                                      'Resistência: ${ritual.resistance}',
-                                  ]
-                                  .where((value) => value.trim().isNotEmpty)
-                                  .join(' · '),
-                          trailingWidget: _ritualSigil(ritual.circle, accent),
-                          accent: accent,
+                                  ].where((value) => value.trim().isNotEmpty).join('\n\n'),
+                                  detail:
+                                      [
+                                            ritual['element']?.toString() ?? '',
+                                            '$circleº círculo',
+                                            '${switch (circle) {
+                                              1 => 1,
+                                              2 => 3,
+                                              3 => 6,
+                                              4 => 10,
+                                              _ => 0,
+                                            }} PE',
+                                            ritual['execution']?.toString() ??
+                                                '',
+                                            ritual['range']?.toString() ?? '',
+                                            ritual['target']?.toString() ?? '',
+                                            ritual['duration']?.toString() ??
+                                                '',
+                                            if ((ritual['resistance']
+                                                        ?.toString() ??
+                                                    '')
+                                                .isNotEmpty)
+                                              'Resistência: ${ritual['resistance']}',
+                                          ]
+                                          .where(
+                                            (value) => value.trim().isNotEmpty,
+                                          )
+                                          .join(' · '),
+                                  accent: accent,
+                                ),
+                            for (final ritual in definitions)
+                              if (ritual.circle == circle)
+                                _card(
+                                  title: ritual.name,
+                                  subtitle: [
+                                    ritual.detailedSummary.isNotEmpty
+                                        ? (build.description['userRitualDescription:${ritual.name}'] ??
+                                              ritual.detailedSummary)
+                                        : (build.description['userRitualDescription:${ritual.name}'] ??
+                                              ritual.summary),
+                                    if (ritual.discenteSummary
+                                        .trim()
+                                        .isNotEmpty)
+                                      'Discente${ritual.discentePeCost == null ? '' : ' (+${ritual.discentePeCost} PE; total ${ritual.basePeCost + ritual.discentePeCost!} PE)'}${ritual.discenteIsSuggestion ? ' · SUGESTÃO DE MESA' : ''}: ${ritual.discenteSummary.trim()}',
+                                    if (ritual.verdadeiroSummary
+                                        .trim()
+                                        .isNotEmpty)
+                                      'Verdadeiro${ritual.verdadeiroPeCost == null ? '' : ' (+${ritual.verdadeiroPeCost} PE; total ${ritual.basePeCost + ritual.verdadeiroPeCost!} PE)'}${ritual.verdadeiroIsSuggestion ? ' · SUGESTÃO DE MESA' : ''}: ${ritual.verdadeiroSummary.trim()}',
+                                    if (ritual.name == 'Amaldiçoar Arma' &&
+                                        build.ritualChoices[ritual.name] !=
+                                            null)
+                                      'Elemento escolhido: ${build.ritualChoices[ritual.name]}',
+                                  ].where((value) => value.trim().isNotEmpty).join('\n'),
+                                  detail:
+                                      [
+                                            ritual.element,
+                                            '${ritual.circle}º círculo',
+                                            '${ritual.basePeCost} PE',
+                                            ritual.execution,
+                                            ritual.range,
+                                            ritual.target,
+                                            ritual.duration,
+                                            if (ritual.resistance.isNotEmpty)
+                                              'Resistência: ${ritual.resistance}',
+                                          ]
+                                          .where(
+                                            (value) => value.trim().isNotEmpty,
+                                          )
+                                          .join(' · '),
+                                  accent: accent,
+                                ),
+                          ],
                         ),
                     ],
                   ),

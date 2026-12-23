@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ordem_paranormal_rules.dart';
+import 'rotating_pentagram.dart';
 import 'token_crop_dialog.dart';
 
 const _background = Color(0xFF090B12);
@@ -62,6 +63,7 @@ class _OrdemCharacterBuilderScreenState
   String _ritualFilter = 'Todos';
   String _ritualCircleFilter = 'Todos';
   String _ritualCostFilter = 'Todos';
+  String _ritualsSubview = 'catalog';
 
   @override
   void initState() {
@@ -645,6 +647,17 @@ class _OrdemCharacterBuilderScreenState
               label: Text('Carga máxima · ${_build.maxLoad} espaços'),
               onPressed: _editMaxLoad,
             ),
+            IconButton(
+              key: const ValueKey('extra-load-info'),
+              tooltip: 'Ver limite de carga extra',
+              visualDensity: VisualDensity.compact,
+              onPressed: _showExtraLoadInfo,
+              icon: const Icon(
+                Icons.add_box_outlined,
+                color: _accent,
+                size: 20,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -723,68 +736,88 @@ class _OrdemCharacterBuilderScreenState
 
   Widget _attributesDiagram() => LayoutBuilder(
     builder: (context, constraints) {
-      final width = constraints.maxWidth;
+      final availableWidth = constraints.maxWidth.isFinite
+          ? constraints.maxWidth
+          : 560.0;
+      final scale = (availableWidth / 560).clamp(.2, 1.0).toDouble();
+      const width = 560.0;
       const orbSize = 74.0;
-      const centerSize = 76.0;
-      final centerX = (width - centerSize) / 2;
-      const centerY = 82.0;
+      const centerSize = 90.0;
+      const diagramHeight = 250.0;
+      const centerY = 125.0;
       final nodes = <({String key, String label, double left, double top})>[
         (key: 'agilidade', label: 'AGI', left: (width - orbSize) / 2, top: 0),
-        (key: 'forca', label: 'FOR', left: 0, top: 65),
-        (key: 'intelecto', label: 'INT', left: width - orbSize, top: 65),
-        (key: 'vigor', label: 'VIG', left: 0, top: 148),
-        (key: 'presenca', label: 'PRE', left: width - orbSize, top: 148),
+        (key: 'forca', label: 'FOR', left: 0, top: 70),
+        (key: 'intelecto', label: 'INT', left: width - orbSize, top: 70),
+        (key: 'vigor', label: 'VIG', left: 0, top: 176),
+        (key: 'presenca', label: 'PRE', left: width - orbSize, top: 176),
       ];
-      return SizedBox(
-        height: 230,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _AttributeLinksPainter(
-                  color: _accent.withValues(alpha: .48),
-                ),
-              ),
-            ),
-            Positioned(
-              left: centerX,
-              top: centerY,
-              width: centerSize,
-              height: centerSize,
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _background,
-                  border: Border.all(color: _line, width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: _accent.withValues(alpha: .12),
-                      blurRadius: 16,
+      return Center(
+        child: SizedBox(
+          width: availableWidth,
+          height: diagramHeight * scale,
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: width,
+              height: diagramHeight,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _AttributeLinksPainter(
+                        color: _accent.withValues(alpha: .48),
+                      ),
                     ),
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'ATRIBUTOS',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 9,
-                    letterSpacing: 1.1,
-                    fontWeight: FontWeight.w800,
                   ),
-                ),
+                  Positioned(
+                    left: (width - centerSize) / 2,
+                    top: centerY - centerSize / 2,
+                    width: centerSize,
+                    height: centerSize,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _background,
+                        border: Border.all(color: _line, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _accent.withValues(alpha: .16),
+                            blurRadius: 18,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 9),
+                          child: Text(
+                            'ATRIBUTOS',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              letterSpacing: .7,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  for (final node in nodes)
+                    Positioned(
+                      left: node.left,
+                      top: node.top,
+                      width: orbSize,
+                      height: orbSize,
+                      child: _attributeOrb(node.key, node.label),
+                    ),
+                ],
               ),
             ),
-            for (final node in nodes)
-              Positioned(
-                left: node.left,
-                top: node.top,
-                width: orbSize,
-                height: orbSize,
-                child: _attributeOrb(node.key, node.label),
-              ),
-          ],
+          ),
         ),
       );
     },
@@ -792,55 +825,11 @@ class _OrdemCharacterBuilderScreenState
 
   Widget _attributeOrb(String key, String label) {
     final value = _build.attributes[key] ?? 1;
-    return Semantics(
-      button: true,
-      label: '${OrdemCharacterBuild.attributeNames[key]} $value, editar',
-      child: InkWell(
-        key: ValueKey('attribute-node-$key'),
-        customBorder: const CircleBorder(),
-        onTap: () => _editAttribute(key),
-        child: Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [_panelColor, _accent.withValues(alpha: .07)],
-            ),
-            border: Border.all(color: _accent.withValues(alpha: .76), width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: _accent.withValues(alpha: .12),
-                blurRadius: 9,
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                '$value',
-                style: const TextStyle(
-                  fontSize: 23,
-                  height: 1,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: .7,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return RotatingPentagram(
+      id: key,
+      value: value,
+      label: label,
+      onTap: () => _editAttribute(key),
     );
   }
 
@@ -958,6 +947,25 @@ class _OrdemCharacterBuilderScreenState
     if (selected == null || !mounted) return;
     _update(() => _build.manualMaxLoad = selected < 0 ? null : selected);
   }
+
+  Future<void> _showExtraLoadInfo() => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      backgroundColor: _panelColor,
+      title: const Text('Carga extra'),
+      content: Text(
+        'Carga máxima normal: ${_build.maxLoad} espaços.\n'
+        'Com carga extra, o limite total é ${_build.maximumLoadWithOverload} '
+        'espaços. Acima desse valor, o inventário ultrapassa o limite absoluto.',
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('Entendi'),
+        ),
+      ],
+    ),
+  );
 
   bool _canSetSurvivorAttribute(String key, int value) {
     final otherValues = _build.attributes.entries
@@ -1795,22 +1803,130 @@ class _OrdemCharacterBuilderScreenState
     );
   }
 
-  Widget _classPowerChip(String power) => FilterChip(
-    label: Text(power),
-    selected: _build.selectedPowers.contains(power),
-    onSelected:
-        _classPowerChoiceLimit == 0 && !_build.selectedPowers.contains(power)
-        ? null
-        : (selected) => _update(() {
-            if (selected) {
-              if (_build.selectedPowers.length < _classPowerChoiceLimit) {
-                _build.selectedPowers.add(power);
-              }
-            } else {
-              _build.selectedPowers.remove(power);
-            }
-          }),
-  );
+  Widget _classPowerChip(String power) {
+    final descriptionKey = _powerDescriptionKey(power);
+    final description = _build.description[descriptionKey];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilterChip(
+              label: Text(power),
+              selected: _build.selectedPowers.contains(power),
+              onSelected:
+                  _classPowerChoiceLimit == 0 &&
+                      !_build.selectedPowers.contains(power)
+                  ? null
+                  : (selected) => _update(() {
+                      if (selected) {
+                        if (_build.selectedPowers.length <
+                            _classPowerChoiceLimit) {
+                          _build.selectedPowers.add(power);
+                        }
+                      } else {
+                        _build.selectedPowers.remove(power);
+                      }
+                    }),
+            ),
+            IconButton(
+              key: ValueKey('edit-power-description-$power'),
+              tooltip: 'Editar texto deste poder',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 30, height: 34),
+              padding: EdgeInsets.zero,
+              onPressed: () => _editDescriptionOverride(
+                key: descriptionKey,
+                title: 'Texto · $power',
+                initialText: description ?? _catalogPowerDescription(power),
+              ),
+              icon: const Icon(Icons.edit_outlined, size: 15, color: _accent),
+            ),
+          ],
+        ),
+        if (description?.trim().isNotEmpty == true)
+          SizedBox(
+            width: 230,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 5, bottom: 4),
+              child: Text(
+                description!,
+                style: const TextStyle(
+                  color: Colors.white60,
+                  fontSize: 10,
+                  height: 1.3,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _powerDescriptionKey(String name) => 'userPowerDescription:$name';
+
+  String _catalogPowerDescription(String name) {
+    for (final power in OrdemParanormalRules.paranormalPowers) {
+      if (power.name == name) return power.summary;
+    }
+    return '';
+  }
+
+  Future<void> _editDescriptionOverride({
+    required String key,
+    required String title,
+    required String initialText,
+  }) async {
+    final controller = TextEditingController(text: initialText);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _panelColor,
+        title: Text(title),
+        content: SizedBox(
+          width: 460,
+          child: TextField(
+            key: ValueKey('description-editor-$key'),
+            controller: controller,
+            autofocus: true,
+            minLines: 4,
+            maxLines: 12,
+            decoration: const InputDecoration(
+              labelText: 'Texto personalizado',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+              helperText: 'Esse texto fica salvo nesta ficha.',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, ''),
+            child: const Text('Restaurar texto padrão'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+    _update(() {
+      if (value.trim().isEmpty) {
+        _build.description.remove(key);
+      } else {
+        _build.description[key] = value.trim();
+      }
+    });
+  }
 
   Widget _originPowerPanel() {
     final power =
@@ -1824,9 +1940,12 @@ class _OrdemCharacterBuilderScreenState
         child: const SizedBox.shrink(),
       );
     }
+    final descriptionKey = 'userOriginPowerDescription:${_build.origin}';
     final description =
+        _build.description[descriptionKey] ??
         OrdemParanormalRules.originPowerDescriptions[_build.origin] ??
-        _build.description['originPowerDescription'];
+        _build.description['originPowerDescription'] ??
+        '';
     return _panel(
       title: 'Poder de origem · ${_build.origin}',
       subtitle: 'Concedido automaticamente pela origem escolhida.',
@@ -1834,16 +1953,35 @@ class _OrdemCharacterBuilderScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(power, style: const TextStyle(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 5),
-          Text(
-            description?.isNotEmpty == true ? description! : 'Poder de origem. Consulte a descrição completa no livro-base.',
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
-              height: 1.4,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  power,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('edit-origin-power-description'),
+                tooltip: 'Editar texto do poder de origem',
+                onPressed: () => _editDescriptionOverride(
+                  key: descriptionKey,
+                  title: 'Texto · $power',
+                  initialText: description,
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 17),
+              ),
+            ],
           ),
+          if (description.trim().isNotEmpty)
+            Text(
+              description,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 11,
+                height: 1.4,
+              ),
+            ),
         ],
       ),
     );
@@ -2002,21 +2140,46 @@ class _OrdemCharacterBuilderScreenState
               ),
             ),
           for (final ability in _build.customAbilities)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(ability['name']?.toString() ?? 'Habilidade'),
-              subtitle: Text(
-                ability['description']?.toString().trim().isNotEmpty == true
-                    ? ability['description'].toString()
-                    : 'Sem descrição.',
-                style: const TextStyle(color: Colors.white60, fontSize: 11),
-              ),
-              trailing: IconButton(
-                tooltip: 'Remover habilidade',
-                onPressed: () =>
-                    _update(() => _build.customAbilities.remove(ability)),
-                icon: const Icon(Icons.delete_outline, size: 18),
-              ),
+            Builder(
+              builder: (context) {
+                final name = ability['name']?.toString() ?? 'Habilidade';
+                final key = 'userManualAbilityDescription:$name';
+                final description =
+                    _build.description[key] ??
+                    ability['description']?.toString() ??
+                    '';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(name),
+                  subtitle: Text(
+                    description.trim().isNotEmpty
+                        ? description
+                        : 'Sem descrição.',
+                    style: const TextStyle(color: Colors.white60, fontSize: 11),
+                  ),
+                  trailing: Wrap(
+                    spacing: 0,
+                    children: [
+                      IconButton(
+                        tooltip: 'Editar texto da habilidade',
+                        onPressed: () => _editDescriptionOverride(
+                          key: key,
+                          title: 'Texto · $name',
+                          initialText: description,
+                        ),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                      ),
+                      IconButton(
+                        tooltip: 'Remover habilidade',
+                        onPressed: () => _update(
+                          () => _build.customAbilities.remove(ability),
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           Align(
             alignment: Alignment.centerLeft,
@@ -2194,6 +2357,9 @@ class _OrdemCharacterBuilderScreenState
 
   bool _canSelectSkillDegree(String skill, int degree) {
     final current = _build.skillTraining[skill] ?? 0;
+    // Permite rascunhar perícias antes de escolher a classe; ao selecionar a
+    // classe, os limites são reaplicados sem apagar o que já foi preenchido.
+    if (_build.className.isEmpty && degree <= 5) return true;
     if (degree <= 5) {
       if (degree == 0 || current >= 5) return true;
       if (_build.originGrantedSkills.contains(skill)) return true;
@@ -2542,31 +2708,71 @@ class _OrdemCharacterBuilderScreenState
     );
   }
 
-  Widget _trailAbility(int nex, String name) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
-      children: [
-        Icon(
-          _abilityIsUnlocked(nex)
-              ? Icons.check_circle_outline
-              : Icons.lock_outline,
-          color: _abilityIsUnlocked(nex) ? _accent : Colors.white38,
-          size: 16,
-        ),
-        const SizedBox(width: 7),
-        Expanded(
-          child: Text(
-            '${_build.className == 'Sobrevivente' ? 'Estágio $nex' : 'NEX $nex%'} · $name',
-            style: const TextStyle(fontSize: 12),
+  Widget _trailAbility(int nex, String name) {
+    final descriptionKey =
+        'userPowerDescription:${_build.className}:${_build.trailName}:$nex:$name';
+    final description = _build.description[descriptionKey];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(
+                _abilityIsUnlocked(nex)
+                    ? Icons.check_circle_outline
+                    : Icons.lock_outline,
+                color: _abilityIsUnlocked(nex) ? _accent : Colors.white38,
+                size: 16,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  '${_build.className == 'Sobrevivente' ? 'Estágio $nex' : 'NEX $nex%'} · $name',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              Text(
+                _abilityIsUnlocked(nex) ? 'Liberada' : 'Bloqueada',
+                style: const TextStyle(color: Colors.white54, fontSize: 10),
+              ),
+              IconButton(
+                key: ValueKey('edit-trail-ability-$nex-$name'),
+                tooltip: 'Editar texto desta habilidade',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 30,
+                ),
+                padding: EdgeInsets.zero,
+                onPressed: () => _editDescriptionOverride(
+                  key: descriptionKey,
+                  title: 'Texto · $name',
+                  initialText: description ?? '',
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 15, color: _accent),
+              ),
+            ],
           ),
-        ),
-        Text(
-          _abilityIsUnlocked(nex) ? 'Liberada' : 'Bloqueada',
-          style: const TextStyle(color: Colors.white54, fontSize: 10),
-        ),
-      ],
-    ),
-  );
+          if (description?.trim().isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.only(left: 23, right: 3, bottom: 5),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  description!,
+                  style: const TextStyle(
+                    color: Colors.white60,
+                    fontSize: 10,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   bool _abilityIsUnlocked(int threshold) => _build.className == 'Sobrevivente'
       ? _build.level >= threshold
@@ -2621,6 +2827,8 @@ class _OrdemCharacterBuilderScreenState
 
   Widget _paranormalPowerRow(OrdemParanormalPowerDefinition power) {
     final selected = _build.selectedParanormalPowers.contains(power.name);
+    final descriptionKey = _powerDescriptionKey(power.name);
+    final description = _build.description[descriptionKey] ?? power.summary;
     final unlocked = _build.paranormalPowerIsUnlocked(power);
     final canAdd =
         selected ||
@@ -2663,30 +2871,142 @@ class _OrdemCharacterBuilderScreenState
           ),
           subtitle: Text(
             '${selected ? 'SELECIONADO · toque para remover · ' : ''}'
-            '${power.element} · ${power.summary}${unlocked ? '' : ' · $lockedReason'}',
+            '${power.element} · $description${unlocked ? '' : ' · $lockedReason'}',
             style: TextStyle(
               color: unlocked ? Colors.white60 : const Color(0xFFFFD166),
               fontSize: 9,
             ),
           ),
-          trailing: IconButton(
-            tooltip: selected ? 'Remover poder' : 'Selecionar poder',
-            onPressed: !canAdd
-                ? null
-                : () => _update(() {
-                    if (selected) {
-                      _build.selectedParanormalPowers.remove(power.name);
-                    } else {
-                      _build.selectedParanormalPowers.add(power.name);
-                    }
-                  }),
-            icon: Icon(
-              selected ? Icons.check_circle : Icons.add_circle_outline,
-              size: 18,
-            ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: ValueKey('edit-power-description-${power.name}'),
+                tooltip: 'Editar texto deste poder',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _editDescriptionOverride(
+                  key: descriptionKey,
+                  title: 'Texto · ${power.name}',
+                  initialText: description,
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+              ),
+              IconButton(
+                tooltip: selected ? 'Remover poder' : 'Selecionar poder',
+                onPressed: !canAdd
+                    ? null
+                    : () => _update(() {
+                        if (selected) {
+                          _build.selectedParanormalPowers.remove(power.name);
+                        } else {
+                          _build.selectedParanormalPowers.add(power.name);
+                        }
+                      }),
+                icon: Icon(
+                  selected ? Icons.check_circle : Icons.add_circle_outline,
+                  size: 18,
+                ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _selectedRitualsPanel() {
+    final selectedNames = _build.selectedRituals;
+    if (selectedNames.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 18),
+        child: Center(
+          child: Text(
+            'Você ainda não selecionou rituais. Abra a aba Catálogo para escolher.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white60, fontSize: 11),
+          ),
+        ),
+      );
+    }
+
+    int circleFor(String name) {
+      final catalogRitual = _rituals
+          .where((ritual) => ritual.name == name)
+          .firstOrNull;
+      if (catalogRitual != null) return catalogRitual.circle;
+      final customRitual = _build.customRituals
+          .where((ritual) => ritual['name']?.toString() == name)
+          .firstOrNull;
+      return int.tryParse(customRitual?['circle']?.toString() ?? '1') ?? 1;
+    }
+
+    final circles = selectedNames.map(circleFor).toSet().toList()..sort();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${selectedNames.length}/${_build.ritualCapacity} rituais selecionados · até ${_build.maximumRitualCircle}º círculo',
+          style: const TextStyle(color: Colors.white70, fontSize: 11),
+        ),
+        const SizedBox(height: 9),
+        for (final circle in circles)
+          Container(
+            key: ValueKey('selected-ritual-circle-$circle'),
+            margin: const EdgeInsets.only(bottom: 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A0D15),
+              border: Border.all(color: _line),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: ExpansionTile(
+                initiallyExpanded: circle == circles.first,
+                tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+                childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                leading: Icon(Icons.auto_awesome, color: _accent, size: 18),
+                title: Text(
+                  '$circleº círculo',
+                  style: const TextStyle(
+                    color: _accent,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+                subtitle: Text(
+                  '${selectedNames.where((name) => circleFor(name) == circle).length} ${selectedNames.where((name) => circleFor(name) == circle).length == 1 ? 'ritual selecionado' : 'rituais selecionados'}',
+                  style: const TextStyle(color: Colors.white54, fontSize: 10),
+                ),
+                children: [
+                  for (final name in selectedNames)
+                    if (circleFor(name) == circle)
+                      Builder(
+                        builder: (context) {
+                          final ritual = _rituals
+                              .where((item) => item.name == name)
+                              .firstOrNull;
+                          if (ritual != null) return _ritualTile(ritual);
+                          final custom = _build.customRituals
+                              .where((item) => item['name']?.toString() == name)
+                              .firstOrNull;
+                          if (custom != null) return _customRitualTile(custom);
+                          return ListTile(
+                            title: Text(name),
+                            trailing: IconButton(
+                              tooltip: 'Remover ritual selecionado',
+                              onPressed: () => _update(
+                                () => _build.selectedRituals.remove(name),
+                              ),
+                              icon: const Icon(Icons.remove_circle_outline),
+                            ),
+                          );
+                        },
+                      ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -2727,146 +3047,173 @@ class _OrdemCharacterBuilderScreenState
       icon: Icons.auto_awesome,
       child: Column(
         children: [
-          TextField(
-            controller: _ritualSearchController,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              labelText: 'Pesquisar ritual ou elemento',
-              suffixIcon: IconButton(
-                onPressed: () {
-                  _ritualSearchController.clear();
-                  setState(() {});
-                },
-                icon: const Icon(Icons.close),
+          SegmentedButton<String>(
+            key: const ValueKey('rituals-subtabs'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: 'selected',
+                icon: const Icon(Icons.bookmark_added_outlined, size: 16),
+                label: Text('Selecionados (${_build.selectedRituals.length})'),
               ),
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 9),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const ValueKey('add-homebrew-ritual'),
-              onPressed: _addCustomRitual,
-              icon: const Icon(Icons.edit_note_outlined, size: 17),
-              label: const Text('Adicionar ritual homebrew'),
-            ),
-          ),
-          if (_build.customRituals.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            for (final ritual in _build.customRituals)
-              if ((query.isEmpty ||
-                      '${ritual['name'] ?? ''} ${ritual['element'] ?? ''} ${ritual['description'] ?? ''} ${ritual['discente'] ?? ''} ${ritual['verdadeiro'] ?? ''}'
-                          .toLowerCase()
-                          .contains(query)) &&
-                  (_ritualFilter == 'Todos' ||
-                      ritual['element']?.toString() == _ritualFilter) &&
-                  (_ritualCircleFilter == 'Todos' ||
-                      ritual['circle']?.toString() == _ritualCircleFilter) &&
-                  (_ritualCostFilter == 'Todos' ||
-                      ({1: 1, 2: 3, 3: 6, 4: 10}[int.tryParse(
-                                ritual['circle']?.toString() ?? '1',
-                              )] ??
-                              0) ==
-                          int.tryParse(_ritualCostFilter)))
-                _customRitualTile(ritual),
-          ],
-          const SizedBox(height: 9),
-          DropdownButtonFormField<String>(
-            key: ValueKey('ritual-filter-$_ritualFilter'),
-            initialValue: _ritualFilter,
-            decoration: const InputDecoration(
-              labelText: 'Elemento',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-            items:
-                [
-                  'Todos',
-                  'Conhecimento',
-                  'Energia',
-                  'Morte',
-                  'Sangue',
-                  'Medo',
-                  'Varia',
-                ].map((element) {
-                  return DropdownMenuItem(value: element, child: Text(element));
-                }).toList(),
-            onChanged: (value) =>
-                setState(() => _ritualFilter = value ?? 'Todos'),
-          ),
-          const SizedBox(height: 7),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey('ritual-circle-filter-$_ritualCircleFilter'),
-                  initialValue: _ritualCircleFilter,
-                  decoration: const InputDecoration(
-                    labelText: 'Círculo',
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: 'Todos',
-                      child: Text('Todos'),
-                    ),
-                    for (var circle = 1; circle <= 4; circle++)
-                      DropdownMenuItem(
-                        value: '$circle',
-                        child: Text('$circleº'),
-                      ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _ritualCircleFilter = value ?? 'Todos'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey('ritual-cost-filter-$_ritualCostFilter'),
-                  initialValue: _ritualCostFilter,
-                  decoration: const InputDecoration(
-                    labelText: 'Custo base (PE)',
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'Todos', child: Text('Todos')),
-                    DropdownMenuItem(value: '1', child: Text('1 PE')),
-                    DropdownMenuItem(value: '3', child: Text('3 PE')),
-                    DropdownMenuItem(value: '6', child: Text('6 PE')),
-                    DropdownMenuItem(value: '10', child: Text('10 PE')),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _ritualCostFilter = value ?? 'Todos'),
-                ),
+              const ButtonSegment(
+                value: 'catalog',
+                icon: Icon(Icons.search, size: 16),
+                label: Text('Catálogo'),
               ),
             ],
+            selected: {_ritualsSubview},
+            onSelectionChanged: (selection) =>
+                setState(() => _ritualsSubview = selection.first),
           ),
           const SizedBox(height: 10),
-          if (_loadingRituals)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'Carregando catálogo…',
-                style: TextStyle(color: Colors.white60, fontSize: 11),
+          if (_ritualsSubview == 'selected')
+            _selectedRitualsPanel()
+          else ...[
+            TextField(
+              controller: _ritualSearchController,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                labelText: 'Pesquisar ritual ou elemento',
+                suffixIcon: IconButton(
+                  onPressed: () {
+                    _ritualSearchController.clear();
+                    setState(() {});
+                  },
+                  icon: const Icon(Icons.close),
+                ),
+                border: const OutlineInputBorder(),
               ),
-            )
-          else if (_rituals.isEmpty)
-            const Text(
-              'Não consegui carregar o catálogo local de rituais.',
-              style: TextStyle(color: Colors.white60, fontSize: 12),
-            )
-          else if (filtered.isEmpty)
-            const Text(
-              'Nenhum ritual encontrado com esse filtro.',
-              style: TextStyle(color: Colors.white60, fontSize: 12),
-            )
-          else
-            for (final ritual in filtered) _ritualTile(ritual),
+            ),
+            const SizedBox(height: 9),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                key: const ValueKey('add-homebrew-ritual'),
+                onPressed: _addCustomRitual,
+                icon: const Icon(Icons.edit_note_outlined, size: 17),
+                label: const Text('Adicionar ritual homebrew'),
+              ),
+            ),
+            if (_build.customRituals.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final ritual in _build.customRituals)
+                if ((query.isEmpty ||
+                        '${ritual['name'] ?? ''} ${ritual['element'] ?? ''} ${ritual['description'] ?? ''} ${ritual['discente'] ?? ''} ${ritual['verdadeiro'] ?? ''}'
+                            .toLowerCase()
+                            .contains(query)) &&
+                    (_ritualFilter == 'Todos' ||
+                        ritual['element']?.toString() == _ritualFilter) &&
+                    (_ritualCircleFilter == 'Todos' ||
+                        ritual['circle']?.toString() == _ritualCircleFilter) &&
+                    (_ritualCostFilter == 'Todos' ||
+                        ({1: 1, 2: 3, 3: 6, 4: 10}[int.tryParse(
+                                  ritual['circle']?.toString() ?? '1',
+                                )] ??
+                                0) ==
+                            int.tryParse(_ritualCostFilter)))
+                  _customRitualTile(ritual),
+            ],
+            const SizedBox(height: 9),
+            DropdownButtonFormField<String>(
+              key: ValueKey('ritual-filter-$_ritualFilter'),
+              initialValue: _ritualFilter,
+              decoration: const InputDecoration(
+                labelText: 'Elemento',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              items:
+                  [
+                    'Todos',
+                    'Conhecimento',
+                    'Energia',
+                    'Morte',
+                    'Sangue',
+                    'Medo',
+                    'Varia',
+                  ].map((element) {
+                    return DropdownMenuItem(
+                      value: element,
+                      child: Text(element),
+                    );
+                  }).toList(),
+              onChanged: (value) =>
+                  setState(() => _ritualFilter = value ?? 'Todos'),
+            ),
+            const SizedBox(height: 7),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('ritual-circle-filter-$_ritualCircleFilter'),
+                    initialValue: _ritualCircleFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'Círculo',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'Todos',
+                        child: Text('Todos'),
+                      ),
+                      for (var circle = 1; circle <= 4; circle++)
+                        DropdownMenuItem(
+                          value: '$circle',
+                          child: Text('$circleº'),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _ritualCircleFilter = value ?? 'Todos'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('ritual-cost-filter-$_ritualCostFilter'),
+                    initialValue: _ritualCostFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'Custo base (PE)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'Todos', child: Text('Todos')),
+                      DropdownMenuItem(value: '1', child: Text('1 PE')),
+                      DropdownMenuItem(value: '3', child: Text('3 PE')),
+                      DropdownMenuItem(value: '6', child: Text('6 PE')),
+                      DropdownMenuItem(value: '10', child: Text('10 PE')),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _ritualCostFilter = value ?? 'Todos'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_loadingRituals)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Carregando catálogo…',
+                  style: TextStyle(color: Colors.white60, fontSize: 11),
+                ),
+              )
+            else if (_rituals.isEmpty)
+              const Text(
+                'Não consegui carregar o catálogo local de rituais.',
+                style: TextStyle(color: Colors.white60, fontSize: 12),
+              )
+            else if (filtered.isEmpty)
+              const Text(
+                'Nenhum ritual encontrado com esse filtro.',
+                style: TextStyle(color: Colors.white60, fontSize: 12),
+              )
+            else
+              for (final ritual in filtered) _ritualTile(ritual),
+          ],
         ],
       ),
     );
@@ -3020,47 +3367,63 @@ class _OrdemCharacterBuilderScreenState
 
   Widget _customRitualTile(Map<String, dynamic> ritual) => Card(
     color: const Color(0xFF0A0D15),
-    child: ListTile(
-      title: Text(ritual['name']?.toString() ?? 'Ritual'),
-      subtitle: Text(
-        '${ritual['element'] ?? ''} · ${ritual['circle'] ?? 1}º círculo · '
-        '${{1: 1, 2: 3, 3: 6, 4: 10}[int.tryParse(ritual['circle']?.toString() ?? '1')] ?? 0} PE\n'
-        'Execução: ${ritual['execution'] ?? '—'} · Alcance: ${ritual['range'] ?? '—'} · '
-        'Alvo: ${ritual['target'] ?? '—'} · Duração: ${ritual['duration'] ?? '—'}\n'
-        '${ritual['description'] ?? ''}'
-        '${(ritual['discente']?.toString().isNotEmpty ?? false) ? '\nDiscente: ${ritual['discente']}' : ''}'
-        '${(ritual['verdadeiro']?.toString().isNotEmpty ?? false) ? '\nVerdadeiro: ${ritual['verdadeiro']}' : ''}',
-      ),
-      isThreeLine: false,
-      trailing: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Checkbox(
-            value: _build.selectedRituals.contains(
-              ritual['name']?.toString() ?? '',
-            ),
-            onChanged: (selected) => _update(() {
-              final name = ritual['name']?.toString() ?? '';
-              if (selected == true) {
-                if (!_build.selectedRituals.contains(name)) {
-                  _build.selectedRituals.add(name);
-                }
-              } else {
-                _build.selectedRituals.remove(name);
-              }
-            }),
+    child: Builder(
+      builder: (context) {
+        final name = ritual['name']?.toString() ?? 'Ritual';
+        final descriptionKey = 'userRitualDescription:$name';
+        final description =
+            _build.description[descriptionKey] ??
+            ritual['description']?.toString() ??
+            '';
+        return ListTile(
+          title: Text(name),
+          subtitle: Text(
+            '${ritual['element'] ?? ''} · ${ritual['circle'] ?? 1}º círculo · '
+            '${{1: 1, 2: 3, 3: 6, 4: 10}[int.tryParse(ritual['circle']?.toString() ?? '1')] ?? 0} PE\n'
+            'Execução: ${ritual['execution'] ?? '—'} · Alcance: ${ritual['range'] ?? '—'} · '
+            'Alvo: ${ritual['target'] ?? '—'} · Duração: ${ritual['duration'] ?? '—'}\n'
+            '$description'
+            '${(ritual['discente']?.toString().isNotEmpty ?? false) ? '\nDiscente: ${ritual['discente']}' : ''}'
+            '${(ritual['verdadeiro']?.toString().isNotEmpty ?? false) ? '\nVerdadeiro: ${ritual['verdadeiro']}' : ''}',
           ),
-          IconButton(
-            tooltip: 'Remover ritual homebrew',
-            onPressed: () => _update(() {
-              final name = ritual['name']?.toString() ?? '';
-              _build.customRituals.remove(ritual);
-              _build.selectedRituals.remove(name);
-            }),
-            icon: const Icon(Icons.delete_outline),
+          isThreeLine: false,
+          trailing: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Checkbox(
+                value: _build.selectedRituals.contains(name),
+                onChanged: (selected) => _update(() {
+                  if (selected == true) {
+                    if (!_build.selectedRituals.contains(name)) {
+                      _build.selectedRituals.add(name);
+                    }
+                  } else {
+                    _build.selectedRituals.remove(name);
+                  }
+                }),
+              ),
+              IconButton(
+                key: ValueKey('edit-ritual-description-$name'),
+                tooltip: 'Editar texto deste ritual',
+                onPressed: () => _editDescriptionOverride(
+                  key: descriptionKey,
+                  title: 'Texto · $name',
+                  initialText: description,
+                ),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
+                tooltip: 'Remover ritual homebrew',
+                onPressed: () => _update(() {
+                  _build.customRituals.remove(ritual);
+                  _build.selectedRituals.remove(name);
+                }),
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     ),
   );
 
@@ -3084,6 +3447,12 @@ class _OrdemCharacterBuilderScreenState
     final canAdd =
         unlocked &&
         (selected || _build.selectedRituals.length < _build.ritualCapacity);
+    final descriptionKey = 'userRitualDescription:${ritual.name}';
+    final originalDescription = ritual.detailedSummary.isNotEmpty
+        ? ritual.detailedSummary
+        : ritual.summary;
+    final description =
+        _build.description[descriptionKey] ?? originalDescription;
 
     return Container(
       key: ValueKey('ritual-${ritual.name}'),
@@ -3165,26 +3534,81 @@ class _OrdemCharacterBuilderScreenState
                 },
               ),
             if (ritual.detailedSummary.isNotEmpty || ritual.summary.isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'EFEITO',
+                          style: TextStyle(
+                            color: _accent,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: .7,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: ValueKey('edit-ritual-description-${ritual.name}'),
+                        tooltip: 'Editar texto deste ritual',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        onPressed: () => _editDescriptionOverride(
+                          key: descriptionKey,
+                          title: 'Texto · ${ritual.name}',
+                          initialText: description,
+                        ),
+                        icon: const Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: _accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    description,
+                    style: const TextStyle(fontSize: 11, height: 1.45),
+                  ),
+                ],
+              ),
+            if (ritual.discenteSummary.trim().isNotEmpty ||
+                ritual.verdadeiroSummary.trim().isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
                 child: Text(
-                  ritual.detailedSummary.isNotEmpty
-                      ? ritual.detailedSummary
-                      : ritual.summary,
-                  style: const TextStyle(fontSize: 11, height: 1.4),
+                  'APRIMORAMENTOS',
+                  style: TextStyle(
+                    color: _accent,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .7,
+                  ),
                 ),
               ),
-            const SizedBox(height: 6),
-            _ritualEnhancementSummary(
-              'Discente',
-              ritual.discenteSummary,
-              ritual.discentePeCost,
-            ),
-            _ritualEnhancementSummary(
-              'Verdadeiro',
-              ritual.verdadeiroSummary,
-              ritual.verdadeiroPeCost,
-            ),
+              if (ritual.discenteSummary.trim().isNotEmpty)
+                _ritualEnhancementSummary(
+                  'Discente',
+                  ritual.discenteSummary,
+                  ritual.discentePeCost,
+                  ritual.basePeCost,
+                  isSuggestion: ritual.discenteIsSuggestion,
+                ),
+              if (ritual.verdadeiroSummary.trim().isNotEmpty)
+                _ritualEnhancementSummary(
+                  'Verdadeiro',
+                  ritual.verdadeiroSummary,
+                  ritual.verdadeiroPeCost,
+                  ritual.basePeCost,
+                  isSuggestion: ritual.verdadeiroIsSuggestion,
+                ),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
@@ -3245,20 +3669,25 @@ class _OrdemCharacterBuilderScreenState
     String version,
     String summary,
     int? extraPeCost,
-  ) {
-    final text =
-        '$version${extraPeCost == null ? '' : ' (+$extraPeCost PE)'}: '
-        '${summary.trim().isEmpty ? 'resumo não cadastrado no catálogo.' : summary.trim()}';
+    int basePeCost, {
+    bool isSuggestion = false,
+  }) {
+    final peText = extraPeCost == null
+        ? ''
+        : ' · +$extraPeCost PE de aprimoramento '
+              '(total ${basePeCost + extraPeCost} PE)';
+    final draftText = isSuggestion ? ' · SUGESTÃO DE MESA' : '';
+    final text = '$version$peText$draftText\n${summary.trim()}';
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
           text,
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 10,
             height: 1.35,
-            color: summary.trim().isEmpty ? Colors.white38 : Colors.white70,
+            color: Colors.white70,
           ),
         ),
       ),
@@ -3574,7 +4003,10 @@ class _OrdemCharacterBuilderScreenState
                   ),
                 ),
                 subtitle: Text(
-                  '${item.kind} · Cat. ${item.category} (${_build.categoryUsage(item.category)}/${_build.itemLimit(item.category)}) · ${item.slots} espaço(s) · ${item.description}',
+                  '${item.kind} · Categoria ${item.category} · '
+                  '${item.slots} espaço(s) · '
+                  '${_build.categoryUsage(item.category)}/${_build.itemLimit(item.category)} '
+                  'usados nesta categoria\n${item.description}',
                   style: const TextStyle(color: Colors.white60, fontSize: 9),
                 ),
                 activeColor: _accent,
@@ -3655,11 +4087,18 @@ class _OrdemCharacterBuilderScreenState
                 'Carga',
                 '${_build.inventorySlotsUsed}/${_build.maxLoad}',
               ),
+              _statChip(
+                'Com carga extra',
+                '${_build.inventorySlotsUsed}/${_build.maximumLoadWithOverload}',
+              ),
             ],
           ),
           const Padding(
             padding: EdgeInsets.only(top: 8, bottom: 4),
             child: Text(
+              'Carga extra: ultrapassar a carga máxima causa sobrecarga; o '
+              'limite absoluto é o dobro. Acima dele, a ficha marca excesso '
+              'de carga. '
               'Limite por categoria = 10 + limite de PE por turno + Presença. '
               'Categoria 0 fica livre. O valor calculado aparece aqui e pode '
               'ser substituído separadamente para cada categoria.',
@@ -4683,13 +5122,13 @@ class _AttributeLinksPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, 120);
+    final center = Offset(size.width / 2, 125);
     final points = [
       Offset(size.width / 2, 37),
-      const Offset(37, 102),
-      Offset(size.width - 37, 102),
-      const Offset(37, 185),
-      Offset(size.width - 37, 185),
+      const Offset(37, 107),
+      Offset(size.width - 37, 107),
+      const Offset(37, 213),
+      Offset(size.width - 37, 213),
     ];
     final connector = Paint()
       ..color = color
@@ -4698,11 +5137,6 @@ class _AttributeLinksPainter extends CustomPainter {
     for (final point in points) {
       canvas.drawLine(center, point, connector);
     }
-    final orbit = Paint()
-      ..color = color.withValues(alpha: .28)
-      ..strokeWidth = .8
-      ..style = PaintingStyle.stroke;
-    canvas.drawCircle(center, 65, orbit);
   }
 
   @override
